@@ -109,14 +109,36 @@ struct SettingsView: View {
 
         @ViewBuilder private var downloadInstructions: some View {
             #if os(macOS)
-            Text(store.t("Open System Settings → Accessibility → Read & Speak (Spoken Content on older versions). Use the button next to System Voice to find and download a French voice.",
-                         "打开系统设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）。点击系统语音旁的按钮，找到并下载法语语音。"))
+            Text(macVoiceDownloadPath)
+            Text(store.t("You don't need to change your system voice or turn on Speak Selection.",
+                         "无需更改系统声音，也无需开启朗读所选项。"))
             #else
             Text(store.t("Open Settings → Accessibility → Read & Speak (called Spoken Content on older versions) → Voices. Select French and download a voice.",
                          "打开设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）→ 语音，选择法语并下载一个语音。"))
             #endif
             Text(store.t("Wait for the download to finish, then return here and refresh the voice list.", "等待下载完成，然后返回此处刷新语音列表。"))
         }
+
+        #if os(macOS)
+        private var macVoiceDownloadPath: String {
+            if #available(macOS 26, *) {
+                return store.t(
+                    "Open System Settings and scroll to Accessibility in the sidebar. Open Read & Speak, then scroll to System voice. Click the info button next to it, choose French in the voice browser's sidebar, and select a voice to download.",
+                    "打开系统设置，向下滚动边栏并选择“辅助功能”。打开“阅读与朗读”，向下滚动到“系统声音”。点击旁边的信息按钮，在声音列表的边栏中选择“法语”，然后选择要下载的声音。"
+                )
+            } else if #available(macOS 15, *) {
+                return store.t(
+                    "Open System Settings and scroll to Accessibility in the sidebar. Open Spoken Content and click the button next to System voice. Choose French in the voice browser's sidebar, then select a voice to download.",
+                    "打开系统设置，向下滚动边栏并选择“辅助功能”。打开“朗读内容”，点击“系统声音”旁边的按钮。在声音列表的边栏中选择“法语”，然后选择要下载的声音。"
+                )
+            } else {
+                return store.t(
+                    "Open System Settings and scroll to Accessibility in the sidebar. Open Spoken Content, then choose Manage Voices from the System voice menu. Select French in the voice browser's sidebar and click Download next to a voice.",
+                    "打开系统设置，向下滚动边栏并选择“辅助功能”。打开“朗读内容”，从“系统声音”菜单中选择“管理声音”。在声音列表的边栏中选择“法语”，然后点击声音旁边的下载按钮。"
+                )
+            }
+        }
+        #endif
 
         private func qualityName(_ quality: FrenchVoice.Quality) -> String {
             switch quality {
