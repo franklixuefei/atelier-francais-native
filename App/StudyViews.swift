@@ -123,9 +123,14 @@ struct DrillView: View {
     private var answerKey: String { key + "/answer/\(index)" }
     private var checked: DrillAnswer? { store.read(answerKey, fallback: Optional<DrillAnswer>.none) }
     var body: some View {
+        let assignment = sessionKey == nil ? store.assignment : nil
+        let generation = store.generation
+        let drillKey = key
+        let cardIndex = index
+        let draftKey = drillKey + "/draft/\(cardIndex)"
         List {
-            if index < deck.count {
-                let word = deck[index]
+            if cardIndex < deck.count {
+                let word = deck[cardIndex]
                 Section {
                     Text("\(index + 1) / \(deck.count)").foregroundStyle(.secondary)
                     if mode == "dictation" {
@@ -143,20 +148,29 @@ struct DrillView: View {
                     else { Text(word.meaning.text(store.language)).font(.title2) }
                     TextField(store.t("French, including the article", "法语，包含冠词"), text: $given)
                         .autocorrectionDisabled()
-                        .onChange(of: given) { _, value in store.set(key + "/draft/\(index)", value) }
-                        .onSubmit { store.checkDrillAnswer(word, given: given, sessionKey: key, index: index) }
+                        .onChange(of: given) { _, value in
+                            guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
+                            let persisted: String? = store.read(draftKey, fallback: nil)
+                            if (persisted ?? "") != value { store.set(draftKey, value) }
+                        }
+                        .onSubmit {
+                            guard generation == store.generation else { return }
+                            store.checkDrillAnswer(word, given: given, sessionKey: drillKey, index: cardIndex, in: assignment)
+                        }
                         .disabled(checked != nil)
                     if let checked {
                         Text(French.feedback(expected: checked.expected, given: checked.given, language: store.language))
                         Text(checked.expected).font(.title3)
                         Text(word.example.plain)
                         Button(store.t("Next", "下一个")) {
-                            store.set(key + "/index", index + 1)
-                            given = store.read(key + "/draft/\(index)", fallback: "")
+                            guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
+                            store.set(drillKey + "/index", cardIndex + 1)
+                            given = store.read(drillKey + "/draft/\(cardIndex + 1)", fallback: "")
                         }.buttonStyle(.borderedProminent)
                     } else {
                         Button(store.t("Check", "检查")) {
-                            store.checkDrillAnswer(word, given: given, sessionKey: key, index: index)
+                            guard generation == store.generation else { return }
+                            store.checkDrillAnswer(word, given: given, sessionKey: drillKey, index: cardIndex, in: assignment)
                         }.buttonStyle(.borderedProminent)
                             .disabled(given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
@@ -166,26 +180,33 @@ struct DrillView: View {
             } else {
                 Section {
                     Label(store.t("Drill complete", "练习已完成"), systemImage: "checkmark.circle")
-                    Button(store.t("Retry missed words", "重试错误单词")) { retryMissed() }
+                    Button(store.t("Retry missed words", "重试错误单词")) {
+                        guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
+                        retryMissed(key: drillKey)
+                    }
                 }
             }
             Section { Button(store.t("Start over", "重新开始"), role: .destructive) { restart = true } }
         }
         .navigationTitle(mode == "dictation" ? store.t("Dictation", "听写") : mode == "sprint" ? store.t("Word sprint", "单词冲刺") : store.t("Text recall", "文字回忆"))
         .pronunciationToolbar()
-        .onAppear {
-            if store.replica.entries[key + "/deck"] == nil {
-                store.set(key + "/deck", deck)
-                store.set(key + "/mode", mode)
+        .task(id: drillKey) {
+            guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
+            if store.replica.entries[drillKey + "/deck"] == nil {
+                store.set(drillKey + "/deck", deck)
+                store.set(drillKey + "/mode", mode)
             }
-            given = store.read(key + "/draft/\(index)", fallback: "")
+            given = store.read(draftKey, fallback: "")
         }
         .confirmationDialog(store.t("Restart this drill? Recorded mistakes are kept.", "重新开始此练习？已记录的错误会保留。"), isPresented: $restart) {
-            Button(store.t("Start over", "重新开始"), role: .destructive) { reset(deck) }
+            Button(store.t("Start over", "重新开始"), role: .destructive) {
+                guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
+                reset(deck, key: drillKey)
+            }
         }
     }
     private var deviceID: String { store.device }
-    func reset(_ words: [Word]) {
+    func reset(_ words: [Word], key: String) {
         do {
             try store.commit { replica in
                 for field in replica.entries.keys.filter({ $0.hasPrefix(key + "/answer/") || $0.hasPrefix(key + "/draft/") }) {
@@ -197,13 +218,13 @@ struct DrillView: View {
             given = ""
         } catch { store.error = error.localizedDescription }
     }
-    func retryMissed() {
+    func retryMissed(key: String) {
         let missed = deck.enumerated().filter {
             let answer: DrillAnswer? = store.read(key + "/answer/\($0.offset)", fallback: Optional<DrillAnswer>.none)
             return answer?.correct == false
         }.map(\.element)
         if missed.isEmpty { store.error = store.t("No missed words to retry.", "没有需要重试的错误单词。") }
-        else { reset(missed) }
+        else { reset(missed, key: key) }
     }
 }
 struct MistakesView: View {
@@ -318,6 +339,9 @@ struct ReaderView: View {
     }
     var body: some View {
         if let lesson {
+            let assignment = preview == nil ? store.assignment : nil
+            let generation = store.generation
+            let positionKey = self.positionKey
             let paragraphs = daily ? (store.reading?.sentences.map { [Example(fr: $0, en: "", zh: "")] } ?? []) : lesson.text.paragraphs
             let passage = ReadingPassage(paragraphs: paragraphs.map { $0.map(\.fr) }, separator: daily ? " " : "\n\n")
             let words = daily ? store.curriculum?.words ?? [] : lesson.words
@@ -353,13 +377,13 @@ struct ReaderView: View {
                             .id(index)
                     }
                     if let checks = lesson.selfCheck, !daily {
-                        ForEach(checks) { check in SelfCheckView(check: check, namespace: positionKey) }
+                        ForEach(checks) { check in SelfCheckView(check: check, namespace: positionKey, assignment: assignment) }
                     }
-                    if preview == nil {
+                    if let assignment {
                         HStack {
-                            Button(store.completed(activity) ? store.t("Undo mark as read", "取消已读标记") : store.t("Mark as read", "标记为已读")) { store.toggleRead(activity) }
+                            Button(store.completed(activity) ? store.t("Undo mark as read", "取消已读标记") : store.t("Mark as read", "标记为已读")) { store.toggleRead(activity, in: assignment) }
                                 .buttonStyle(.borderedProminent)
-                            if daily { Button(store.t("Switch reading", "换一篇")) { store.switchReading() }.disabled(store.completed(.reading)) }
+                            if daily { Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }.disabled(store.completed(.reading)) }
                         }
                     }
                 }
@@ -369,7 +393,11 @@ struct ReaderView: View {
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .scrollPosition(id: $position, anchor: .top)
-            .onChange(of: position) { _, new in if restored, let new { store.set(positionKey, new) } }
+            .onChange(of: position) { _, new in
+                if restored, let new, generation == store.generation, assignment.map(store.isCurrent) != false {
+                    store.set(positionKey, new)
+                }
+            }
             .onChange(of: passage) { _, _ in stopReaderPlayback() }
             .onChange(of: positionKey) { _, _ in stopReaderPlayback() }
             .task { position = store.read(positionKey, fallback: Optional<Int>.none); restored = true }
@@ -470,20 +498,27 @@ extension AttributedString {
 struct SelfCheckView: View {
     let check: SelfCheck
     let namespace: String
+    let assignment: StudyAssignment?
     @EnvironmentObject private var store: StudyStore
     @State private var answer = ""
     @State private var show = false
     var body: some View {
+        let generation = store.generation
+        let key = namespace + "/self/\(check.id)"
         VStack(alignment: .leading, spacing: 12) {
             Text(check.prompt.text(store.language)).font(.headline)
             TextField(store.t("Your answer", "你的答案"), text: $answer, axis: .vertical)
-                .textFieldStyle(.roundedBorder).onChange(of: answer) { _, new in store.set(namespace + "/self/\(check.id)", new) }
+                .textFieldStyle(.roundedBorder).onChange(of: answer) { _, new in
+                    guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
+                    let persisted: String? = store.read(key, fallback: nil)
+                    if (persisted ?? "") != new { store.set(key, new) }
+                }
             Button(store.t("Compare with model answer", "与参考答案比较")) { show.toggle() }
             if show {
                 Text(check.model.plain)
                 Text(check.model.translation(store.language)).foregroundStyle(.secondary)
                 SpeechButtons(text: check.model.plain, showsVoiceRecovery: false)
             }
-        }.onAppear { answer = store.read(namespace + "/self/\(check.id)", fallback: "") }
+        }.task(id: key) { answer = store.read(key, fallback: "") }
     }
 }

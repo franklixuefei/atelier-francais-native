@@ -62,17 +62,113 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(restored.completed(.text))
         XCTAssertEqual(restored.resume, .verbs)
     }
-    @MainActor func testGoalChangeDoesNotReassignTodayAndPreviewCannotConsumePath() async throws {
+    @MainActor func testUntouchedGoalsChangeTodayWithoutChangingLessonOrPathPosition() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StudyStore(directory: directory)
         let original = try XCTUnwrap(store.plan)
-        store.set("pref/vocabGoal", 20)
-        store.set("pref/path", "original/a2")
-        try store.ensureDay()
-        XCTAssertEqual(store.plan, original)
+        let oldAssignment = try XCTUnwrap(store.assignment)
+        let positionKey = "\(store.prefix)/position/\(original.pathID)"
+        let position = store.replica.entries[positionKey]
+        store.touch(.text)
+        store.set("\(store.prefix)/reader/\(original.id)/text", 1)
+        XCTAssertFalse(store.hasWork)
+        XCTAssertEqual(try store.saveGoals(vocabulary: 100, conjugation: 1), .today)
+        let updated = try XCTUnwrap(store.plan)
+        XCTAssertNotEqual(updated.id, original.id)
+        XCTAssertEqual(updated.lesson, original.lesson)
+        XCTAssertEqual(updated.date, original.date)
+        XCTAssertEqual(updated.reading, original.reading)
+        XCTAssertEqual(updated.words.count, original.lesson.words.count)
+        XCTAssertEqual(updated.prompts.count, 1)
+        XCTAssertEqual(store.replica.entries[positionKey], position)
+        XCTAssertEqual(store.read("\(store.prefix)/reader/\(updated.id)/text", fallback: 0), 1)
+        XCTAssertEqual(store.resume, .text)
+        XCTAssertFalse(store.isCurrent(oldAssignment))
+
+        store.review(original.words[0], in: oldAssignment)
+        store.toggleRead(.text, in: oldAssignment)
+        store.learnMoreToday(in: oldAssignment)
+        store.selectPlan(original)
+        XCTAssertEqual(store.plan?.id, updated.id)
+        XCTAssertFalse(store.hasWork)
+        XCTAssertEqual(store.todayAlternatives.map(\.id), [updated.id])
         let restored = StudyStore(directory: directory)
+        XCTAssertEqual(restored.plan, updated)
+        XCTAssertEqual(try restored.saveGoals(vocabulary: 8, conjugation: 5), .today)
+        XCTAssertNotEqual(restored.plan?.id, original.id)
         XCTAssertEqual(restored.plan?.words, original.words)
+    }
+
+    @MainActor func testLearnMoreAppendsRemainingSameLessonWordsToStartedQueue() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        let original = try XCTUnwrap(store.plan)
+        let assignment = try XCTUnwrap(store.assignment)
+        XCTAssertEqual(original.words.count, 8)
+        XCTAssertEqual(original.lesson.words.count, 10)
+        for word in original.words.prefix(4) { store.review(word) }
+        let draftKey = assignment.drillPrefix + "recall/draft/0"
+        let deckKey = assignment.drillPrefix + "recall/deck"
+        store.set(draftKey, "Bonjour")
+        store.set(deckKey, original.words)
+        store.toggleRead(.text)
+        store.touch(.vocab)
+
+        store.learnMoreToday(in: assignment)
+        let expanded = try XCTUnwrap(store.plan)
+        XCTAssertEqual(expanded.id, original.id)
+        XCTAssertEqual(store.assignment, assignment)
+        XCTAssertEqual(expanded.words, original.words + original.remainingWords)
+        XCTAssertEqual(expanded.words.count, 10)
+        XCTAssertEqual(expanded.prompts, original.prompts)
+        XCTAssertEqual(expanded.reading, original.reading)
+        XCTAssertEqual(store.nextWordIndex(in: expanded), 4)
+        XCTAssertEqual(store.resume, .vocab)
+        XCTAssertEqual(store.goal(.vocabulary), 8)
+        XCTAssertTrue(store.completed(.text))
+        XCTAssertEqual(store.read(draftKey, fallback: ""), "Bonjour")
+        XCTAssertEqual(store.read(deckKey, fallback: []), original.words)
+        let entries = store.replica.entries
+        store.learnMoreToday(in: assignment)
+        XCTAssertEqual(store.replica.entries, entries)
+
+        let restored = StudyStore(directory: directory)
+        XCTAssertEqual(restored.plan, expanded)
+        XCTAssertEqual(restored.nextWordIndex(in: expanded), 4)
+        XCTAssertEqual(restored.read(draftKey, fallback: ""), "Bonjour")
+    }
+
+    @MainActor func testUndoAndClearedRealDraftStillDeferGoalsButBlankDraftDoesNot() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var date = Date()
+        let store = StudyStore(directory: directory, now: { date })
+        let first = try XCTUnwrap(store.plan)
+        let scope = try XCTUnwrap(store.assignment)
+        let prompt = try XCTUnwrap(first.prompts.first)
+        store.draftVerbAnswer("", for: prompt, in: scope)
+        store.set(scope.drillPrefix + "recall/draft/0", " \n ")
+        XCTAssertFalse(store.hasWork)
+        date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: date))
+        try store.ensureDay()
+        let next = try XCTUnwrap(store.plan)
+        XCTAssertEqual(try store.saveGoals(vocabulary: 3, conjugation: nil), .today)
+        let reassigned = try XCTUnwrap(store.plan)
+        XCTAssertEqual(reassigned.lesson, next.lesson)
+        XCTAssertEqual(reassigned.words.count, 3)
+
+        let updated = try XCTUnwrap(store.assignment)
+        let updatedPrompt = try XCTUnwrap(reassigned.prompts.first)
+        store.draftVerbAnswer("suis", for: updatedPrompt, in: updated)
+        store.draftVerbAnswer("", for: updatedPrompt, in: updated)
+        store.toggleRead(.reading)
+        store.toggleRead(.reading)
+        XCTAssertFalse(store.completed(.reading))
+        XCTAssertTrue(store.hasWork)
+        XCTAssertEqual(try store.saveGoals(vocabulary: 5, conjugation: 2), .nextStudyDay)
+        XCTAssertEqual(store.plan, reassigned)
     }
 
     @MainActor func testLargeGoalsPersistAndSyncWithoutChangingTodaysAssignment() async throws {

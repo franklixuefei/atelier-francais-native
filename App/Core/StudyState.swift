@@ -1,4 +1,5 @@
 import Foundation
+import CryptoKit
 
 // Per-field hybrid logical clocks provide deterministic, commutative merges.
 // Deleted values retain their stamps; progress resets use a separate epoch.
@@ -77,7 +78,76 @@ struct DayPlan: Codable, Identifiable, Hashable {
     var vocabGoal: Int
     var verbGoal: Int
     var reading: Reading
+
+    static func replacementID(_ previous: String, vocabulary: Int, conjugation: Int) -> String {
+        SHA256.hash(data: Data("goals|\(previous)|\(vocabulary)|\(conjugation)".utf8))
+            .map { String(format: "%02x", $0) }.joined()
+    }
+
+    var remainingWords: [Word] {
+        let assigned = Set(words.map(\.id))
+        return StudyPlanner.words(lesson, count: lesson.words.count).filter { !assigned.contains($0.id) }
+    }
+
+    func extendingVocabulary() -> DayPlan {
+        var extended = self
+        extended.words += remainingWords
+        return extended
+    }
 }
+
+enum PlanMarker: String {
+    case moreWords
+    case retired
+    case replaces
+
+    func key(_ study: String, _ planID: String) -> String { "\(study)/\(rawValue)/\(planID)" }
+
+    static func parse(_ key: String) -> (kind: Self, study: String, planKey: String)? {
+        let parts = key.split(separator: "/", omittingEmptySubsequences: false)
+        guard parts.count == 4, parts[0] == "study", !parts[1].isEmpty, !parts[3].isEmpty,
+              let marker = Self(rawValue: String(parts[2])) else { return nil }
+        let study = "\(parts[0])/\(parts[1])"
+        return (marker, study, "\(study)/plan/\(parts[3])")
+    }
+
+    static func validateReplacement(_ old: DayPlan, _ new: DayPlan) throws {
+        guard old.id != new.id, old.date == new.date, old.pathID == new.pathID, old.lesson == new.lesson,
+              new.id == DayPlan.replacementID(old.id, vocabulary: new.vocabGoal, conjugation: new.verbGoal) else {
+            throw ContentError.invalid
+        }
+    }
+
+    static func lineage(in state: Replica, study: String, planID: String) throws -> [String] {
+        var id = planID
+        var seen: Set<String> = []
+        var lineage: [String] = []
+        while seen.insert(id).inserted {
+            lineage.append(id)
+            guard let previous: String = try state.get(PlanMarker.replaces.key(study, id)) else { return lineage }
+            id = previous
+        }
+        throw ContentError.invalid
+    }
+
+    static func hasExtraWords(in state: Replica, study: String, planID: String) throws -> Bool {
+        try lineage(in: state, study: study, planID: planID).contains { id in
+            try state.get(PlanMarker.moreWords.key(study, id), as: Bool.self) == true
+        }
+    }
+}
+
+struct StudyAssignment: Hashable {
+    let generation: UUID
+    let planID: String
+    let studyPrefix: String
+
+    var drillPrefix: String { "\(studyPrefix)/drill/\(planID)/" }
+    func workKey(_ activity: Activity, item: String = "") -> String {
+        "\(studyPrefix)/work/\(planID)/\(activity.rawValue)/\(item)"
+    }
+}
+
 struct DrillAnswer: Codable {
     var given: String
     var expected: String

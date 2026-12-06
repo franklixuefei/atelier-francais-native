@@ -2,6 +2,20 @@ import XCTest
 @testable import AtelierCore
 
 final class StudyTests: XCTestCase {
+    func testExtraVocabularyNeverRepeatsOrInventsWordsForAShortOrEmptyLesson() throws {
+        var lesson = try XCTUnwrap(Curriculum.load().lessons.first)
+        let word = try XCTUnwrap(lesson.words.first)
+        let reading = Reading(sceneID: "test", title: "", level: "A1", sentences: [], learnerCount: 0)
+        lesson.words = [word, word]
+        var plan = DayPlan(id: "test", date: "2026-01-01", pathID: "test", lesson: lesson, words: [word],
+                           prompts: [], vocabGoal: 100, verbGoal: 1, reading: reading)
+        XCTAssertEqual(plan.extendingVocabulary(), plan)
+        plan.lesson.words = []
+        plan.words = []
+        XCTAssertTrue(plan.remainingWords.isEmpty)
+        XCTAssertEqual(plan.extendingVocabulary(), plan)
+    }
+
     func testBundledIPAIncludesEachExactPromptAndOlderWordSnapshots() throws {
         let course = try Curriculum.load()
         XCTAssertEqual(course.words.count, 87)

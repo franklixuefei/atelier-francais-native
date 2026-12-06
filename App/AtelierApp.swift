@@ -204,13 +204,25 @@ struct TodayView: View {
                     resumeCue(plan)
                     activityPlan(plan)
                 }
+                if let assignment = store.assignment, !plan.remainingWords.isEmpty {
+                    LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
+                }
                 if store.todayAlternatives.count > 1 {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(store.t("Plans created offline on other devices", "其他设备离线创建的计划")).font(.headline)
                         Text(store.t("Both plans and their answers are preserved. Choose the one to continue; answers never transfer to a different lesson.",
                                      "两个计划及其答案都已保留。选择继续的计划；答案不会套用到其他课程。")).font(.footnote)
                         ForEach(store.todayAlternatives) { other in
-                            Button(other.lesson.title) { store.selectPlan(other) }
+                            Button {
+                                store.selectPlan(other)
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text(other.lesson.title)
+                                    Text(store.t("\(other.words.count) words · \(other.prompts.count) forms",
+                                                 "\(other.words.count) 个单词 · \(other.prompts.count) 个变位"))
+                                        .font(.footnote).foregroundStyle(.secondary)
+                                }
+                            }
                         }
                     }
                 }
@@ -234,8 +246,8 @@ struct TodayView: View {
                     VStack(alignment: .leading, spacing: 16) { libraryLinks }
                 }
             }
-            Text(store.t("Goals and path changes start next study day. Missed days advance one lesson, not one lesson per missed date.",
-                         "目标和路径更改从下一个学习日生效。跳过多日也只前进一课。"))
+            Text(store.t("Missed days advance one lesson, not one lesson per missed date.",
+                         "跳过多日也只前进一课。"))
                 .font(.footnote).foregroundStyle(.secondary)
             Text(store.syncMessage).font(.footnote).foregroundStyle(.secondary)
             }
@@ -305,6 +317,11 @@ struct TodayView: View {
                             Text(activity.planTitle(store)).fontWeight(next ? .semibold : .regular)
                             Text(done ? activity.completionLabel(in: plan, store: store) : activity.progressLabel(in: plan, store: store))
                                 .font(.subheadline).foregroundStyle(.secondary)
+                            if let pending = activity.nextDayGoalLabel(in: plan, store: store) {
+                                Text(verbatim: pending)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer()
                         Image(systemName: done ? "checkmark" : "chevron.right")
@@ -400,11 +417,27 @@ extension Activity {
             return store.t("Done", "已完成")
         }
     }
+
+    func nextDayGoalLabel(in plan: DayPlan, store: StudyStore) -> String? {
+        switch self {
+        case .vocab:
+            guard let target = store.nextDayTarget(for: .vocabulary, comparedTo: plan) else { return nil }
+            return store.t("\(plan.words.count) words assigned today · Next study day goal: \(target)",
+                           "今日分配 \(plan.words.count) 个单词 · 下个学习日目标 \(target) 个")
+        case .verbs:
+            guard let target = store.nextDayTarget(for: .conjugation, comparedTo: plan) else { return nil }
+            return store.t("\(plan.prompts.count) forms assigned today · Next study day goal: \(target)",
+                           "今日分配 \(plan.prompts.count) 个变位 · 下个学习日目标 \(target) 个")
+        case .text, .reading:
+            return nil
+        }
+    }
 }
 struct ActivityView: View {
     let activity: Activity
     @EnvironmentObject private var store: StudyStore
     var body: some View {
+        let assignment = store.assignment
         Group {
             switch activity {
             case .vocab: DailyWordView()
@@ -412,7 +445,27 @@ struct ActivityView: View {
             case .reading: ReaderView(daily: true)
             case .verbs: DailyVerbView()
             }
-        }.onAppear { store.touch(activity) }
+        }
+        .id(assignment)
+        .onAppear { if let assignment { store.touch(activity, in: assignment) } }
+    }
+}
+
+private struct LearnMoreTodayButton: View {
+    @EnvironmentObject private var store: StudyStore
+    let assignment: StudyAssignment
+    let remaining: Int
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Button { store.learnMoreToday(in: assignment) } label: {
+                Label(store.t("Learn more today", "今天多学一点"), systemImage: "plus")
+            }
+            .buttonStyle(.bordered)
+            Text(store.t("Add the remaining \(remaining) words from this lesson. Your daily goal won’t change.",
+                         "添加本课剩余 \(remaining) 个单词，不更改每日目标。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 }
 struct SpeechButtons: View {
@@ -674,7 +727,7 @@ struct DailyWordView: View {
     @EnvironmentObject private var store: StudyStore
     @State private var index: Int?
     var body: some View {
-        if let plan = store.plan, !plan.words.isEmpty {
+        if let plan = store.plan, let assignment = store.assignment, !plan.words.isEmpty {
             let current = min(index ?? store.nextWordIndex(in: plan), plan.words.count - 1)
             VStack(spacing: 0) {
                 WordDetail(word: plan.words[current])
@@ -684,11 +737,19 @@ struct DailyWordView: View {
                     Text("\(current + 1) / \(plan.words.count)").monospacedDigit()
                     Spacer()
                     Button(store.t("Reviewed · Next", "已复习 · 下一个")) {
-                        store.review(plan.words[current])
+                        guard store.isCurrent(assignment) else { return }
+                        store.review(plan.words[current], in: assignment)
                         index = min(current + 1, plan.words.count - 1)
                     }.buttonStyle(.borderedProminent)
                 }.padding()
-                if store.completed(.vocab) { Text(store.t("Vocabulary complete", "单词学习已完成")).padding(.bottom) }
+                if store.completed(.vocab) {
+                    Text(store.t("Vocabulary complete", "单词学习已完成")).padding(.bottom)
+                }
+                if !plan.remainingWords.isEmpty {
+                    LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding([.horizontal, .bottom])
+                }
             }
             .id(plan.id)
         } else { NoDayView() }
