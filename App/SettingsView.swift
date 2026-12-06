@@ -80,18 +80,8 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .navigationTitle(store.t("Settings", "设置"))
         #if os(iOS)
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                if focusedGoal != nil {
-                    if showValidation {
-                        Text(store.t("Use positive whole numbers", "请输入正整数"))
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                    Button(saveGoalsTitle, action: saveGoals).disabled(!hasGoalDraft)
-                }
-            }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if focusedGoal != nil { focusedGoalSaveBar }
         }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
@@ -115,6 +105,36 @@ struct SettingsView: View {
         store.t("Enter a positive whole number. If it's too large, try a smaller one.",
                 "请输入正整数。如果数字太大，请输入较小的数字。")
     }
+
+    #if os(iOS)
+    private var focusedGoalSaveBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { focusedGoalValidation; focusedGoalSaveButton }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .trailing, spacing: 4) { focusedGoalValidation; focusedGoalSaveButton }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
+
+    @ViewBuilder private var focusedGoalValidation: some View {
+        if showValidation {
+            Text(store.t("Use positive whole numbers", "请输入正整数"))
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var focusedGoalSaveButton: some View {
+        Button(saveGoalsTitle, action: saveGoals)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!hasGoalDraft)
+            .accessibilityIdentifier("goals.focused-save")
+    }
+    #endif
 
     @ViewBuilder private var dailyGoalFields: some View {
         goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
