@@ -52,6 +52,8 @@ final class StudyStore: ObservableObject {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
+    private static let cloudGenerationKey = "local/cloudGeneration"
+
     func activate(_ newScope: String) throws {
         generation = UUID()
         writable = false
@@ -90,7 +92,9 @@ final class StudyStore: ObservableObject {
             }
             guard let data = entry.value else { continue }
             _ = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
-            if key == "pref/language" {
+            if key == Self.cloudGenerationKey {
+                guard try replica.get(key, as: UUID.self) != nil else { throw ContentError.invalid }
+            } else if key == "pref/language" {
                 let value: String? = try replica.get(key)
                 guard ["system", "en", "zh"].contains(value ?? "") else { throw ContentError.invalid }
             } else if key == "pref/theme" {
@@ -264,12 +268,98 @@ final class StudyStore: ObservableObject {
         }
         try ensureDay()
     }
-    func loadSyncBase() throws -> Data? {
-        let url = directory.appendingPathComponent("base-\(Self.digest(scope)).json")
-        return FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
+    func loadSyncBase(for target: String? = nil) throws -> Data? {
+        try readProfileFile(directory.appendingPathComponent("base-\(Self.digest(target ?? scope)).json"))
     }
     func saveSyncBase(_ data: Data) throws {
         try data.write(to: directory.appendingPathComponent("base-\(Self.digest(scope)).json"), options: .atomic)
+    }
+
+    func cloudGeneration(for target: String? = nil) throws -> UUID? {
+        guard let target, target != scope else { return try replica.get(Self.cloudGenerationKey) }
+        let url = directory.appendingPathComponent("\(Self.digest(target)).json")
+        guard let data = try readProfileFile(url) else { return nil }
+        return try JSONDecoder().decode(Replica.self, from: data).get(Self.cloudGenerationKey)
+    }
+
+    func adoptCloudProfile(_ cloud: Replica, generation cloudGeneration: UUID) throws {
+        guard scope != "guest" else { throw StoreError.accountChanged }
+        let hash = Self.digest(scope)
+        try removeProfileFile(directory.appendingPathComponent("base-\(hash).json"))
+        defaults.removeObject(forKey: "voice-\(hash)")
+        localVoiceID = ""
+        try commit { state in
+            state = cloud
+            try state.set(Self.cloudGenerationKey, cloudGeneration, device: device)
+        }
+        generation = UUID()
+        try ensureDay()
+    }
+
+    func rememberVerifiedProfile(scope: String, appleID: String) {
+        let scopes = verifiedProfiles(appleID: appleID).filter { $0 != scope } + [scope]
+        defaults.set(scopes, forKey: verifiedProfilesKey(appleID))
+    }
+
+    func verifiedProfiles(appleID: String) -> [String] {
+        defaults.stringArray(forKey: verifiedProfilesKey(appleID)) ?? []
+    }
+
+    func forgetVerifiedProfile(scope: String, appleID: String) {
+        let key = verifiedProfilesKey(appleID)
+        let remaining = verifiedProfiles(appleID: appleID).filter { $0 != scope }
+        if remaining.isEmpty { defaults.removeObject(forKey: key) }
+        else { defaults.set(remaining, forKey: key) }
+    }
+
+    private func verifiedProfilesKey(_ appleID: String) -> String { "verified-profiles-\(Self.digest(appleID))" }
+
+    func pendingDeletion(for scope: String) throws -> PrivateDeletionIntent? {
+        guard let data = try readProfileFile(deletionFile(for: scope)) else { return nil }
+        return try JSONDecoder().decode(PrivateDeletionIntent.self, from: data)
+    }
+
+    func saveDeletion(_ intent: PrivateDeletionIntent, for scope: String) throws {
+        try JSONEncoder().encode(intent).write(to: deletionFile(for: scope), options: .atomic)
+    }
+
+    func clearDeletion(for scope: String) throws {
+        try removeProfileFile(deletionFile(for: scope))
+    }
+
+    func purgeCloudProfile(_ target: String) throws {
+        try validateCloudScope(target)
+        if scope == target { try activate("guest") }
+        let hash = Self.digest(target)
+        try removeProfileFile(directory.appendingPathComponent("\(hash).json"))
+        try removeProfileFile(directory.appendingPathComponent("base-\(hash).json"))
+        defaults.removeObject(forKey: "voice-\(hash)")
+    }
+
+    private func deletionFile(for scope: String) throws -> URL {
+        try validateCloudScope(scope)
+        return directory.appendingPathComponent("delete-\(Self.digest(scope)).json")
+    }
+
+    private func validateCloudScope(_ scope: String) throws {
+        let hexadecimal = "0123456789abcdef".utf8
+        guard scope.utf8.count == 64, scope.utf8.allSatisfy(hexadecimal.contains) else { throw StoreError.accountChanged }
+    }
+
+    private func readProfileFile(_ url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+    }
+
+    private func removeProfileFile(_ url: URL) throws {
+        do {
+            guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true else {
+                throw StoreError.unwritable
+            }
+            try FileManager.default.removeItem(at: url)
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return
+        }
     }
     private var studyDate: String { StudyPlanner.dateKey(now()) }
     private func refreshPlan(for date: String) {
