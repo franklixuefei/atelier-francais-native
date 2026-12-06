@@ -2,6 +2,28 @@ import XCTest
 @testable import AtelierCore
 
 final class StudyTests: XCTestCase {
+    func testDailyGoalInputAcceptsDecimalDigitsAndRejectsInvalidOrOverflowingText() {
+        XCTAssertEqual(DailyGoal.parse(" 45 "), 45)
+        XCTAssertEqual(DailyGoal.parse("４５"), 45)
+        XCTAssertEqual(DailyGoal.parse(String(Int.max)), Int.max)
+        for input in ["", "0", "-1", "2.5", "1e3", "1,000", "１２ab", String(Int.max) + "0"] {
+            XCTAssertNil(DailyGoal.parse(input), input)
+        }
+    }
+
+    func testAssignmentDoesNotRepeatWordsOrVerbFormsWhenTheRequestedGoalIsLarge() throws {
+        var lesson = try XCTUnwrap(Curriculum.load().lessons.first)
+        let originalWords = lesson.words.map(\.id)
+        let originalVerbs = lesson.verbs
+        lesson.words.insert(try XCTUnwrap(lesson.words.first), at: 1)
+        lesson.verbs.insert(try XCTUnwrap(lesson.verbs.first), at: 1)
+        XCTAssertEqual(StudyPlanner.words(lesson, count: Int.max).map(\.id), originalWords)
+        let prompts = StudyPlanner.prompts(lesson, count: Int.max)
+        XCTAssertEqual(prompts.count, originalVerbs.count * 6)
+        XCTAssertEqual(Set(prompts).count, prompts.count)
+        XCTAssertEqual(prompts.prefix(originalVerbs.count).map(\.verbID), originalVerbs)
+    }
+
     func testReadingRangesMoveBetweenEqualExcerptsWithoutMatchingText() throws {
         let passage = ReadingPassage(paragraphs: [
             ["\n🗼 [[l’e\u{301}cole|ecole]]", "[[l’e\u{301}cole|ecole]]"],

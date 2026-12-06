@@ -18,9 +18,11 @@ final class StudyStore: ObservableObject {
     let device: String
     private let directory: URL
     private let defaults: UserDefaults
+    private let now: () -> Date
 
-    init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard) {
+    init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
+        self.now = now
         device = defaults.string(forKey: "replicaDevice") ?? UUID().uuidString
         defaults.set(device, forKey: "replicaDevice")
         directory = customDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -64,9 +66,8 @@ final class StudyStore: ObservableObject {
                 guard ["system", "light", "dark"].contains(value ?? "") else { throw ContentError.invalid }
             } else if key == "pref/rate" {
                 guard let value: Double = try replica.get(key), PronunciationSpeed(rawValue: value) != nil else { throw ContentError.invalid }
-            } else if key == "pref/vocabGoal" || key == "pref/verbGoal" {
-                let value: Int? = try replica.get(key)
-                guard (1...20).contains(value ?? 0) else { throw ContentError.invalid }
+            } else if DailyGoal(rawValue: key) != nil {
+                guard let value: Int = try replica.get(key), DailyGoal.isValid(value) else { throw ContentError.invalid }
             } else if key.hasPrefix("saved/") || key.hasPrefix("lookup/") {
                 let _: Word? = try replica.get(key)
             } else if key.hasPrefix("companion/") {
@@ -76,7 +77,8 @@ final class StudyStore: ObservableObject {
             } else if key.hasPrefix("course/path/") {
                 let _: LearningPath? = try replica.get(key)
             } else if key.contains("/plan/") {
-                let _: DayPlan? = try replica.get(key)
+                guard let plan: DayPlan = try replica.get(key),
+                      DailyGoal.isValid(plan.vocabGoal), DailyGoal.isValid(plan.verbGoal) else { throw ContentError.invalid }
             } else if key.contains("/work/") {
                 if key.contains("/verbs/draft/") { let _: String? = try replica.get(key) }
                 else if key.contains("/verbs/") { let _: DrillAnswer? = try replica.get(key) }
@@ -93,8 +95,18 @@ final class StudyStore: ObservableObject {
         InterfaceLanguage.resolve(preference: languagePreference, preferredLanguages: Bundle.main.preferredLocalizations)
     }
     var theme: String { read("pref/theme", fallback: "system") }
-    var vocabGoal: Int { min(20, max(1, read("pref/vocabGoal", fallback: 8))) }
-    var verbGoal: Int { min(20, max(1, read("pref/verbGoal", fallback: 5))) }
+    func goal(_ goal: DailyGoal) -> Int { read(goal.rawValue, fallback: goal.defaultValue) }
+    func saveGoals(vocabulary: Int?, conjugation: Int?) throws {
+        let currentVocabulary = goal(.vocabulary), currentConjugation = goal(.conjugation)
+        try commit {
+            if let vocabulary, vocabulary != currentVocabulary {
+                try $0.set(DailyGoal.vocabulary.rawValue, vocabulary, device: device)
+            }
+            if let conjugation, conjugation != currentConjugation {
+                try $0.set(DailyGoal.conjugation.rawValue, conjugation, device: device)
+            }
+        }
+    }
     var rate: Double { read("pref/rate", fallback: 1.0) }
     var requestedSpeed: PronunciationSpeed { PronunciationSpeed(rawValue: rate) ?? .normal }
     static let deviceVoicePreview = "Bonjour ! Je suis prêt à apprendre le français."
@@ -151,8 +163,9 @@ final class StudyStore: ObservableObject {
     func saveSyncBase(_ data: Data) throws {
         try data.write(to: directory.appendingPathComponent("base-\(Self.digest(scope)).json"), options: .atomic)
     }
+    private var studyDate: String { StudyPlanner.dateKey(now()) }
     func refreshPlan() {
-        let date = StudyPlanner.dateKey()
+        let date = studyDate
         let selected: String = read("\(prefix)/selected/\(date)", fallback: "")
         plan = read("\(prefix)/plan/\(selected)", fallback: Optional<DayPlan>.none)
     }
@@ -161,12 +174,12 @@ final class StudyStore: ObservableObject {
             .compactMap { read($0, fallback: Optional<DayPlan>.none) }
             .sorted { $0.date < $1.date }
     }
-    var todayAlternatives: [DayPlan] { dayPlans.filter { $0.date == StudyPlanner.dateKey() } }
+    var todayAlternatives: [DayPlan] { dayPlans.filter { $0.date == studyDate } }
     func selectPlan(_ selected: DayPlan) { set("\(prefix)/selected/\(selected.date)", selected.id) }
     func ensureDay(forceNew: Bool = false) throws {
         refreshPlan()
         guard plan == nil, let curriculum else { return }
-        let date = StudyPlanner.dateKey()
+        let date = studyDate
         if !forceNew, let existing = dayPlans.first(where: { $0.date == date }) {
             selectPlan(existing)
             return
@@ -180,9 +193,10 @@ final class StudyStore: ObservableObject {
         let encoder = JSONEncoder()
         encoder.outputFormatting = .sortedKeys
         let snapshot = try encoder.encode(lesson).base64EncodedString()
+        let vocabGoal = goal(.vocabulary), verbGoal = goal(.conjugation)
         let id = Self.digest("\(epoch)|\(date)|\(path.id)|\(snapshot)|\(reading.plain)|\(vocabGoal)|\(verbGoal)")
         let newPlan = DayPlan(id: id, date: date, pathID: path.id, lesson: lesson,
-                              words: Array(lesson.words.prefix(vocabGoal)),
+                              words: StudyPlanner.words(lesson, count: vocabGoal),
                               prompts: StudyPlanner.prompts(lesson, count: verbGoal),
                               vocabGoal: vocabGoal, verbGoal: verbGoal, reading: reading)
         try commit {
@@ -193,7 +207,8 @@ final class StudyStore: ObservableObject {
     }
     func start(path: LearningPath, at lessonID: String? = nil, today: Bool) {
         do {
-            if today, (plan != nil && hasWork || !dayPlans.isEmpty && dayPlans.contains(where: { $0.date != StudyPlanner.dateKey() })) {
+            let date = studyDate
+            if today, (plan != nil && hasWork || dayPlans.contains(where: { $0.date != date })) {
                 throw StoreError.dayStarted
             }
             let first = lessonID ?? path.lessons[0]
@@ -204,7 +219,7 @@ final class StudyStore: ObservableObject {
                     if let plan, plan.pathID != path.id {
                         try $0.set("\(prefix)/position/\(plan.pathID)", PathPosition(lessonID: plan.lesson.id, date: nil), device: device)
                     }
-                    $0.delete("\(prefix)/selected/\(StudyPlanner.dateKey())", device: device)
+                    $0.delete("\(prefix)/selected/\(date)", device: device)
                 }
             }
             if today { try ensureDay(forceNew: true) }

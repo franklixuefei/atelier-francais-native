@@ -50,6 +50,35 @@ final class CloudProjectionTests: XCTestCase {
         try remote.set("pref/path", "private-import/path", device: "remote")
         XCTAssertThrowsError(try CloudProjection.receive(remote, curriculum: curriculum, local: Replica()))
     }
+
+    @MainActor func testProjectionRejectsInvalidGoalsAndRejectsOversizedQueues() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierCloudGoals-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        let course = try XCTUnwrap(store.curriculum)
+        let plan = try XCTUnwrap(store.plan)
+        let key = "\(store.prefix)/plan/\(plan.id)"
+        let wire = try CloudProjection.export(store.replica, curriculum: course)
+        for invalid in [0, -1] {
+            var local = store.replica
+            try local.set(DailyGoal.vocabulary.rawValue, invalid, device: "local")
+            XCTAssertThrowsError(try CloudProjection.export(local, curriculum: course))
+            var remote = wire
+            try remote.set(DailyGoal.vocabulary.rawValue, invalid, device: "remote")
+            XCTAssertThrowsError(try CloudProjection.receive(remote, curriculum: course, local: Replica()))
+            remote = wire
+            var descriptor: CloudPlan = try XCTUnwrap(wire.get(key))
+            descriptor.verbGoal = invalid
+            try remote.set(key, descriptor, device: "remote")
+            XCTAssertThrowsError(try CloudProjection.receive(remote, curriculum: course, local: Replica()))
+        }
+        var remote = wire
+        var descriptor: CloudPlan = try XCTUnwrap(wire.get(key))
+        descriptor.vocabGoal = Int.max
+        descriptor.wordIDs.append(try XCTUnwrap(descriptor.wordIDs.first))
+        try remote.set(key, descriptor, device: "remote")
+        XCTAssertThrowsError(try CloudProjection.receive(remote, curriculum: course, local: Replica()))
+    }
     @MainActor func testTouchedDayCannotBeReplacedAfterUndoOrDrillDraft() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTouchedTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

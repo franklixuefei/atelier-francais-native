@@ -74,6 +74,62 @@ final class StoreTests: XCTestCase {
         let restored = StudyStore(directory: directory)
         XCTAssertEqual(restored.plan?.words, original.words)
     }
+
+    @MainActor func testLargeGoalsPersistAndSyncWithoutChangingTodaysAssignment() async throws {
+        let suite = "AtelierGoals-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let calendar = Calendar.current
+        var today = calendar.startOfDay(for: Date())
+        let store = StudyStore(directory: directory, defaults: defaults, now: { today })
+        let original = try XCTUnwrap(store.plan)
+        let first = try XCTUnwrap(original.words.first)
+        store.review(first)
+        try store.saveGoals(vocabulary: 45, conjugation: Int.max)
+        XCTAssertEqual(store.plan, original)
+        let restored = StudyStore(directory: directory, defaults: defaults, now: { today })
+        XCTAssertEqual(restored.goal(.vocabulary), 45)
+        XCTAssertEqual(restored.goal(.conjugation), Int.max)
+        XCTAssertEqual(restored.plan, original)
+        XCTAssertTrue(restored.isReviewed(first))
+
+        today = try XCTUnwrap(calendar.date(byAdding: .day, value: 1, to: today))
+        try restored.ensureDay()
+        let assigned = try XCTUnwrap(restored.plan)
+        XCTAssertNotEqual(assigned.lesson.id, original.lesson.id)
+        XCTAssertEqual(assigned.vocabGoal, 45)
+        XCTAssertEqual(assigned.verbGoal, Int.max)
+        XCTAssertEqual(assigned.words.map(\.id), assigned.lesson.words.map(\.id))
+        XCTAssertEqual(assigned.prompts.count, Set(assigned.lesson.verbs).count * 6)
+        XCTAssertEqual(Set(assigned.prompts).count, assigned.prompts.count)
+
+        let course = try XCTUnwrap(restored.curriculum)
+        let wire = try CloudProjection.export(restored.replica, curriculum: course)
+        let received = try CloudProjection.receive(wire, curriculum: course, local: Replica())
+        XCTAssertEqual(try received.get(DailyGoal.vocabulary.rawValue, as: Int.self), 45)
+        XCTAssertEqual(try received.get(DailyGoal.conjugation.rawValue, as: Int.self), Int.max)
+        let receivedPlan: DayPlan = try XCTUnwrap(received.get("\(restored.prefix)/plan/\(assigned.id)"))
+        XCTAssertEqual(receivedPlan.vocabGoal, 45)
+        XCTAssertEqual(receivedPlan.verbGoal, Int.max)
+        XCTAssertEqual(receivedPlan.words, assigned.words)
+        XCTAssertEqual(receivedPlan.prompts, assigned.prompts)
+    }
+
+    @MainActor func testRejectingAnInvalidGoalDoesNotSaveTheOtherGoal() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierGoals-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        XCTAssertThrowsError(try store.saveGoals(vocabulary: 40, conjugation: 0))
+        XCTAssertEqual(store.goal(.vocabulary), 8)
+        XCTAssertEqual(store.goal(.conjugation), 5)
+        try store.saveGoals(vocabulary: nil, conjugation: 40)
+        XCTAssertNil(store.replica.entries[DailyGoal.vocabulary.rawValue])
+        XCTAssertEqual(store.goal(.conjugation), 40)
+    }
     @MainActor func testAccountPartitionsNeverMergeAndStaleSyncIsRejected() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

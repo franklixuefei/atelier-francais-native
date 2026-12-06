@@ -94,6 +94,29 @@ struct CompanionRecord: Codable, Identifiable {
     var audioURL: String
     var words: [Word]
 }
+
+enum DailyGoal: String {
+    case vocabulary = "pref/vocabGoal"
+    case conjugation = "pref/verbGoal"
+
+    var defaultValue: Int { self == .vocabulary ? 8 : 5 }
+
+    static func isValid(_ value: Int) -> Bool { value > 0 }
+
+    static func parse(_ input: String) -> Int? {
+        let digits = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        var value = 0
+        for scalar in digits.unicodeScalars {
+            guard scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue else { return nil }
+            let (place, placeOverflow) = value.multipliedReportingOverflow(by: 10)
+            let (next, digitOverflow) = place.addingReportingOverflow(Int(digit))
+            guard !placeOverflow && !digitOverflow else { return nil }
+            value = next
+        }
+        return isValid(value) ? value : nil
+    }
+}
+
 enum StudyPlanner {
     static func dateKey(_ date: Date = Date(), calendar: Calendar = .current) -> String {
         let parts = calendar.dateComponents([.year, .month, .day], from: date)
@@ -105,9 +128,26 @@ enum StudyPlanner {
         let index = at + ((position.date != nil && position.date! < date) ? 1 : 0)
         return index < path.lessons.count ? path.lessons[index] : nil
     }
+    static func words(_ lesson: Lesson, count: Int) -> [Word] {
+        var assigned: [Word] = []
+        var seen: Set<String> = []
+        for word in lesson.words {
+            guard assigned.count < count else { break }
+            if seen.insert(word.id).inserted { assigned.append(word) }
+        }
+        return assigned
+    }
     static func prompts(_ lesson: Lesson, count: Int) -> [VerbPrompt] {
-        // Stable queue across devices; never assign answers by a random array position.
-        (0..<6).flatMap { person in lesson.verbs.map { VerbPrompt(verbID: $0, person: person) } }.prefix(count).map { $0 }
+        var seen: Set<String> = []
+        let verbs = lesson.verbs.filter { seen.insert($0).inserted }
+        var assigned: [VerbPrompt] = []
+        for person in 0..<6 {
+            for verb in verbs {
+                guard assigned.count < count else { return assigned }
+                assigned.append(VerbPrompt(verbID: verb, person: person))
+            }
+        }
+        return assigned
     }
     static func resume(plan: DayPlan, reviewed: Set<String>, answered: Set<String>,
                        textDone: Bool, readingDone: Bool, last: Activity?) -> Activity? {

@@ -303,7 +303,7 @@ struct TodayView: View {
                             .foregroundStyle(next ? Color.primary : Color.secondary)
                         VStack(alignment: .leading, spacing: 6) {
                             Text(activity.planTitle(store)).fontWeight(next ? .semibold : .regular)
-                            Text(done ? store.t("Done", "已完成") : activity.progressLabel(in: plan, store: store))
+                            Text(done ? activity.completionLabel(in: plan, store: store) : activity.progressLabel(in: plan, store: store))
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -401,6 +401,18 @@ struct ActivityView: View {
             case .verbs: DailyVerbView()
             }
         }.onAppear { store.touch(activity) }
+    }
+    func completionLabel(in plan: DayPlan, store: StudyStore) -> String {
+        switch self {
+        case .vocab where plan.words.count < plan.vocabGoal:
+            return store.t("Done · \(plan.words.count) of \(plan.vocabGoal) requested words assigned",
+                           "已完成 · 目标 \(plan.vocabGoal) 个单词，实际分配 \(plan.words.count) 个")
+        case .verbs where plan.prompts.count < plan.verbGoal:
+            return store.t("Done · \(plan.prompts.count) of \(plan.verbGoal) requested forms assigned",
+                           "已完成 · 目标 \(plan.verbGoal) 个变位，实际分配 \(plan.prompts.count) 个")
+        default:
+            return store.t("Done", "已完成")
+        }
     }
 }
 struct SpeechButtons: View {
