@@ -295,15 +295,30 @@ struct GrammarDetail: View {
 }
 struct CompanionView: View {
     @EnvironmentObject private var store: StudyStore
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
     @State private var newRecord = false
     @State private var importing = false
     @State private var pending: [CompanionRecord]?
     @State private var exporting = false
+    private var usesCompactTitle: Bool {
+        #if os(iOS)
+        horizontalSizeClass == .compact
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         List {
             Section {
-                Text(store.t("Organize your own book references, notes and words. No publisher passages or recordings are bundled.",
-                             "整理你自己的教材参考、笔记和词汇。应用不提供出版社课文或录音。"))
+                Text(usesCompactTitle
+                     ? store.t("Organize your notes, references and vocabulary for 你好法语. No publisher passages or recordings are bundled.",
+                               "整理你的《你好法语》笔记、参考资料和词汇。应用不提供出版社课文或录音。")
+                     : store.t("Organize your own book references, notes and words. No publisher passages or recordings are bundled.",
+                               "整理你自己的教材参考、笔记和词汇。应用不提供出版社课文或录音。"))
+                    .fixedSize(horizontal: false, vertical: true)
                 Button(store.t("Add lesson record", "添加课程记录")) { newRecord = true }
                 Button(store.t("Import companion JSON", "导入伴学 JSON")) { importing = true }
                 Button(store.t("Export companion JSON", "导出伴学 JSON")) { exporting = true }
@@ -314,7 +329,7 @@ struct CompanionView: View {
             if store.availablePaths.contains(where: { $0.id == "companion" }) {
                 Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.set("pref/path", "companion") }
             }
-        }.navigationTitle("你好法语")
+        }.navigationTitle(usesCompactTitle ? Destination.companion.compactTitle(store) : Destination.companion.title(store))
             .sheet(isPresented: $newRecord) {
                 NavigationStack {
                     CompanionEditor(record: CompanionRecord(volume: 1, lesson: "", title: "", pages: "", notes: "", audioURL: "", words: []), isNew: true)
