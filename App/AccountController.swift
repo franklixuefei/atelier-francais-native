@@ -252,8 +252,8 @@ struct AccountSettingsView: View {
             Text(account.iCloudStatus).foregroundStyle(.secondary)
             Text(store.t("App sign-in and iCloud are different. Both devices must use the same app Apple sign-in and the same device iCloud account. No hosted backend is used. Signing in opens a separate profile; guest work is not uploaded automatically.",
                          "应用登录与 iCloud 不同。两台设备必须使用相同的应用 Apple 登录以及相同的设备 iCloud 账户。不使用自建后端。登录后打开独立档案，不会自动上传访客数据。")).font(.footnote)
-            Text(store.t("Only language, appearance, built-in path/goals, built-in lesson progress and saved built-in word IDs sync. Notes, imports, lookup history, raw answers/drafts and personalized passage bodies stay on this device.",
-                         "仅同步语言、外观、内置路径与目标、内置课程进度和内置收藏词的标识。笔记、导入内容、查词历史、原始答案与草稿、个性化文章内容仅在此设备保存。")).font(.footnote)
+            Text(store.t("Only language, appearance, playback speed, built-in path/goals, built-in lesson progress and saved built-in word IDs sync. Notes, imports, lookup history, raw answers/drafts and personalized passage bodies stay on this device.",
+                         "仅同步语言、外观、朗读速度、内置路径与目标、内置课程进度和内置收藏词的标识。笔记、导入内容、查词历史、原始答案与草稿、个性化文章内容仅在此设备保存。")).font(.footnote)
             if account.configured {
                 if account.signedIn {
                     Button(store.t("Sign out of this app", "退出应用登录")) { Task { await account.signOut() } }
@@ -269,8 +269,8 @@ struct AccountSettingsView: View {
                     .disabled(!account.enabled || store.syncing)
                 if store.syncing { ProgressView() }
             } else {
-                Text(store.t("This build is local-only. The owner must configure a signing team, Apple sign-in and CloudKit capabilities before enabling the Cloud build flag. See native/README.md.",
-                             "此构建仅支持本地学习。所有者需要配置签名团队、Apple 登录和 CloudKit 功能，再启用云构建标志。请参阅 native/README.md。"))
+                Text(store.t("This build is local-only. The owner must configure a signing team, Apple sign-in and CloudKit capabilities before enabling the Cloud build flag. See the project README.",
+                             "此构建仅支持本地学习。所有者需要配置签名团队、Apple 登录和 CloudKit 功能，再启用云构建标志。请参阅项目 README。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Text(store.syncMessage).font(.footnote)
