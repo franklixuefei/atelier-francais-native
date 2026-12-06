@@ -13,7 +13,7 @@ struct Example: Codable, Hashable {
     var zh: String
     func translation(_ language: String) -> String { language == "zh" ? zh : en }
     var plain: String {
-        fr.replacingOccurrences(of: #"\[\[([^|]+)\|[^\]]+\]\]"#, with: "$1", options: .regularExpression)
+        ReadingText(sentences: [fr]).plain
     }
 }
 struct Word: Codable, Identifiable, Hashable {

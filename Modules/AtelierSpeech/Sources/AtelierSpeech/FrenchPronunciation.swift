@@ -22,7 +22,10 @@ public final class FrenchPronunciation {
     public private(set) var playbackState: PronunciationState = .idle
     public private(set) var lastText: String?
     public private(set) var lastSpeed: PronunciationSpeed = .normal
+    public private(set) var lastTarget: PronunciationTarget?
     public private(set) var playbackSource: PronunciationSource?
+    /// UTF-16 range in `lastText`, not in the internally trimmed utterance.
+    public private(set) var spokenRange: NSRange?
 
     public static let recordingCredits = """
     Human recordings: Nicolas Vion (2006–2007), Base Audio Libre de Mots Français \
@@ -37,6 +40,8 @@ public final class FrenchPronunciation {
     @ObservationIgnored private let recordingDriver: any RecordingDriver
     private var userVoiceID: String?
     @ObservationIgnored private var activeRequestID: UUID?
+    @ObservationIgnored private var utteranceOffset = 0
+    @ObservationIgnored private var utteranceLength = 0
 
     public convenience init(preferredLocale: String = "fr-FR") {
         self.init(preferredLocale: preferredLocale, driver: NativeSpeechDriver())
@@ -87,7 +92,7 @@ public final class FrenchPronunciation {
     }
 
     /// Replaces any active pronunciation; errors are observable in playbackState.
-    public func pronounce(_ text: String, speed: PronunciationSpeed = .normal) {
+    public func pronounce(_ text: String, speed: PronunciationSpeed = .normal, target: PronunciationTarget? = nil) {
         stop()
         playbackSource = source(for: text)
         let spokenText = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -106,6 +111,11 @@ public final class FrenchPronunciation {
         }
         lastText = text
         lastSpeed = speed
+        lastTarget = target
+        if recording == nil {
+            utteranceOffset = (text as NSString).rangeOfCharacter(from: .whitespacesAndNewlines.inverted).location
+            utteranceLength = spokenText.utf16.count
+        }
         let requestID = UUID()
         activeRequestID = requestID
         playbackState = .preparing
@@ -131,11 +141,12 @@ public final class FrenchPronunciation {
             fail(.nothingToReplay)
             return
         }
-        pronounce(lastText, speed: speed)
+        pronounce(lastText, speed: speed, target: lastTarget)
     }
 
     public func stop() {
         activeRequestID = nil
+        spokenRange = nil
         driver.stop()
         recordingDriver.stop()
         playbackState = .idle
@@ -145,9 +156,20 @@ public final class FrenchPronunciation {
         guard activeRequestID == requestID else { return }
         switch event {
         case .started:
-            playbackState = .speaking
+            if playbackState == .preparing { playbackState = .speaking }
+            if playbackSource == .humanRecording, let lastText {
+                spokenRange = NSRange(location: 0, length: lastText.utf16.count)
+            }
+        case .willSpeak(let range):
+            guard playbackSource == .deviceVoice, range.location >= 0, range.location < utteranceLength,
+                  range.length > 0, range.length <= utteranceLength - range.location else { return }
+            let sourceRange = NSRange(location: utteranceOffset + range.location, length: range.length)
+            guard sourceRange.location >= (spokenRange?.location ?? 0) else { return }
+            spokenRange = sourceRange
+            if playbackState == .preparing { playbackState = .speaking }
         case .finished:
             activeRequestID = nil
+            spokenRange = nil
             playbackState = .idle
         case .cancelled:
             if playbackSource == .humanRecording, let lastText {
@@ -159,9 +181,7 @@ public final class FrenchPronunciation {
     }
 
     private func fail(_ error: PronunciationError) {
-        activeRequestID = nil
-        driver.stop()
-        recordingDriver.stop()
+        stop()
         playbackState = .failed(error)
     }
 }

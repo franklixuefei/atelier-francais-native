@@ -414,12 +414,16 @@ struct SpeechButtons: View {
     var concealsSource = false
     var showsVoiceRecovery = true
     var style: Style = .prompt
+    var target: PronunciationTarget?
+    var isNarratingExcerpt = false
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     private var source: PronunciationSource { speech.source(for: text) }
-    private var matchesLast: Bool { speech.lastText == text && speech.playbackSource == source }
+    private var matchesLast: Bool {
+        speech.lastTarget == target && speech.lastText == text && speech.playbackSource == source
+    }
     private var canPlay: Bool { speech.canPronounce(text) }
-    private var isPlaying: Bool { matchesLast && speech.hasActivePlayback }
+    private var isPlaying: Bool { isNarratingExcerpt || (matchesLast && speech.hasActivePlayback) }
     private var needsVoiceRetry: Bool {
         guard !concealsSource, canPlay, matchesLast, case .failed(.voiceUnavailable) = speech.playbackState else { return false }
         return true
@@ -450,7 +454,9 @@ struct SpeechButtons: View {
                                              showsRetry: showsVoiceRecovery && needsVoiceRetry)
         }
         .accessibilityElement(children: .contain)
-        .onChange(of: text) { old, _ in if speech.lastText == old { speech.stop() } }
+        .onChange(of: text) { old, _ in
+            if speech.lastTarget == target && speech.lastText == old { speech.stop() }
+        }
     }
     private var playbackCaption: String {
         if concealsSource { return isPlaying ? store.t("Playing audio", "正在播放音频") : store.t("Dictation audio", "听写音频") }
@@ -545,7 +551,7 @@ struct SpeechButtons: View {
         }
     }
     private func play(_ speed: PronunciationSpeed) {
-        if prepareAudio() { speech.pronounce(text, speed: speed) }
+        if prepareAudio() { speech.pronounce(text, speed: speed, target: target) }
     }
     private func prepareAudio() -> Bool {
         #if os(iOS)
@@ -605,25 +611,41 @@ private struct StopPronunciationOnExit: ViewModifier {
 struct WordDetail: View {
     let word: Word
     @EnvironmentObject private var store: StudyStore
+    @Environment(FrenchPronunciation.self) private var speech
+    @State private var playbackScope = UUID()
     var body: some View {
+        let wordTarget = PronunciationTarget(scope: playbackScope, excerpt: 0)
+        let exampleTarget = PronunciationTarget(scope: playbackScope, excerpt: 1)
         List {
             Section {
-                Text(word.prompt).font(.largeTitle.weight(.semibold)).textSelection(.enabled)
+                Text(highlighted(word.prompt, target: wordTarget)).font(.largeTitle.weight(.semibold)).textSelection(.enabled)
                 Text(word.meaning.text(store.language)).font(.title3)
                 Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
-                SpeechButtons(text: word.prompt)
+                SpeechButtons(text: word.prompt, target: wordTarget)
                 Button { store.save(word) } label: {
                     Label(store.isSaved(word) ? store.t("Unsave", "取消收藏") : store.t("Save word", "收藏单词"),
                           systemImage: store.isSaved(word) ? "bookmark.fill" : "bookmark")
                 }
             }
             Section(store.t("Example", "例句")) {
-                Text(word.example.plain).font(.title3).textSelection(.enabled)
+                Text(highlighted(word.example.plain, target: exampleTarget)).font(.title3).textSelection(.enabled)
                 Text(word.example.translation(store.language)).foregroundStyle(.secondary)
-                SpeechButtons(text: word.example.plain)
+                SpeechButtons(text: word.example.plain, target: exampleTarget)
             }
         }.navigationTitle(word.fr)
             .pronunciationToolbar()
+            .onChange(of: word) { _, _ in
+                if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+            }
+    }
+
+    private func highlighted(_ text: String, target: PronunciationTarget) -> AttributedString {
+        let rendered = AttributedString(text)
+        if speech.lastTarget == target, speech.lastText == text,
+           let spoken = speech.spokenRange, let range = ReadingPassage.composedRange(spoken, in: text) {
+            return rendered.highlightingSpeech(range)
+        }
+        return rendered
     }
 }
 struct DailyWordView: View {

@@ -2,6 +2,36 @@ import XCTest
 @testable import AtelierCore
 
 final class StudyTests: XCTestCase {
+    func testReadingRangesMoveBetweenEqualExcerptsWithoutMatchingText() throws {
+        let passage = ReadingPassage(paragraphs: [
+            ["\n🗼 [[l’e\u{301}cole|ecole]]", "[[l’e\u{301}cole|ecole]]"],
+            ["\n🗼 [[l’e\u{301}cole|ecole]]", "[[l’e\u{301}cole|ecole]]"]
+        ], separator: "\n\n")
+        let first = try XCTUnwrap(passage.excerpts.first)
+        XCTAssertEqual(first.plain, "\n🗼 l’e\u{301}cole l’e\u{301}cole")
+        XCTAssertEqual(first.links.map(\.wordID), ["ecole", "ecole"])
+        let linkRange = try XCTUnwrap(first.links.first?.range)
+        XCTAssertEqual((first.plain as NSString).substring(with: linkRange), "l’e\u{301}cole")
+        let secondOffset = first.plain.utf16.count + 2
+        let secondRange = NSRange(location: secondOffset + linkRange.location, length: linkRange.length)
+        XCTAssertEqual(passage.highlight(for: linkRange, excerpt: nil), .init(excerpt: 0, range: linkRange))
+        XCTAssertEqual(passage.highlight(for: secondRange, excerpt: nil), .init(excerpt: 1, range: linkRange))
+        XCTAssertEqual(passage.highlight(for: linkRange, excerpt: 1), .init(excerpt: 1, range: linkRange))
+        XCTAssertNil(passage.highlight(for: NSRange(location: secondOffset - 2, length: 2), excerpt: nil))
+    }
+
+    func testReadingHighlightClampsToGraphemesAndRejectsInvalidUTF16Ranges() throws {
+        let passage = ReadingPassage(paragraphs: [["[[cafe\u{301}|cafe]] 🗼"], ["encore"]], separator: " ")
+        let combiningAccent = NSRange(location: 4, length: 1)
+        let surrogate = NSRange(location: 7, length: 1)
+        XCTAssertEqual(passage.highlight(for: combiningAccent, excerpt: 0)?.range, NSRange(location: 3, length: 2))
+        XCTAssertEqual(passage.highlight(for: surrogate, excerpt: 0)?.range, NSRange(location: 6, length: 2))
+        XCTAssertNil(passage.highlight(for: NSRange(location: NSNotFound, length: 1), excerpt: nil))
+        XCTAssertNil(passage.highlight(for: NSRange(location: 0, length: Int.max), excerpt: nil))
+        XCTAssertNil(passage.highlight(for: NSRange(location: 0, length: 1), excerpt: 2))
+        XCTAssertNil(passage.highlight(for: NSRange(location: 0, length: 0), excerpt: 1))
+    }
+
     func testResumeUsesLastUnfinishedActivityAndExactQueue() throws {
         let course = try Curriculum.load()
         let lesson = course.lessons.first { $0.id == "original/a1-01" }!

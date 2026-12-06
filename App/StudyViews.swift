@@ -308,6 +308,7 @@ struct ReaderView: View {
     @State private var selectedWord: Word?
     @State private var position: Int?
     @State private var restored = false
+    @State private var playbackScope = UUID()
     private var lesson: Lesson? { preview ?? store.plan?.lesson }
     private var activity: Activity { daily ? .reading : .text }
     private var positionKey: String { "\(store.prefix)/reader/\(preview?.id ?? store.plan?.id ?? "none")/\(activity.rawValue)" }
@@ -318,6 +319,9 @@ struct ReaderView: View {
     var body: some View {
         if let lesson {
             let paragraphs = daily ? (store.reading?.sentences.map { [Example(fr: $0, en: "", zh: "")] } ?? []) : lesson.text.paragraphs
+            let passage = ReadingPassage(paragraphs: paragraphs.map { $0.map(\.fr) }, separator: daily ? " " : "\n\n")
+            let words = daily ? store.curriculum?.words ?? [] : lesson.words
+            let linkedExcerpts = passage.excerpts.map { linkedText($0, words: words) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 16) {
@@ -334,25 +338,19 @@ struct ReaderView: View {
                             Text("\(store.reading?.level ?? "") · " + store.t("B1 uses A2 scenes.", "B1 使用 A2 场景。")).font(.footnote)
                             if (store.reading?.learnerCount ?? 0) < 2 { Text(store.t("Starter scene: few studied words fit this passage yet.", "入门场景：目前适合此文章的已学词汇较少。")).font(.footnote) }
                         }
-                        SpeechButtons(text: daily ? store.reading?.plain ?? "" : lesson.text.plain,
-                                      showsVoiceRecovery: false, style: .passage)
+                        SpeechButtons(text: passage.plain, showsVoiceRecovery: false, style: .passage,
+                                      target: PronunciationTarget(scope: playbackScope))
                         SettingsView.VoiceRecoveryNotice(showsRetry: needsVoiceRetry)
                         if !daily { Toggle(store.t("Show translations", "显示翻译"), isOn: $translation) }
                         Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。")).font(.footnote).foregroundStyle(.secondary)
                     }.id(-1)
-                    ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, sentences in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(linked(sentences.map(\.fr).joined(separator: " "), words: daily ? store.curriculum?.words ?? [] : lesson.words))
-                                .font(.title3).lineSpacing(7).textSelection(.enabled)
-                            if translation && !daily {
-                                Text(sentences.map { $0.translation(store.language) }.joined(separator: " ")).foregroundStyle(.secondary)
-                            }
-                            SpeechButtons(text: sentences.map(\.plain).joined(separator: " "),
-                                          showsVoiceRecovery: false,
-                                          style: .excerpt(listenTitle: daily ?
-                                            store.t("Listen to sentence \(index + 1)", "听第 \(index + 1) 句") :
-                                            store.t("Listen to paragraph \(index + 1)", "听第 \(index + 1) 段")))
-                        }.id(index)
+                    ForEach(passage.excerpts.indices, id: \.self) { index in
+                        ReadingExcerptView(passage: passage, index: index, scope: playbackScope,
+                            linkedText: linkedExcerpts[index], translation: translation && !daily ?
+                                paragraphs[index].map { $0.translation(store.language) }.joined(separator: " ") : nil,
+                            listenTitle: daily ? store.t("Listen to sentence \(index + 1)", "听第 \(index + 1) 句") :
+                                store.t("Listen to paragraph \(index + 1)", "听第 \(index + 1) 段"))
+                            .id(index)
                     }
                     if let checks = lesson.selfCheck, !daily {
                         ForEach(checks) { check in SelfCheckView(check: check, namespace: positionKey) }
@@ -372,6 +370,8 @@ struct ReaderView: View {
             }
             .scrollPosition(id: $position, anchor: .top)
             .onChange(of: position) { _, new in if restored, let new { store.set(positionKey, new) } }
+            .onChange(of: passage) { _, _ in stopReaderPlayback() }
+            .onChange(of: positionKey) { _, _ in stopReaderPlayback() }
             .task { position = store.read(positionKey, fallback: Optional<Int>.none); restored = true }
             .environment(\.openURL, OpenURLAction { url in
                 if url.scheme == "atelierword", let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
@@ -398,33 +398,25 @@ struct ReaderView: View {
             .pronunciationToolbar()
         } else { NoDayView() }
     }
-    func linked(_ text: String, words: [Word]) -> AttributedString {
-        guard let regex = try? NSRegularExpression(pattern: #"\[\[([^|]+)\|([^\]]+)\]\]"#) else { return AttributedString(text) }
-        var value = AttributedString()
-        var cursor = text.startIndex
-        for match in regex.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
-            guard let full = Range(match.range, in: text), let surface = Range(match.range(at: 1), in: text),
-                  let key = Range(match.range(at: 2), in: text) else { continue }
-            value.append(AttributedString(String(text[cursor..<full.lowerBound])))
-            let slug = String(text[key])
-            var linked = AttributedString(String(text[surface]))
-            if let word = words.first(where: { $0.id == slug || $0.id.hasSuffix(":" + slug) }) {
-                linked.link = wordURL(word)
-                linked.underlineStyle = .single
+    private func stopReaderPlayback() {
+            if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+    }
+
+    private func linkedText(_ excerpt: ReadingText, words: [Word]) -> AttributedString {
+            var rendered = AttributedString(excerpt.plain)
+            for link in excerpt.links {
+                guard let word = words.first(where: { $0.id == link.wordID || $0.id.hasSuffix(":" + link.wordID) }),
+                      let range = Range(link.range, in: rendered) else { continue }
+                var components = URLComponents()
+                components.scheme = "atelierword"
+                components.host = "lookup"
+                components.queryItems = [URLQueryItem(name: "id", value: word.id)]
+                rendered[range].link = components.url
+                rendered[range].underlineStyle = .single
             }
-            value.append(linked)
-            cursor = full.upperBound
-        }
-        value.append(AttributedString(String(text[cursor...])))
-        return value
+            return rendered
     }
-    func wordURL(_ word: Word) -> URL? {
-            var components = URLComponents()
-            components.scheme = "atelierword"
-            components.host = "lookup"
-            components.queryItems = [URLQueryItem(name: "id", value: word.id)]
-            return components.url
-    }
+
     func source(_ lesson: Lesson) -> String {
         if ["original", "b1-starter"].contains(lesson.packId) {
             return store.t("Original Atelier français text · AI-assisted", "Atelier français 原创文本 · AI 辅助")
@@ -434,6 +426,47 @@ struct ReaderView: View {
         return store.t("Learner-imported text · source not provided", "学习者导入文本 · 未提供来源")
     }
 }
+
+private struct ReadingExcerptView: View {
+    let passage: ReadingPassage
+    let index: Int
+    let scope: UUID
+    let linkedText: AttributedString
+    let translation: String?
+    let listenTitle: String
+    @Environment(FrenchPronunciation.self) private var speech
+
+    var body: some View {
+        let excerpt = passage.excerpts[index]
+        let active = activeRange
+        let rendered = active.map { linkedText.highlightingSpeech($0) } ?? linkedText
+        VStack(alignment: .leading, spacing: 8) {
+            Text(rendered).font(.title3).lineSpacing(7).textSelection(.enabled)
+            if let translation { Text(translation).foregroundStyle(.secondary) }
+            SpeechButtons(text: excerpt.plain, showsVoiceRecovery: false, style: .excerpt(listenTitle: listenTitle),
+                          target: PronunciationTarget(scope: scope, excerpt: index),
+                          isNarratingExcerpt: active != nil && speech.lastTarget?.excerpt == nil)
+        }
+    }
+
+    private var activeRange: NSRange? {
+        guard let target = speech.lastTarget, target.scope == scope, let spoken = speech.spokenRange,
+              let highlight = passage.highlight(for: spoken, excerpt: target.excerpt),
+              highlight.excerpt == index,
+              speech.lastText == (target.excerpt == nil ? passage.plain : passage.excerpts[index].plain) else { return nil }
+        return highlight.range
+    }
+}
+
+extension AttributedString {
+    func highlightingSpeech(_ range: NSRange) -> Self {
+        guard let target = Range(range, in: self) else { return self }
+        var highlighted = self
+        highlighted[target].swiftUI.backgroundColor = Color.primary.opacity(0.18)
+        return highlighted
+    }
+}
+
 struct SelfCheckView: View {
     let check: SelfCheck
     let namespace: String
