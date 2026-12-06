@@ -17,7 +17,7 @@ struct CloudPlan: Codable {
 struct CheckedOutcome: Codable { var correct: Bool }
 enum CloudProjection {
     static let schema = 2
-    static let preferences = Set(["pref/language", "pref/theme", "pref/vocabGoal", "pref/verbGoal", "pref/path", "pref/rate", "progress/epoch"])
+    static let preferences = Set(["pref/language", "pref/theme", DailyGoal.vocabulary.rawValue, DailyGoal.conjugation.rawValue, "pref/path", "pref/rate", "progress/epoch"])
     static func export(_ local: Replica, curriculum: Curriculum) throws -> Replica {
         var wire = Replica()
         let builtins = Set(curriculum.lessons.map(\.id))
@@ -26,6 +26,7 @@ enum CloudProjection {
         var approvedPlans = Set<String>()
         for entry in local.entries.values where entry.key.contains("/plan/") {
             guard let plan: DayPlan = try local.get(entry.key), builtins.contains(plan.lesson.id), paths.contains(plan.pathID) else { continue }
+            guard DailyGoal.isValid(plan.vocabGoal), DailyGoal.isValid(plan.verbGoal) else { throw ContentError.invalid }
             let descriptor = CloudPlan(id: plan.id, date: plan.date, pathID: plan.pathID, lessonID: plan.lesson.id,
                 revision: plan.lesson.revision, wordIDs: plan.words.map(\.id), prompts: plan.prompts,
                 vocabGoal: plan.vocabGoal, verbGoal: plan.verbGoal)
@@ -82,8 +83,8 @@ enum CloudProjection {
                   let path = curriculum.paths.first(where: { $0.id == descriptor.pathID }),
                   path.lessons.contains(lesson.id), descriptor.id == entry.key.split(separator: "/").last.map(String.init),
                   descriptor.date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
-                  (1...20).contains(descriptor.vocabGoal), (1...20).contains(descriptor.verbGoal),
-                  descriptor.wordIDs == Array(lesson.words.prefix(descriptor.vocabGoal)).map(\.id),
+                  DailyGoal.isValid(descriptor.vocabGoal), DailyGoal.isValid(descriptor.verbGoal),
+                  descriptor.wordIDs == StudyPlanner.words(lesson, count: descriptor.vocabGoal).map(\.id),
                   descriptor.prompts == StudyPlanner.prompts(lesson, count: descriptor.verbGoal) else { throw ContentError.invalid }
             // Keep the current device's passage and private snapshot when this exact plan is known.
             let existing: DayPlan? = try local.get(entry.key)
@@ -158,8 +159,8 @@ enum CloudProjection {
             guard let value: String = try replica.get(key), ["system", "en", "zh"].contains(value) else { throw ContentError.invalid }
         case "pref/theme":
             guard let value: String = try replica.get(key), ["system", "light", "dark"].contains(value) else { throw ContentError.invalid }
-        case "pref/vocabGoal", "pref/verbGoal":
-            guard let value: Int = try replica.get(key), (1...20).contains(value) else { throw ContentError.invalid }
+        case DailyGoal.vocabulary.rawValue, DailyGoal.conjugation.rawValue:
+            guard let value: Int = try replica.get(key), DailyGoal.isValid(value) else { throw ContentError.invalid }
         case "pref/rate":
             // Changing the preset set requires a compatible change to the schema-2 contract.
             guard let value: Double = try replica.get(key), PronunciationSpeed(rawValue: value) != nil else { throw ContentError.invalid }

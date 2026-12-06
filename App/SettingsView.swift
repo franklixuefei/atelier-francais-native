@@ -18,12 +18,18 @@ struct SettingsView: View {
                     Text(store.t("Light", "浅色")).tag("light")
                     Text(store.t("Dark", "深色")).tag("dark")
                 }
-                Stepper(value: binding("pref/vocabGoal", store.vocabGoal), in: 1...20) { Text(store.t("Daily vocabulary", "每日单词") + ": \(store.vocabGoal)") }
-                Stepper(value: binding("pref/verbGoal", store.verbGoal), in: 1...20) { Text(store.t("Daily conjugation", "每日动词变位") + ": \(store.verbGoal)") }
                 Picker(store.t("Next study day's path", "下个学习日的路径"), selection: binding("pref/path", store.pathID)) {
                     ForEach(store.availablePaths) { path in Text(path.label.text(store.language)).tag(path.id) }
                 }
                 Text(store.t("Today's lesson and queues stay unchanged.", "今日课程和练习队列保持不变。")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Section {
+                DailyGoalsEditor()
+            } header: {
+                Text(store.t("Daily goals", "每日目标"))
+            } footer: {
+                Text(store.t("Saved goals apply on your next study day. If a lesson has fewer words or forms, it assigns only those available.",
+                             "保存的目标从下个学习日生效。如果课程中的单词或变位不足，只会分配该课可用的项目。"))
             }
             Section(store.t("Native French pronunciation", "原生法语发音")) {
                 HStack {
@@ -31,6 +37,7 @@ struct SettingsView: View {
                     Spacer()
                     SpeechSpeedPicker()
                 }
+
                 Text(store.t("Applies to the next Listen or Replay. Timing varies by voice; changing this does not restart current speech.", "应用于下一次朗读或重播。实际时长因声音而异；更改速度不会重新开始当前朗读。")).font(.footnote).foregroundStyle(.secondary)
                 VoiceSelectionControls()
                 VStack(alignment: .leading, spacing: 8) {
@@ -73,6 +80,70 @@ struct SettingsView: View {
     var backup: JSONDocument<Replica> { JSONDocument(value: store.replica) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
+    }
+
+    private struct DailyGoalsEditor: View {
+        @EnvironmentObject private var store: StudyStore
+        @State private var vocabulary: String?
+        @State private var conjugation: String?
+        @State private var showValidation = false
+        @FocusState private var focusedGoal: DailyGoal?
+
+        private var hasDraft: Bool { vocabulary != nil || conjugation != nil }
+
+        var body: some View {
+            Group {
+                goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
+                goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
+                Button(store.t("Save goals", "保存目标"), action: save)
+                    .disabled(!hasDraft)
+                if showValidation {
+                    Text(store.t("Enter a whole number greater than zero using only digits. If the number is too large, enter a smaller one.",
+                                 "请只输入数字，且目标必须为正整数。如果数字太大，请输入较小的数字。"))
+                        .font(.footnote).foregroundStyle(.red)
+                }
+            }
+            .onChange(of: store.scope) { _, _ in clearDrafts() }
+        }
+
+        private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(title).accessibilityHidden(true)
+                TextField(title, text: Binding(
+                    get: { draft.wrappedValue ?? String(store.goal(goal)) },
+                    set: { draft.wrappedValue = $0 }
+                ))
+                .textFieldStyle(.roundedBorder)
+                .focused($focusedGoal, equals: goal)
+                #if os(iOS)
+                .keyboardType(.numberPad)
+                #endif
+                .onSubmit(save)
+            }
+        }
+
+        private func save() {
+            guard hasDraft else { return }
+            let wordGoal = vocabulary.flatMap(DailyGoal.parse)
+            let verbGoal = conjugation.flatMap(DailyGoal.parse)
+            guard (vocabulary == nil || wordGoal != nil), (conjugation == nil || verbGoal != nil) else {
+                showValidation = true
+                return
+            }
+            do {
+                try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
+                clearDrafts()
+            } catch {
+                store.error = error.localizedDescription
+            }
+        }
+
+        private func clearDrafts() {
+            vocabulary = nil
+            conjugation = nil
+            showValidation = false
+            focusedGoal = nil
+        }
     }
 
     private struct VoiceSelectionControls: View {
