@@ -13,25 +13,41 @@ final class StudyStore: ObservableObject {
     @Published var syncMessage = "Local study · not synced"
     @Published var syncing = false
     @Published private(set) var localVoiceID = ""
+    @Published private(set) var offersQuickStart = false
     private(set) var generation = UUID()
     private var writable = false
     let device: String
     private let directory: URL
     private let defaults: UserDefaults
     private let now: () -> Date
+    private static let quickStartKey = "quickStartOffered"
 
     init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
         self.now = now
-        device = defaults.string(forKey: "replicaDevice") ?? UUID().uuidString
-        defaults.set(device, forKey: "replicaDevice")
+        let priorDevice = defaults.string(forKey: "replicaDevice")
+        device = priorDevice ?? UUID().uuidString
         directory = customDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AtelierFrancais", isDirectory: true)
+        let guestFileExists = FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(Self.digest("guest")).json").path)
+        offersQuickStart = defaults.object(forKey: Self.quickStartKey) as? Bool ?? (priorDevice == nil && !guestFileExists)
+        defaults.set(offersQuickStart, forKey: Self.quickStartKey)
+        defaults.set(device, forKey: "replicaDevice")
         do {
             curriculum = try Curriculum.load()
             try activate("guest")
         } catch { self.error = error.localizedDescription }
     }
+    func dismissQuickStart() {
+        guard offersQuickStart else { return }
+        defaults.set(false, forKey: Self.quickStartKey)
+        offersQuickStart = false
+    }
+
+    static func needsQuickStartVoiceSetup(_ availability: DeviceVoiceAvailability) -> Bool {
+        availability == .noFrenchVoices
+    }
+
     static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
@@ -198,11 +214,12 @@ final class StudyStore: ObservableObject {
         guard writable else { throw StoreError.unwritable }
         var copy = replica
         try mutate(&copy)
+        var recordedWork = false
         if let plan {
-            let worked = copy.entries.values.contains {
+            recordedWork = copy.entries.values.contains {
                 replica.entries[$0.key] != $0 && recordsWork($0, in: plan, study: prefix)
             }
-            if worked, (try copy.get("\(prefix)/touched/\(plan.id)", as: Bool.self)) != true {
+            if recordedWork, (try copy.get("\(prefix)/touched/\(plan.id)", as: Bool.self)) != true {
                 try copy.set("\(prefix)/touched/\(plan.id)", true, device: device)
             }
         }
@@ -212,6 +229,7 @@ final class StudyStore: ObservableObject {
         let displayedDate = plan?.date
         try JSONEncoder().encode(copy).write(to: file, options: .atomic)
         replica = copy
+        if recordedWork, scope == "guest" { dismissQuickStart() }
         // Keep edits on the visible day until ensureDay advances it; never retain a reset epoch.
         refreshPlan(for: previousEpoch == epoch ? displayedDate ?? studyDate : studyDate)
     }

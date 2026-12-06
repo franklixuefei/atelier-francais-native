@@ -1,0 +1,111 @@
+import AtelierSpeech
+import SwiftUI
+
+struct QuickStartInvitation: View {
+    @EnvironmentObject private var store: StudyStore
+    @Environment(FrenchPronunciation.self) private var speech
+    let openGuide: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(store.t("New to Atelier?", "第一次使用 Atelier？"))
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+            Text(StudyStore.needsQuickStartVoiceSetup(speech.voiceAvailability)
+                 ? store.t("Learn how Today works and how to add a French device voice.",
+                           "了解如何使用「今日」，以及如何添加法语设备语音。")
+                 : store.t("Learn what’s in Today and where to find extra practice.",
+                           "了解「今日」的内容，以及在哪里进行额外练习。"))
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { buttons }.fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 4) { buttons }
+            }
+        }
+    }
+
+    private var buttons: some View {
+        Group {
+            Button(store.t("Quick guide", "快速指南"), action: openGuide)
+                .buttonStyle(.bordered)
+            Button(store.t("Not now", "暂不"), action: store.dismissQuickStart)
+                .buttonStyle(.plain)
+        }
+        .controlSize(.large)
+    }
+}
+
+struct QuickStartView: View {
+    @EnvironmentObject private var store: StudyStore
+    @Environment(FrenchPronunciation.self) private var speech
+    @Environment(\.dismiss) private var dismiss
+    let fromToday: Bool
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                guideItem(store.t("Follow Today", "跟随「今日」"),
+                          store.t("Today tracks the work assigned for this lesson and resumes where you left off.",
+                                  "「今日」记录本课的指定任务，并从上次停下的地方继续。"))
+                if store.plan?.words.isEmpty == false {
+                    NavigationLink {
+                        ActivityView(activity: .vocab, showsWordCardHint: true)
+                            .onAppear { store.dismissQuickStart() }
+                    } label: {
+                        Label(store.t("Start word cards", "开始单词卡"), systemImage: "arrow.right")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                }
+                guideItem(store.t("Explore on your own", "自由探索"),
+                          store.t("Words, Texts, Verbs and Grammar are for browsing and extra practice. Only work in a Today assignment counts toward the plan.",
+                                  "单词、文本、动词和语法可供浏览和额外练习。只有在「今日」指定任务中完成的学习才计入计划。"))
+                guideItem(store.t("Find your courses and settings", "查找课程与设置"), navigationHint)
+                if store.scope == "guest" {
+                    Text(store.t("You can study offline as a guest. Your progress stays on this device.",
+                                 "访客可以离线学习，进度仅保存在此设备。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                if StudyStore.needsQuickStartVoiceSetup(speech.voiceAvailability) {
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(store.t("Add French speech", "添加法语语音"))
+                            .font(.headline).accessibilityAddTraits(.isHeader)
+                        Text(store.t("You can study now. An installed French voice can read words without recordings and full passages.",
+                                     "你现在就可以开始学习。安装法语语音后，设备可朗读没有录音的单词和整篇文章。"))
+                        SettingsView.VoiceRecoveryNotice()
+                    }
+                }
+                if fromToday {
+                    Button(store.t("Not now", "暂不")) {
+                        store.dismissQuickStart()
+                        dismiss()
+                    }
+                    .controlSize(.large)
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle(store.t("Quick guide", "快速指南"))
+    }
+
+    private func guideItem(_ title: String, _ copy: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(copy).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var navigationHint: String {
+        #if os(macOS)
+        store.t("Look for Courses & Settings in the sidebar.", "在边栏中找到「课程与设置」。")
+        #else
+        store.t("Look for Courses & Settings in the toolbar or sidebar.", "在工具栏或边栏中找到「课程与设置」。")
+        #endif
+    }
+}
