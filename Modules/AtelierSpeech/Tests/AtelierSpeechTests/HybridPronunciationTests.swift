@@ -5,6 +5,20 @@ import Testing
 
 @Suite @MainActor
 struct HybridPronunciationTests {
+    @Test func recordingHighlightsOnlyTheWholePromptWhilePlaying() throws {
+        let recording = FakeRecordingDriver()
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: recording)
+        speech.pronounce("le café", target: PronunciationTarget(scope: UUID(), excerpt: 0))
+        let request = try #require(recording.requests.last)
+        #expect(speech.spokenRange == nil)
+        recording.emit(.started, id: request.id)
+        #expect(speech.spokenRange == NSRange(location: 0, length: "le café".utf16.count))
+        recording.emit(.willSpeak(NSRange(location: 0, length: 2)), id: request.id)
+        #expect(speech.spokenRange == NSRange(location: 0, length: "le café".utf16.count))
+        recording.emit(.finished, id: request.id)
+        #expect(speech.spokenRange == nil)
+    }
+
     @Test(arguments: [
         (PronunciationSpeed.veryFast, PronunciationSpeed.fast),
         (.fast, .moderatelyFast),

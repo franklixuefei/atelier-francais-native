@@ -3,6 +3,7 @@ import Foundation
 
 enum SpeechEvent: Sendable {
     case started
+    case willSpeak(NSRange)
     case finished
     case cancelled
 }
@@ -96,6 +97,12 @@ private final class NativeSpeechSession: NSObject, AVSpeechSynthesizerDelegate {
         send(.started)
     }
 
+    nonisolated func speechSynthesizer(
+        _ synthesizer: AVSpeechSynthesizer, willSpeakRangeOfSpeechString characterRange: NSRange, utterance: AVSpeechUtterance
+    ) {
+        send(.willSpeak(characterRange))
+    }
+
     nonisolated func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
         send(.finished)
     }
@@ -105,7 +112,7 @@ private final class NativeSpeechSession: NSObject, AVSpeechSynthesizerDelegate {
     }
 
     private nonisolated func send(_ event: SpeechEvent) {
-        Task { @MainActor [weak self] in
+        DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             onEvent(requestID, event)
         }

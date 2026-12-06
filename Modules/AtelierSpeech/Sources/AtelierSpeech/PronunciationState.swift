@@ -26,6 +26,17 @@ public enum PronunciationSource: Equatable, Sendable {
     case deviceVoice
 }
 
+/// Identifies a playback control independently of its text.
+public struct PronunciationTarget: Equatable, Sendable {
+    public let scope: UUID
+    public let excerpt: Int?
+
+    public init(scope: UUID, excerpt: Int? = nil) {
+        self.scope = scope
+        self.excerpt = excerpt
+    }
+}
+
 public enum DeviceVoiceAvailability: Equatable, Sendable {
     case ready(voiceID: String)
     case noFrenchVoices
