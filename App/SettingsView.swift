@@ -80,8 +80,9 @@ struct SettingsView: View {
         .formStyle(.grouped)
         .navigationTitle(store.t("Settings", "设置"))
         .onDisappear { speech.stop() }
-        .confirmationDialog(store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。"), isPresented: $resetting) {
+        .confirmationDialog(store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。"), isPresented: $resetting, titleVisibility: .visible) {
             Button(store.t("Reset progress", "重置进度"), role: .destructive) { store.resetProgress() }
+            Button(store.t("Cancel", "取消"), role: .cancel) { resetting = false }
         }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "atelier-study-backup") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }

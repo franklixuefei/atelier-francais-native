@@ -276,7 +276,11 @@ struct CompanionView: View {
                 Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.set("pref/path", "companion") }
             }
         }.navigationTitle("你好法语")
-            .sheet(isPresented: $newRecord) { NavigationStack { CompanionEditor(record: CompanionRecord(volume: 1, lesson: "", title: "", pages: "", notes: "", audioURL: "", words: [])) }.frame(minWidth: 360, minHeight: 520) }
+            .sheet(isPresented: $newRecord) {
+                NavigationStack {
+                    CompanionEditor(record: CompanionRecord(volume: 1, lesson: "", title: "", pages: "", notes: "", audioURL: "", words: []), isNew: true)
+                }.frame(minWidth: 360, minHeight: 520)
+            }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 do {
                     let url = try result.get()
@@ -291,7 +295,7 @@ struct CompanionView: View {
                 } catch { store.error = error.localizedDescription }
             }
             .confirmationDialog(store.t("Import preview", "导入预览") + " · \(pending?.count ?? 0) " + store.t("records; matching IDs replace your existing records", "条记录；相同 ID 将替换已有记录"),
-                                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+                                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } }), titleVisibility: .visible) {
                 Button(store.t("Import", "导入")) {
                     do {
                         try store.commit { replica in
@@ -300,6 +304,7 @@ struct CompanionView: View {
                         pending = nil
                     } catch { store.error = error.localizedDescription }
                 }
+                Button(store.t("Cancel", "取消"), role: .cancel) { pending = nil }
             }
             .fileExporter(isPresented: $exporting, document: JSONDocument(value: store.companionRecords),
                           contentType: .json, defaultFilename: "atelier-companion") { result in
@@ -309,6 +314,7 @@ struct CompanionView: View {
 }
 struct CompanionEditor: View {
     @State var record: CompanionRecord
+    var isNew = false
     @State private var word = ""
     @State private var meaning = ""
     @State private var remove = false
@@ -344,11 +350,17 @@ struct CompanionEditor: View {
                     store.set("companion/\(record.id)", record)
                     if store.error == nil { dismiss() }
                 }.disabled(record.title.isEmpty || record.lesson.isEmpty)
-                Button(store.t("Delete record", "删除记录"), role: .destructive) { remove = true }
+                if isNew {
+                    Button(store.t("Cancel", "取消"), role: .cancel) { dismiss() }
+                        .keyboardShortcut(.cancelAction)
+                } else {
+                    Button(store.t("Delete record", "删除记录"), role: .destructive) { remove = true }
+                }
             }
         }.navigationTitle(store.t("Lesson record", "课程记录"))
-            .confirmationDialog(store.t("Delete this record? Existing daily snapshots stay available.", "删除此记录？已有每日快照会保留。"), isPresented: $remove) {
+            .confirmationDialog(store.t("Delete this record? Existing daily snapshots stay available.", "删除此记录？已有每日快照会保留。"), isPresented: $remove, titleVisibility: .visible) {
                 Button(store.t("Delete", "删除"), role: .destructive) { store.delete("companion/\(record.id)"); dismiss() }
+                Button(store.t("Cancel", "取消"), role: .cancel) { remove = false }
             }
     }
 }
