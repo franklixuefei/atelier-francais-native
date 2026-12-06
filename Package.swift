@@ -9,7 +9,7 @@ let package = Package(
     targets: [
         .target(name: "AtelierCore", dependencies: [.product(name: "AtelierCloud", package: "AtelierCloud"), .product(name: "AtelierSpeech", package: "AtelierSpeech")], path: "App",
                 exclude: ["AtelierApp.swift", "StudyViews.swift", "LibraryViews.swift", "SettingsView.swift", "QuickStartView.swift", "PrivacyInfo.xcprivacy", "iOS.entitlements", "macOS.entitlements"],
-                sources: ["Core/Content.swift", "Core/StudyState.swift", "Core/ReadingEngine.swift", "Core/ReadingText.swift", "CloudProjection.swift", "StudyStore.swift", "CourseImport.swift", "AccountController.swift"],
+                sources: ["Core/Content.swift", "Core/StudyState.swift", "Core/ReadingEngine.swift", "Core/ReadingText.swift", "CloudProjection.swift", "PrivateCloudProfile.swift", "StudyStore.swift", "CourseImport.swift", "AccountController.swift"],
                 resources: [.process("Core/Resources"), .process("Resources")]),
         .testTarget(name: "AtelierCoreTests", dependencies: [.target(name: "AtelierCore"), .product(name: "AtelierCloud", package: "AtelierCloud"), .product(name: "AtelierSpeech", package: "AtelierSpeech")], path: "Tests")
     ]
