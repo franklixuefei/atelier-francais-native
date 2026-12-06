@@ -3,6 +3,22 @@ import AtelierSpeech
 @testable import AtelierCore
 
 final class SpeedTests: XCTestCase {
+    @MainActor func testSelectingMinimumSpeedLeavesNoSlowerShortcut() throws {
+        let suite = "AtelierMinimumSpeed-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
+        store.set("pref/rate", PronunciationSpeed.verySlow.rawValue)
+
+        XCTAssertEqual(store.requestedSpeed, .verySlow)
+        XCTAssertNil(store.requestedSpeed.nextSlower)
+        XCTAssertEqual(StudyStore(directory: directory, defaults: defaults).requestedSpeed, .verySlow)
+    }
+
     @MainActor func testSpeedPersistsThroughRelaunchResetAndMinimalCloudRoundTrip() throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSpeedTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

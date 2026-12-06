@@ -404,11 +404,19 @@ struct SpeechButtons: View {
         }
     }
     @ViewBuilder private var listenButtons: some View {
+        let slower = store.requestedSpeed.nextSlower
         audioButton(store.t("Listen", "听发音"), icon: "speaker.wave.2") { play(store.requestedSpeed) }
             .disabled(!canPlay)
-        audioButton(store.t("Slow", "慢速"), icon: "tortoise") { play(.slow) }
-            .accessibilityHint(store.t("Plays at 0.75 times without changing your speed setting.", "以 0.75 倍速播放，不更改速度设置。"))
-            .disabled(!canPlay)
+        audioButton(store.t("Slower", "更慢"), icon: "tortoise") {
+            if let slower { play(slower) }
+        }
+        .accessibilityHint(slowerHint(slower))
+        .disabled(!canPlay || slower == nil)
+    }
+    private func slowerHint(_ speed: PronunciationSpeed?) -> String {
+        guard let speed else { return store.t("Already at the slowest speed.", "已是最慢速度。") }
+        let factor = speed.rawValue.formatted()
+        return store.t("Plays at \(factor)× without changing your speed setting.", "以 \(factor) 倍速播放，不更改速度设置。")
     }
     @ViewBuilder private var controlButtons: some View {
         audioButton(store.t("Replay", "重播"), icon: "arrow.counterclockwise") {
