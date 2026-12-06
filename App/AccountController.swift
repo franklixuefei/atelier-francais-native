@@ -22,6 +22,7 @@ final class AccountController: ObservableObject {
     private var accountGeneration = UUID()
     private var observedDeletedScope: String?
     private var pendingDeletionScope: String?
+    private var refreshAfterProfileChange = false
     private let configurationOverride: Bool?
     private let credentials: AccountCredentialStorage
     init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil,
@@ -54,7 +55,7 @@ final class AccountController: ObservableObject {
         } catch { store.error = error.localizedDescription }
     }
     func signIn(_ result: Result<ASAuthorization, Error>) async {
-        guard configured, !changingProfile else { return }
+        guard configured, !changingProfile, deletionStatus != .revocationCleanup else { return }
         do {
             let authorization = try result.get()
             let newIdentity = try provider.identity(from: authorization)
@@ -94,20 +95,23 @@ final class AccountController: ObservableObject {
         ready = false
         enrollment = nil
         cloudScope = nil
-        await client?.invalidateAccount()
         do { try store?.activate("guest") } catch { store?.error = error.localizedDescription }
         store?.syncMessage = "Accounts changed · previous profile isolated; local guest study available"
+        await client?.invalidateAccount()
     }
     func accountNotification() async {
         await invalidate()
-        await refresh()
+        if changingProfile { refreshAfterProfileChange = true }
+        else { await refresh() }
     }
-    func refresh() async {
+    func refresh(syncIfEnabled: Bool = true) async {
         guard !changingProfile, let client, let store else { return }
         let token = accountGeneration
         do {
-            if let identity, let priorScope = store.lastVerifiedProfile(appleID: identity.userID) {
-                _ = try showPendingDeletion(for: priorScope, store: store)
+            if let identity {
+                for priorScope in store.verifiedProfiles(appleID: identity.userID).reversed() {
+                    if try showPendingDeletion(for: priorScope, store: store) { break }
+                }
             }
             let state = try await client.refreshAccount(identity: identity, storeID: "atelier-learner-v1")
             guard token == accountGeneration else { return }
@@ -131,8 +135,10 @@ final class AccountController: ObservableObject {
                 if deletionStatus == .pending || deletionStatus == .localCleanup {
                     deletionStatus = .idle
                 }
-                store.syncMessage = enabled ? "Accounts verified · syncing…" : "Private profile · sync paused"
-                if enabled { await sync() }
+                if enabled && syncIfEnabled { store.syncMessage = "Accounts verified · syncing…" }
+                else if enabled { store.syncMessage = "Accounts verified · use Sync now to check progress" }
+                else { store.syncMessage = "Private profile · sync paused" }
+                if enabled && syncIfEnabled { await sync() }
             } else {
                 cloudScope = nil
                 enrollment = nil
@@ -239,7 +245,6 @@ final class AccountController: ObservableObject {
               let context = context(confirmedBy: confirmation), let client,
               let store, let curriculum = store.curriculum, !store.syncing else { return }
         changingProfile = true
-        defer { changingProfile = false }
         do {
             let scope = context.scope
             guard try store.pendingDeletion(for: scope.id) == nil else { throw PrivateCloudError.profileChanged }
@@ -284,11 +289,18 @@ final class AccountController: ObservableObject {
             deletionStatus = .idle
             store.syncMessage = "Private profile ready · sync is on"
         } catch {
-            guard isCurrent(context) else { return }
-            enrollment = nil
-            store.error = error.localizedDescription
-            store.syncMessage = "Private profile not connected · use Sync now to check again"
+            if isCurrent(context) {
+                if (error as? CloudFailure) == .appleCredential(.revoked) {
+                    do { try clearRevokedIdentity(context.identity, store: store) }
+                    catch { store.error = error.localizedDescription }
+                } else {
+                    enrollment = nil
+                    store.error = error.localizedDescription
+                    store.syncMessage = "Private profile not connected · use Sync now to check again"
+                }
+            }
         }
+        await finishProfileChange()
     }
 
     func deletePrivateProfile(_ confirmation: Confirmation) async {
@@ -298,7 +310,7 @@ final class AccountController: ObservableObject {
 
     func retryPrivateProfileDeletion() async {
         guard let target = pendingDeletionScope, !changingProfile else { return }
-        if context()?.scope.id != target { await refresh() }
+        if context()?.scope.id != target { await refresh(syncIfEnabled: false) }
         guard let context = context(), context.scope.id == target else { return }
         await runDeletion(context: context, allowNewIntent: false)
     }
@@ -309,7 +321,6 @@ final class AccountController: ObservableObject {
         pending?.cancel()
         enrollment = nil
         deletionStatus = .checking
-        defer { changingProfile = false }
         let id = context.scope.id
         do {
             var intent: PrivateDeletionIntent
@@ -339,10 +350,24 @@ final class AccountController: ObservableObject {
             try finishDeletion(intent, store: store, context: context)
             await client.invalidateAccount()
         } catch {
-            guard isCurrent(context) else { return }
             if deletionStatus == .checking { deletionStatus = .notStarted }
-            store.error = error.localizedDescription
+            if isCurrent(context) {
+                if (error as? CloudFailure) == .appleCredential(.revoked) {
+                    do { try clearRevokedIdentity(context.identity, store: store) }
+                    catch { store.error = error.localizedDescription }
+                } else {
+                    store.error = error.localizedDescription
+                }
+            }
         }
+        await finishProfileChange()
+    }
+
+    private func finishProfileChange() async {
+        changingProfile = false
+        guard refreshAfterProfileChange else { return }
+        refreshAfterProfileChange = false
+        await refresh()
     }
 
     private struct VerifiedContext {
@@ -445,6 +470,7 @@ final class AccountController: ObservableObject {
             try check(context)
             let observed = try remote.map(PrivateCloudProfile.init(record:))
             if let resolution = intent.observedResolution(observed) { return resolution }
+            if observed == nil, intent.target != .missing { throw PrivateCloudError.missingRecord }
             guard intent.permitsFence(of: observed) else { throw PrivateCloudError.profileChanged }
             switch try await save(.deleted, replacing: remote, client: client, context: context) {
             case .saved(let saved):
@@ -467,6 +493,8 @@ final class AccountController: ObservableObject {
         let scope = context.scope.id
         try store.purgeCloudProfile(scope)
         try credentials.clear()
+        try store.clearDeletion(for: scope)
+        pendingDeletionScope = nil
         store.forgetVerifiedProfile(scope: scope, appleID: context.identity.userID)
         identity = nil
         signedIn = false
@@ -479,11 +507,6 @@ final class AccountController: ObservableObject {
         store.syncMessage = "Local guest study available"
         deletionStatus = resolution == .deleted ? .deleted : .superseded
         if resolution == .deleted { observedDeletedScope = scope }
-        do {
-            try store.clearDeletion(for: scope)
-            pendingDeletionScope = nil
-        }
-        catch { store.error = error.localizedDescription; deletionStatus = .localCleanup }
     }
 
     private func clearRevokedIdentity(_ identity: AppleIdentity, store: StudyStore) throws {
@@ -492,16 +515,17 @@ final class AccountController: ObservableObject {
         enrollment = nil
         cloudScope = nil
         pending?.cancel()
-        if let target = store.lastVerifiedProfile(appleID: identity.userID) {
-            try store.purgeCloudProfile(target)
-            store.forgetVerifiedProfile(scope: target, appleID: identity.userID)
-        }
+        deletionStatus = .revocationCleanup
+        appleStatus = appleLabel(.revoked)
+        store.syncMessage = "Apple access revoked · iCloud account deletion not confirmed"
         if store.scope != "guest" { try store.activate("guest") }
+        let targets = store.verifiedProfiles(appleID: identity.userID)
+        for target in targets { try store.purgeCloudProfile(target) }
         try credentials.clear()
+        for target in targets { store.forgetVerifiedProfile(scope: target, appleID: identity.userID) }
         self.identity = nil
         accountGeneration = UUID()
         deletionStatus = .revoked
-        store.syncMessage = "Apple access revoked · iCloud account deletion not confirmed"
     }
     private func appleLabel(_ state: AppleCredentialState) -> String {
         switch state {
@@ -589,7 +613,7 @@ struct AccountSettingsView: View {
                 if account.signedIn {
                     Button(store.t("Sign out of this app", "退出应用登录")) { Task { await account.signOut() } }
                         .disabled(account.changingProfile || deletionPending)
-                } else {
+                } else if account.deletionStatus != .revocationCleanup {
                     SignInWithAppleButton(.signIn, onRequest: { request in request.requestedScopes = [] }, onCompletion: { result in
                         Task { await account.signIn(result) }
                     }).frame(height: 44)
@@ -612,6 +636,9 @@ struct AccountSettingsView: View {
                 if deletionPending {
                     Button(store.t("Retry profile deletion", "重试删除档案")) { Task { await account.retryPrivateProfileDeletion() } }
                         .disabled(!account.signedIn || account.changingProfile || store.syncing)
+                } else if account.deletionStatus == .revocationCleanup {
+                    Button(store.t("Retry local cleanup", "重试本机清理")) { Task { await account.refresh() } }
+                        .disabled(account.changingProfile)
                 } else if account.signedIn {
                     Button(store.t("Delete account profile", "删除账户档案"), role: .destructive) {
                         if let request = account.confirmation(for: .delete) {
@@ -671,8 +698,10 @@ struct AccountSettingsView: View {
                                "此档案已删除并退出登录。你可以在账户设置中撤销 Apple 访问权限。")
         case .superseded: store.t("Old local data was removed. A newer iCloud profile was left untouched.",
                                    "旧的本机数据已移除，较新的 iCloud 档案未更改。")
-        case .revoked: store.t("Apple access was revoked and local account data was removed. iCloud deletion was not confirmed.",
-                               "Apple 访问权限已撤销，本机账户数据已移除。尚未确认 iCloud 删除。")
+        case .revocationCleanup: store.t("Apple access was revoked. Local cleanup is pending. iCloud deletion was not confirmed.",
+                                           "Apple 访问权限已撤销。本机清理尚未完成，iCloud 删除也未确认。")
+        case .revoked: store.t("Apple access was revoked. Previously verified local copies were removed. iCloud deletion was not confirmed.",
+                               "Apple 访问权限已撤销。之前验证过的本机副本已移除。尚未确认 iCloud 删除。")
         case .notStarted: store.t("Deletion didn’t start. Verify the account and try again.", "删除尚未开始，请验证账户后重试。")
         }
     }

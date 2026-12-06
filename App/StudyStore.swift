@@ -297,17 +297,22 @@ final class StudyStore: ObservableObject {
     }
 
     func rememberVerifiedProfile(scope: String, appleID: String) {
-        defaults.set(scope, forKey: "verified-profile-\(Self.digest(appleID))")
+        let scopes = verifiedProfiles(appleID: appleID).filter { $0 != scope } + [scope]
+        defaults.set(scopes, forKey: verifiedProfilesKey(appleID))
     }
 
-    func lastVerifiedProfile(appleID: String) -> String? {
-        defaults.string(forKey: "verified-profile-\(Self.digest(appleID))")
+    func verifiedProfiles(appleID: String) -> [String] {
+        defaults.stringArray(forKey: verifiedProfilesKey(appleID)) ?? []
     }
 
     func forgetVerifiedProfile(scope: String, appleID: String) {
-        let key = "verified-profile-\(Self.digest(appleID))"
-        if defaults.string(forKey: key) == scope { defaults.removeObject(forKey: key) }
+        let key = verifiedProfilesKey(appleID)
+        let remaining = verifiedProfiles(appleID: appleID).filter { $0 != scope }
+        if remaining.isEmpty { defaults.removeObject(forKey: key) }
+        else { defaults.set(remaining, forKey: key) }
     }
+
+    private func verifiedProfilesKey(_ appleID: String) -> String { "verified-profiles-\(Self.digest(appleID))" }
 
     func pendingDeletion(for scope: String) throws -> PrivateDeletionIntent? {
         guard let data = try readProfileFile(deletionFile(for: scope)) else { return nil }

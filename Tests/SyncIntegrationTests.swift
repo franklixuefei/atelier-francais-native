@@ -12,9 +12,20 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     var offline = false
     var loseNextAcknowledgment = false
     var accountID = "test-icloud"
+    private var holdNextLoad = false
+    private var loadGate: CheckedContinuation<Void, Never>?
+    private var loadObserver: CheckedContinuation<Void, Never>?
     func accountState() async throws -> ICloudAccountState { .available(accountID: accountID) }
     func load(key: String, scope: CloudScope) async throws -> VersionedRecord? {
         if offline { throw URLError(.notConnectedToInternet) }
+        if holdNextLoad {
+            holdNextLoad = false
+            await withCheckedContinuation { continuation in
+                loadGate = continuation
+                loadObserver?.resume()
+                loadObserver = nil
+            }
+        }
         return records[scope.id]
     }
     func save(payload: Data, schemaVersion: Int, key: String, scope: CloudScope, revision: CloudRevision?) async throws -> CloudSaveResult {
@@ -43,6 +54,14 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func saveCount() -> Int { saves }
     func setOffline(_ value: Bool) { offline = value }
     func setAccountID(_ value: String) { accountID = value }
+    func pauseNextLoad() { holdNextLoad = true }
+    func waitForPausedLoad() async {
+        if loadGate == nil { await withCheckedContinuation { loadObserver = $0 } }
+    }
+    func resumeLoad() {
+        loadGate?.resume()
+        loadGate = nil
+    }
 }
 private actor RevocableIdentity: AppleIdentityChecking {
     var state = AppleCredentialState.authorized
@@ -238,6 +257,7 @@ final class SyncIntegrationTests: XCTestCase {
         for stale in [unboundBefore, unboundAfter] {
             stale.review(word)
             stale.save(word)
+            stale.setVoicePreference("old-voice")
             XCTAssertNil(try stale.loadSyncBase())
             XCTAssertNil(try stale.cloudGeneration())
         }
@@ -260,8 +280,20 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(beforeAccount.enrollment, .startAfterDeletion)
         XCTAssertEqual(unboundBefore.scope, "guest")
         await assertRemote(transport, scope, equals: marker, saves: savesBeforeObservation)
+        try unboundBefore.activate(scope.id)
+        XCTAssertFalse(unboundBefore.isSaved(word))
+        XCTAssertFalse(unboundBefore.isReviewed(word))
+        XCTAssertEqual(unboundBefore.localVoiceID, "")
+        XCTAssertNil(try unboundBefore.loadSyncBase())
+        try unboundBefore.activate("guest")
 
         let (fresh, freshAccount, _, _) = try await setup(root.appendingPathComponent("fresh"), transport: transport)
+        fresh.review(word)
+        fresh.save(word)
+        fresh.set("pref/theme", "dark")
+        fresh.setVoicePreference("prior-voice")
+        XCTAssertTrue(fresh.isSaved(word))
+        XCTAssertEqual(fresh.theme, "dark")
         await freshAccount.setEnabled(true)
         XCTAssertEqual(freshAccount.enrollment, .startAfterDeletion)
         await assertRemote(transport, scope, equals: marker, saves: savesBeforeObservation)
@@ -276,6 +308,7 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertFalse(fresh.isSaved(word))
         XCTAssertFalse(fresh.isReviewed(word))
         XCTAssertEqual(fresh.theme, "system")
+        XCTAssertEqual(fresh.localVoiceID, "")
 
         let afterEnrollment = await transport.saveCount()
         await enroll(beforeAccount, .startAfterDeletion)
@@ -448,5 +481,122 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertFalse(restarted.isSaved(word))
         XCTAssertEqual(restarted.theme, "system")
         await assertRemote(transport, scope, equals: acknowledged, saves: 1)
+    }
+
+    @MainActor func testLegacyDeletionRetryDoesNotEraseAnotherDevicesFreshProfile() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierDeletion-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let credentials = TestCredentials()
+        let (store, account, transport, scope) = try await setup(root.appendingPathComponent("legacy"), credentials: credentials)
+        let word = try XCTUnwrap(store.plan?.words.first)
+        store.save(word)
+        let legacy = VersionedRecord(payload: try JSONEncoder().encode(Replica()), schemaVersion: CloudProjection.schema,
+            revision: CloudRevision(scopeID: scope.id, key: "learner", systemFields: Data("legacy".utf8)))
+        await transport.setRecord(legacy, for: scope)
+        await transport.loseAcknowledgment()
+        await requestDeletion(account)
+        XCTAssertEqual(account.deletionStatus, .pending)
+        XCTAssertEqual(try store.pendingDeletion(for: scope.id)?.target, .legacy)
+        let marker = try await recorded(transport, scope)
+        guard case .deleted = try PrivateCloudProfile(record: marker) else { return XCTFail("Expected marker") }
+
+        let (newcomerStore, newcomer, _, _) = try await setup(root.appendingPathComponent("newcomer"), transport: transport)
+        await newcomer.setEnabled(true)
+        await enroll(newcomer, .startAfterDeletion)
+        XCTAssertNotNil(try newcomerStore.cloudGeneration())
+        let fresh = try await recorded(transport, scope)
+        await account.retryPrivateProfileDeletion()
+        XCTAssertEqual(account.deletionStatus, .superseded)
+        XCTAssertNil(try store.pendingDeletion(for: scope.id))
+        XCTAssertNil(credentials.user)
+        try store.activate(scope.id)
+        XCTAssertFalse(store.isSaved(word))
+        await assertRemote(transport, scope, equals: fresh, saves: 2)
+    }
+
+    @MainActor func testAccountNotificationDuringDeletionCheckRefreshesAfterOperation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierDeletion-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let (store, account, transport, originalScope) = try await setup(root)
+        let confirmation = try XCTUnwrap(account.confirmation(for: .delete))
+        await transport.pauseNextLoad()
+        let request = Task { await account.deletePrivateProfile(confirmation) }
+        await transport.waitForPausedLoad()
+        XCTAssertEqual(account.deletionStatus, .checking)
+        await transport.setAccountID("new-icloud")
+        await account.accountNotification()
+        await transport.resumeLoad()
+        await request.value
+        XCTAssertEqual(account.deletionStatus, .notStarted)
+        XCTAssertTrue(account.ready)
+        XCTAssertNotEqual(store.scope, "guest")
+        XCTAssertNotEqual(store.scope, originalScope.id)
+        XCTAssertNil(try store.pendingDeletion(for: originalScope.id))
+        let saves = await transport.saveCount()
+        XCTAssertEqual(saves, 0)
+    }
+
+    @MainActor func testDeletionOfMissingProfileDoesNotEraseConcurrentLegacyCreation() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierDeletion-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let credentials = TestCredentials()
+        let (store, account, transport, scope) = try await setup(root, credentials: credentials)
+        var projection = Replica()
+        try projection.set("pref/theme", "dark", device: "legacy-device")
+        let legacy = VersionedRecord(payload: try JSONEncoder().encode(projection), schemaVersion: CloudProjection.schema,
+            revision: CloudRevision(scopeID: scope.id, key: "learner", systemFields: Data("legacy".utf8)))
+        await transport.setConflict(legacy)
+        await requestDeletion(account)
+        XCTAssertEqual(account.deletionStatus, .superseded)
+        XCTAssertNil(try store.pendingDeletion(for: scope.id))
+        XCTAssertNil(credentials.user)
+        await assertRemote(transport, scope, equals: legacy, saves: 1)
+    }
+
+    @MainActor func testRevocationDuringFencePurgesOnlyKnownLocalCopiesWithoutAcknowledgingCloud() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierDeletion-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let verifier = RevocableIdentity()
+        let credentials = TestCredentials()
+        let (store, account, transport, firstScope) = try await setup(root, verifier: verifier, credentials: credentials)
+        await createFirstProfile(account)
+        let word = try XCTUnwrap(store.plan?.words.first)
+        store.save(word)
+        await account.sync()
+        let first = try await recorded(transport, firstScope)
+        await transport.setAccountID("second-icloud")
+        await account.accountNotification()
+        await enroll(account, .firstProfile)
+        let transportClient = AtelierCloudClient(identityProvider: verifier, store: transport)
+        let verified = try await transportClient.refreshAccount(identity: AppleIdentity(userID: "test-app-identity"),
+                                                                 storeID: "atelier-learner-v1")
+        let secondScope = try XCTUnwrap(verified.scope)
+        let second = try await recorded(transport, secondScope)
+        let unrelated = String(repeating: "a", count: 64)
+        try store.activate(unrelated)
+        store.save(word)
+        store.rememberVerifiedProfile(scope: unrelated, appleID: "another-apple-user")
+        try store.activate(secondScope.id)
+
+        let confirmation = try XCTUnwrap(account.confirmation(for: .delete))
+        await transport.pauseNextLoad()
+        let request = Task { await account.deletePrivateProfile(confirmation) }
+        await transport.waitForPausedLoad()
+        XCTAssertEqual(account.deletionStatus, .pending)
+        await verifier.revoke()
+        await transport.resumeLoad()
+        await request.value
+
+        XCTAssertEqual(account.deletionStatus, .revoked)
+        XCTAssertNil(credentials.user)
+        XCTAssertNil(try store.cloudGeneration(for: firstScope.id))
+        XCTAssertNil(try store.cloudGeneration(for: secondScope.id))
+        XCTAssertNil(try store.loadSyncBase(for: firstScope.id))
+        XCTAssertNil(try store.loadSyncBase(for: secondScope.id))
+        XCTAssertNotNil(try store.pendingDeletion(for: secondScope.id))
+        try store.activate(unrelated)
+        XCTAssertTrue(store.isSaved(word))
+        await assertRemote(transport, firstScope, equals: first)
+        await assertRemote(transport, secondScope, equals: second)
     }
 }

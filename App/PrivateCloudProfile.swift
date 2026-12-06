@@ -89,7 +89,8 @@ struct PrivateDeletionIntent: Codable, Equatable {
         switch (target, observed) {
         case (_, .deleted): .deleted
         case (.active(let previous), .active(let current, _)) where previous != current: .superseded
-        case (.alreadyDeleted, .active), (.missing, .active): .superseded
+        case (.alreadyDeleted, .active), (.legacy, .active), (.missing, .active),
+             (.alreadyDeleted, .legacy), (.active, .legacy), (.missing, .legacy): .superseded
         default: nil
         }
     }
@@ -100,7 +101,7 @@ enum PrivateEnrollment: Equatable {
 }
 
 enum PrivateDeletionStatus: Equatable {
-    case idle, checking, pending, localCleanup, deleted, superseded, revoked, notStarted
+    case idle, checking, pending, localCleanup, deleted, superseded, revocationCleanup, revoked, notStarted
 }
 
 enum PrivateCloudError: LocalizedError {
