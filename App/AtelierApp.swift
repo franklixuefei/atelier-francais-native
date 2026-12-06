@@ -305,6 +305,11 @@ struct TodayView: View {
                             Text(activity.planTitle(store)).fontWeight(next ? .semibold : .regular)
                             Text(done ? activity.completionLabel(in: plan, store: store) : activity.progressLabel(in: plan, store: store))
                                 .font(.subheadline).foregroundStyle(.secondary)
+                            if let pending = activity.nextDayGoalLabel(in: plan, store: store) {
+                                Text(verbatim: pending)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                         Spacer()
                         Image(systemName: done ? "checkmark" : "chevron.right")
@@ -398,6 +403,21 @@ extension Activity {
                            "已完成 · 目标 \(plan.verbGoal) 个变位，实际分配 \(plan.prompts.count) 个")
         default:
             return store.t("Done", "已完成")
+        }
+    }
+
+    func nextDayGoalLabel(in plan: DayPlan, store: StudyStore) -> String? {
+        switch self {
+        case .vocab:
+            guard let target = store.nextDayTarget(for: .vocabulary, comparedTo: plan) else { return nil }
+            return store.t("\(plan.words.count) words assigned today · Next study day goal: \(target)",
+                           "今日分配 \(plan.words.count) 个单词 · 下个学习日目标 \(target) 个")
+        case .verbs:
+            guard let target = store.nextDayTarget(for: .conjugation, comparedTo: plan) else { return nil }
+            return store.t("\(plan.prompts.count) forms assigned today · Next study day goal: \(target)",
+                           "今日分配 \(plan.prompts.count) 个变位 · 下个学习日目标 \(target) 个")
+        case .text, .reading:
+            return nil
         }
     }
 }

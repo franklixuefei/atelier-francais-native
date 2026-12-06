@@ -28,8 +28,8 @@ struct SettingsView: View {
             } header: {
                 Text(store.t("Daily goals", "每日目标"))
             } footer: {
-                Text(store.t("Saved goals apply on your next study day. If a lesson has fewer words or forms, it assigns only those available.",
-                             "保存的目标从下个学习日生效。如果课程中的单词或变位不足，只会分配该课可用的项目。"))
+                Text(store.t("Applies next study day. Each lesson assigns only the words and forms it contains.",
+                             "下个学习日生效。每课只分配该课已有的单词和动词变位。"))
             }
             Section(store.t("Native French pronunciation", "原生法语发音")) {
                 HStack {
@@ -84,9 +84,12 @@ struct SettingsView: View {
 
     private struct DailyGoalsEditor: View {
         @EnvironmentObject private var store: StudyStore
+        @Environment(\.dynamicTypeSize) private var typeSize
+        @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
         @State private var vocabulary: String?
         @State private var conjugation: String?
         @State private var showValidation = false
+        @State private var showsSavedConfirmation = false
         @FocusState private var focusedGoal: DailyGoal?
 
         private var hasDraft: Bool { vocabulary != nil || conjugation != nil }
@@ -97,9 +100,12 @@ struct SettingsView: View {
                 goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
                 Button(store.t("Save goals", "保存目标"), action: save)
                     .disabled(!hasDraft)
-                if showValidation {
-                    Text(store.t("Enter a whole number greater than zero using only digits. If the number is too large, enter a smaller one.",
-                                 "请只输入数字，且目标必须为正整数。如果数字太大，请输入较小的数字。"))
+                if showsSavedConfirmation && !hasDraft {
+                    Label(store.t("Saved for the next study day", "已保存，下个学习日生效"), systemImage: "checkmark.circle")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if showValidation {
+                    Text(store.t("Enter a positive whole number. If it's too large, try a smaller one.",
+                                 "请输入正整数。如果数字太大，请输入较小的数字。"))
                         .font(.footnote).foregroundStyle(.red)
                 }
             }
@@ -107,13 +113,27 @@ struct SettingsView: View {
         }
 
         private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).accessibilityHidden(true)
-                TextField(title, text: Binding(
+            let layout = typeSize.isAccessibilitySize
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 12))
+            return layout {
+                Text(title)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityHidden(true)
+                TextField("", text: Binding(
                     get: { draft.wrappedValue ?? String(store.goal(goal)) },
-                    set: { draft.wrappedValue = $0 }
+                    set: {
+                        draft.wrappedValue = $0
+                        showsSavedConfirmation = false
+                    }
                 ))
+                .labelsHidden()
                 .textFieldStyle(.roundedBorder)
+                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+                .monospacedDigit()
+                .frame(maxWidth: goalFieldWidth)
+                .accessibilityLabel(Text(verbatim: title))
                 .focused($focusedGoal, equals: goal)
                 #if os(iOS)
                 .keyboardType(.numberPad)
@@ -133,6 +153,7 @@ struct SettingsView: View {
             do {
                 try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
                 clearDrafts()
+                showsSavedConfirmation = true
             } catch {
                 store.error = error.localizedDescription
             }
@@ -142,6 +163,7 @@ struct SettingsView: View {
             vocabulary = nil
             conjugation = nil
             showValidation = false
+            showsSavedConfirmation = false
             focusedGoal = nil
         }
     }
