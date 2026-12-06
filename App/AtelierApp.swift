@@ -18,8 +18,9 @@ struct AtelierApp: App {
                 .environmentObject(account)
                 .preferredColorScheme(store.theme == "system" ? nil : store.theme == "dark" ? .dark : .light)
                 .tint(Color.accentColor)
-                .onChange(of: store.scope) { _, _ in
-                    pronunciation.selectVoice(identifier: store.localVoiceID.isEmpty ? nil : store.localVoiceID)
+                .onChange(of: store.scope) { _, _ in pronunciation.stop() }
+                .onChange(of: store.localVoiceID, initial: true) { _, identifier in
+                    pronunciation.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
                 }
         }
         #if os(macOS)
@@ -96,11 +97,13 @@ struct RootView: View {
             } else { speech.stop() }
         }
         .task {
-            let voice = store.localVoiceID
-            speech.selectVoice(identifier: voice.isEmpty ? nil : voice)
             await account.attach(store)
         }
         .onChange(of: store.replica.entries) { _, _ in account.schedule() }
+        .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
+            .receive(on: RunLoop.main)) { _ in
+            speech.refreshVoices()
+        }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
             let date = StudyPlanner.dateKey()
             if date != studyDate {
@@ -358,12 +361,17 @@ struct ActivityView: View {
 struct SpeechButtons: View {
     let text: String
     var concealsSource = false
+    var showsVoiceRecovery = true
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     private var source: PronunciationSource { speech.source(for: text) }
     private var matchesLast: Bool { speech.lastText == text && speech.playbackSource == source }
     private var canPlay: Bool { speech.canPronounce(text) }
     private var isPlaying: Bool { matchesLast && (speech.playbackState == .preparing || speech.playbackState == .speaking) }
+    private var needsVoiceRetry: Bool {
+        guard !concealsSource, canPlay, matchesLast, case .failed(.voiceUnavailable) = speech.playbackState else { return false }
+        return true
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(playbackCaption)
@@ -375,13 +383,12 @@ struct SpeechButtons: View {
                     .fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading) { listenButtons; controlButtons }
             }
-            if matchesLast, case .failed(let failure) = speech.playbackState {
+            if canPlay, matchesLast, case .failed(let failure) = speech.playbackState {
                 Text(concealsSource ? store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。") : errorMessage(failure))
                     .font(.footnote).foregroundStyle(.red)
-            } else if !canPlay {
-                Text(store.t("Choose an installed French voice or Automatic in Settings.", "请在设置中选择已安装的法语语音或自动。"))
-                    .font(.footnote).foregroundStyle(.secondary)
             }
+            SettingsView.VoiceRecoveryNotice(showsAvailability: showsVoiceRecovery && source == .deviceVoice,
+                                             showsRetry: needsVoiceRetry)
         }
         .accessibilityElement(children: .contain)
         .onChange(of: text) { old, _ in if speech.lastText == old { speech.stop() } }
@@ -395,10 +402,10 @@ struct SpeechButtons: View {
         switch error {
         case .recordingUnavailable:
             store.t("This recording could not play. Try Listen again.", "此录音无法播放。请再次尝试播放。")
-        case .missingFrenchVoices:
-            store.t("No French voice installed. See Settings for download instructions.", "未安装法语语音。请查看设置中的下载说明。")
         case .voiceUnavailable:
-            store.t("The selected voice is unavailable. Choose another voice or Automatic.", "所选语音不可用。请选择其他语音或自动。")
+            store.t("The device couldn’t open this voice. Try another French voice or refresh the list.", "设备无法加载此语音。请选择其他法语语音或刷新列表。")
+        case .interrupted:
+            store.t("Playback was interrupted. Try Listen again.", "播放已中断。请再次尝试播放。")
         default:
             store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。")
         }
@@ -452,11 +459,6 @@ struct SpeechButtons: View {
         }
         #endif
         return true
-    }
-}
-extension FrenchPronunciation {
-    func canPronounce(_ text: String) -> Bool {
-        source(for: text) == .humanRecording || availableVoices.contains { $0.id == selectedVoiceID }
     }
 }
 struct SpeechSpeedPicker: View {
