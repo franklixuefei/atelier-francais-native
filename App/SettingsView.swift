@@ -32,31 +32,13 @@ struct SettingsView: View {
                     SpeechSpeedPicker()
                 }
                 Text(store.t("Applies to the next Listen or Replay. Timing varies by voice; changing this does not restart current speech.", "应用于下一次朗读或重播。实际时长因声音而异；更改速度不会重新开始当前朗读。")).font(.footnote).foregroundStyle(.secondary)
-                Picker(store.t("Installed voice", "已安装语音"), selection: Binding(get: {
-                    store.localVoiceID
-                }, set: { identifier in
-                    store.setVoicePreference(identifier)
-                    speech.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
-                })) {
-                    Text(store.t("Automatic", "自动")).tag("")
-                    if !store.localVoiceID.isEmpty && !speech.availableVoices.contains(where: { $0.id == store.localVoiceID }) {
-                        Text(store.t("Selected voice unavailable", "所选语音不可用")).tag(store.localVoiceID)
-                    }
-                    ForEach(speech.availableVoices) { voice in
-                        Text("\(voice.name) · \(voice.language) · \(qualityName(voice.quality))").tag(voice.id)
-                    }
-                }
-                if !store.localVoiceID.isEmpty && !speech.availableVoices.contains(where: { $0.id == store.localVoiceID }) {
-                    Text(store.t("Reinstall the selected voice, select another installed voice, or return to Automatic.", "请重新安装所选语音、选择其他已安装语音，或切换回自动。"))
-                        .font(.footnote).foregroundStyle(.secondary)
-                }
-                Button(store.t("Refresh installed voices", "刷新已安装语音")) { speech.refreshVoices() }
+                VoiceSelectionControls()
                 VStack(alignment: .leading, spacing: 8) {
                     Text(store.t("Device voice preview", "设备语音试听")).font(.headline)
-                    SpeechButtons(text: StudyStore.deviceVoicePreview)
+                    SpeechButtons(text: StudyStore.deviceVoicePreview, showsVoiceRecovery: false)
                 }
-                Text(store.t("Recorded words use their original speaker. Other prompts use an installed French voice. Download higher-quality voices in device Accessibility settings, then refresh here.",
-                             "有录音的单词使用原录音者的声音；其他内容使用已安装的法语语音。可在设备的辅助功能设置中下载更高质量的语音，然后在此刷新。"))
+                Text(store.t("Recorded words use their original speaker. Other prompts use an installed French voice.",
+                             "有录音的单词使用原录音者的声音；其他内容使用已安装的法语语音。"))
                     .font(.footnote).foregroundStyle(.secondary)
                 Text(store.t("Your device voice choice stays on this device. Neither playback source needs a microphone or network.", "设备语音选择仅保存在本机。两种发音来源均不需要麦克风或网络。")).font(.footnote).foregroundStyle(.secondary)
             }
@@ -88,15 +70,138 @@ struct SettingsView: View {
             if case .failure(let error) = result { store.error = error.localizedDescription }
         }
     }
-    private func qualityName(_ quality: FrenchVoice.Quality) -> String {
-        switch quality {
-        case .standard: store.t("Standard", "标准")
-        case .enhanced: store.t("Enhanced", "增强")
-        case .premium: store.t("Premium", "优质")
-        }
-    }
     var backup: JSONDocument<Replica> { JSONDocument(value: store.replica) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
+    }
+
+    private struct VoiceSelectionControls: View {
+        @EnvironmentObject private var store: StudyStore
+        @Environment(FrenchPronunciation.self) private var speech
+
+        var body: some View {
+            Picker(store.t("Installed voice", "已安装语音"), selection: Binding(get: {
+                store.localVoiceID
+            }, set: { identifier in
+                store.setVoicePreference(identifier)
+            })) {
+                Text(store.t("Automatic", "自动")).tag("")
+                if !store.localVoiceID.isEmpty && !speech.availableVoices.contains(where: { $0.id == store.localVoiceID }) {
+                    Text(store.t("Selected voice unavailable", "所选语音不可用")).tag(store.localVoiceID)
+                }
+                ForEach(speech.availableVoices) { voice in
+                    Text("\(voice.name) · \(voice.language) · \(qualityName(voice.quality))").tag(voice.id)
+                }
+            }
+            VoiceAvailabilityMessage()
+            switch speech.voiceAvailability {
+            case .invalidPreferredLocale:
+                EmptyView()
+            case .noFrenchVoices:
+                downloadInstructions
+            case .ready, .selectedVoiceUnavailable:
+                DisclosureGroup(store.t("Download a French voice", "下载法语语音")) {
+                    downloadInstructions
+                }
+            }
+            Button(store.t("Refresh installed voices", "刷新已安装语音")) { speech.refreshVoices() }
+        }
+
+        @ViewBuilder private var downloadInstructions: some View {
+            #if os(macOS)
+            Text(store.t("Open System Settings → Accessibility → Read & Speak (Spoken Content on older versions). Use the button next to System Voice to find and download a French voice.",
+                         "打开系统设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）。点击系统语音旁的按钮，找到并下载法语语音。"))
+            #else
+            Text(store.t("Open Settings → Accessibility → Read & Speak (called Spoken Content on older versions) → Voices. Select French and download a voice.",
+                         "打开设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）→ 语音，选择法语并下载一个语音。"))
+            #endif
+            Text(store.t("Wait for the download to finish, then return here and refresh the voice list.", "等待下载完成，然后返回此处刷新语音列表。"))
+        }
+
+        private func qualityName(_ quality: FrenchVoice.Quality) -> String {
+            switch quality {
+            case .standard: store.t("Standard", "标准")
+            case .enhanced: store.t("Enhanced", "增强")
+            case .premium: store.t("Premium", "优质")
+            }
+        }
+    }
+
+    private struct VoiceAvailabilityMessage: View {
+        @EnvironmentObject private var store: StudyStore
+        @Environment(FrenchPronunciation.self) private var speech
+
+        var body: some View {
+            if let message {
+                Text(message).font(.footnote).foregroundStyle(.secondary)
+            }
+        }
+
+        private var message: String? {
+            switch speech.voiceAvailability {
+            case .ready: nil
+            case .noFrenchVoices:
+                store.t("No French device voices are available. Download one, then refresh the list.",
+                        "没有可用的法语设备语音。请下载一个法语语音，然后刷新列表。")
+            case .selectedVoiceUnavailable:
+                store.t("Your selected French voice is unavailable. Choose Automatic or another French voice, or reinstall the selected voice.",
+                        "所选法语语音不可用。请选择自动或其他法语语音，或重新安装所选语音。")
+            case .invalidPreferredLocale:
+                store.t("The app is not configured with a French speech locale.", "应用未配置法语朗读区域。")
+            }
+        }
+    }
+
+    struct VoiceRecoveryNotice: View {
+        var showsAvailability = true
+        var showsRetry = false
+        @EnvironmentObject private var store: StudyStore
+        @Environment(FrenchPronunciation.self) private var speech
+        @State private var showingSettings = false
+
+        var body: some View {
+            Group {
+                if showsAvailability {
+                    VoiceAvailabilityMessage()
+                }
+                if showsRetry || (showsAvailability && needsSettings) {
+                    Button(store.t("French Voice Settings", "法语语音设置")) { showingSettings = true }
+                        .buttonStyle(.bordered)
+                }
+            }
+            .sheet(isPresented: $showingSettings) { VoiceSettingsSheet() }
+        }
+
+        private var needsSettings: Bool {
+            switch speech.voiceAvailability {
+            case .noFrenchVoices, .selectedVoiceUnavailable: true
+            case .ready, .invalidPreferredLocale: false
+            }
+        }
+    }
+
+    private struct VoiceSettingsSheet: View {
+        @EnvironmentObject private var store: StudyStore
+        @Environment(\.dismiss) private var dismiss
+        @Environment(FrenchPronunciation.self) private var speech
+
+        var body: some View {
+            NavigationStack {
+                Form {
+                    Section { VoiceSelectionControls() }
+                }
+                .formStyle(.grouped)
+                .navigationTitle(store.t("French Voice Settings", "法语语音设置"))
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button(store.t("Done", "完成")) { dismiss() }
+                    }
+                }
+            }
+            .task { speech.refreshVoices() }
+            #if os(macOS)
+            .frame(minWidth: 380, minHeight: 300)
+            #endif
+        }
     }
 }

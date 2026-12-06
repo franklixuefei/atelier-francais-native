@@ -6,7 +6,19 @@ import Observation
 @Observable
 public final class FrenchPronunciation {
     public private(set) var availableVoices: [FrenchVoice] = []
-    public private(set) var selectedVoiceID: String?
+    public var selectedVoiceID: String? {
+        if case .ready(let id) = voiceAvailability { return id }
+        return userVoiceID
+    }
+    /// Whether device speech can be requested, independent of playback state and recordings.
+    public var voiceAvailability: DeviceVoiceAvailability {
+        guard FrenchVoiceSelection.isFrench(preferredLocale) else { return .invalidPreferredLocale(preferredLocale) }
+        guard let first = availableVoices.first else { return .noFrenchVoices }
+        guard let userVoiceID else { return .ready(voiceID: first.id) }
+        return availableVoices.contains { $0.id == userVoiceID }
+            ? .ready(voiceID: userVoiceID)
+            : .selectedVoiceUnavailable(identifier: userVoiceID)
+    }
     public private(set) var playbackState: PronunciationState = .idle
     public private(set) var lastText: String?
     public private(set) var lastSpeed: PronunciationSpeed = .normal
@@ -23,7 +35,7 @@ public final class FrenchPronunciation {
     public let preferredLocale: String
     @ObservationIgnored private let driver: any SpeechDriver
     @ObservationIgnored private let recordingDriver: any RecordingDriver
-    @ObservationIgnored private var userVoiceID: String?
+    private var userVoiceID: String?
     @ObservationIgnored private var activeRequestID: UUID?
 
     public convenience init(preferredLocale: String = "fr-FR") {
@@ -53,18 +65,17 @@ public final class FrenchPronunciation {
         availableVoices = FrenchVoiceSelection.installed(
             driver.installedVoices(), preferredLocale: preferredLocale
         )
-        let error = resolveVoice()
-        if activeRequestID != nil, playbackSource == .humanRecording { return }
-        if let error {
-            fail(error)
-        } else if case .failed = playbackState {
-            playbackState = .idle
-        }
     }
 
     /// Exact written-prompt routing; articles, accents, case, and spacing are significant.
     public func source(for text: String) -> PronunciationSource {
         Recording.matching(text) == nil ? .deviceVoice : .humanRecording
+    }
+
+    public func canPronounce(_ text: String) -> Bool {
+        if source(for: text) == .humanRecording { return true }
+        if case .ready = voiceAvailability { return true }
+        return false
     }
 
     /// Pass nil to resume automatic quality-first selection, with locale as a tie-break.
@@ -85,11 +96,14 @@ public final class FrenchPronunciation {
             return
         }
         let recording = Recording.matching(text)
+
         if recording == nil {
             refreshVoices()
-            guard selectedVoiceID != nil, !isFailed else { return }
+            if let error = voiceAvailability.error {
+                fail(error)
+                return
+            }
         }
-
         lastText = text
         lastSpeed = speed
         let requestID = UUID()
@@ -98,7 +112,7 @@ public final class FrenchPronunciation {
         do {
             if let recording {
                 try recordingDriver.play(recording, speed: speed, requestID: requestID)
-            } else if let voiceID = selectedVoiceID {
+            } else if case .ready(let voiceID) = voiceAvailability {
                 try driver.speak(text: spokenText, voiceID: voiceID, speed: speed, requestID: requestID)
             }
         } catch {
@@ -125,27 +139,6 @@ public final class FrenchPronunciation {
         driver.stop()
         recordingDriver.stop()
         playbackState = .idle
-    }
-
-    private var isFailed: Bool {
-        if case .failed = playbackState { return true }
-        return false
-    }
-
-    private func resolveVoice() -> PronunciationError? {
-        selectedVoiceID = userVoiceID
-        guard FrenchVoiceSelection.isFrench(preferredLocale) else {
-            return .invalidFrenchLocale(preferredLocale)
-        }
-        guard !availableVoices.isEmpty else { return .missingFrenchVoices }
-        if let userVoiceID {
-            guard availableVoices.contains(where: { $0.id == userVoiceID }) else {
-                return .voiceUnavailable(identifier: userVoiceID)
-            }
-        } else {
-            selectedVoiceID = availableVoices.first?.id
-        }
-        return nil
     }
 
     private func receive(_ event: SpeechEvent, requestID: UUID) {

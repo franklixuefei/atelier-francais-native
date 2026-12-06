@@ -26,6 +26,22 @@ public enum PronunciationSource: Equatable, Sendable {
     case deviceVoice
 }
 
+public enum DeviceVoiceAvailability: Equatable, Sendable {
+    case ready(voiceID: String)
+    case noFrenchVoices
+    case selectedVoiceUnavailable(identifier: String)
+    case invalidPreferredLocale(String)
+
+    var error: PronunciationError? {
+        switch self {
+        case .ready: nil
+        case .noFrenchVoices: .missingFrenchVoices
+        case .selectedVoiceUnavailable(let identifier): .voiceUnavailable(identifier: identifier)
+        case .invalidPreferredLocale(let locale): .invalidFrenchLocale(locale)
+        }
+    }
+}
+
 public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
     case missingFrenchVoices
     case voiceUnavailable(identifier: String)

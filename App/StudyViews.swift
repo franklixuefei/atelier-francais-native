@@ -60,14 +60,16 @@ struct DrillView: View {
                 Section {
                     Text("\(index + 1) / \(deck.count)").foregroundStyle(.secondary)
                     if mode == "dictation" {
-                        if speech.canPronounce(word.prompt) {
-                            SpeechButtons(text: word.prompt, concealsSource: checked == nil)
+                        let canPlay = speech.canPronounce(word.prompt)
+                        if canPlay {
+                            SpeechButtons(text: word.prompt, concealsSource: checked == nil, showsVoiceRecovery: false)
                         } else {
-                            Text(store.t("No audio for this word. Use the meaning for text recall, or choose a French device voice in Settings.",
-                                         "此词没有可用音频。请根据释义回忆单词，或在设置中选择法语设备语音。"))
+                            Text(store.t("No audio for this word. Use the meaning for text recall.",
+                                         "此词没有可用音频。请根据释义回忆单词。"))
                                 .font(.footnote).foregroundStyle(.secondary)
                             Text(word.meaning.text(store.language)).font(.title2)
                         }
+                        SettingsView.VoiceRecoveryNotice(showsAvailability: !canPlay)
                     }
                     else { Text(word.meaning.text(store.language)).font(.title2) }
                     TextField(store.t("French, including the article", "法语，包含冠词"), text: $given)
@@ -246,7 +248,8 @@ struct ReaderView: View {
                             Text("\(store.reading?.level ?? "") · " + store.t("B1 uses A2 scenes.", "B1 使用 A2 场景。")).font(.footnote)
                             if (store.reading?.learnerCount ?? 0) < 2 { Text(store.t("Starter scene: few studied words fit this passage yet.", "入门场景：目前适合此文章的已学词汇较少。")).font(.footnote) }
                         }
-                        SpeechButtons(text: daily ? store.reading?.plain ?? "" : lesson.text.plain)
+                        SpeechButtons(text: daily ? store.reading?.plain ?? "" : lesson.text.plain, showsVoiceRecovery: false)
+                        SettingsView.VoiceRecoveryNotice()
                         if !daily { Toggle(store.t("Show translations", "显示翻译"), isOn: $translation) }
                         Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。")).font(.footnote).foregroundStyle(.secondary)
                     }.id(-1)
@@ -257,7 +260,7 @@ struct ReaderView: View {
                             if translation && !daily {
                                 Text(sentences.map { $0.translation(store.language) }.joined(separator: " ")).foregroundStyle(.secondary)
                             }
-                            SpeechButtons(text: sentences.map(\.plain).joined(separator: " "))
+                            SpeechButtons(text: sentences.map(\.plain).joined(separator: " "), showsVoiceRecovery: false)
                         }.id(index)
                     }
                     if let checks = lesson.selfCheck, !daily {
@@ -346,7 +349,7 @@ struct SelfCheckView: View {
             if show {
                 Text(check.model.plain)
                 Text(check.model.translation(store.language)).foregroundStyle(.secondary)
-                SpeechButtons(text: check.model.plain)
+                SpeechButtons(text: check.model.plain, showsVoiceRecovery: false)
             }
         }.onAppear { answer = store.read(namespace + "/self/\(check.id)", fallback: "") }
     }

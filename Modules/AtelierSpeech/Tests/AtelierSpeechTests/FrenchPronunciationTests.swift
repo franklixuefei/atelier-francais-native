@@ -48,6 +48,9 @@ struct FrenchPronunciationTests {
         #expect(driver.requests.last?.voiceID == canada.id)
 
         driver.voices = [english]
+        speech.refreshVoices()
+        #expect(speech.voiceAvailability == .noFrenchVoices)
+        #expect(speech.playbackState == .preparing)
         speech.pronounce("Bonjour")
         #expect(speech.playbackState == .failed(.missingFrenchVoices))
         #expect(driver.requests.count == 1)
@@ -59,8 +62,10 @@ struct FrenchPronunciationTests {
         let driver = FakeSpeechDriver(voices: [misleading, english, france])
         let speech = FrenchPronunciation(preferredLocale: "en-US", driver: driver)
         #expect(speech.availableVoices == [france])
-        #expect(speech.playbackState == .failed(.invalidFrenchLocale("en-US")))
+        #expect(speech.voiceAvailability == .invalidPreferredLocale("en-US"))
+        #expect(!speech.canPronounce("Bonjour"))
         speech.pronounce("Bonjour")
+        #expect(speech.playbackState == .failed(.invalidFrenchLocale("en-US")))
         #expect(driver.requests.isEmpty)
     }
 
@@ -74,27 +79,34 @@ struct FrenchPronunciationTests {
         driver.voices = [france, premiumFrance]
         speech.refreshVoices()
         #expect(speech.selectedVoiceID == canada.id)
-        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: canada.id)))
+        #expect(speech.voiceAvailability == .selectedVoiceUnavailable(identifier: canada.id))
+        #expect(!speech.canPronounce("Bonjour"))
         speech.replay()
+        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: canada.id)))
         #expect(driver.requests.count == 1)
 
         driver.voices.append(canada)
         speech.refreshVoices()
-        #expect(speech.playbackState == .idle)
+        #expect(speech.voiceAvailability == .ready(voiceID: canada.id))
         #expect(speech.selectedVoiceID == canada.id)
+        driver.voices.removeAll { $0.id == canada.id }
         speech.selectVoice(identifier: nil)
-        #expect(speech.selectedVoiceID == premiumFrance.id)
+        #expect(speech.voiceAvailability == .ready(voiceID: premiumFrance.id))
+        speech.pronounce("Bonjour", speed: .verySlow)
+        #expect(driver.requests.last?.voiceID == premiumFrance.id)
+        #expect(driver.requests.last?.speed == .verySlow)
     }
 
     @Test func refusesExplicitNonFrenchVoiceAndRecoversAfterInstall() {
         let driver = FakeSpeechDriver(voices: [english])
         let speech = FrenchPronunciation(driver: driver)
-        #expect(speech.playbackState == .failed(.missingFrenchVoices))
+        #expect(speech.voiceAvailability == .noFrenchVoices)
+        #expect(speech.playbackState == .idle)
         driver.voices.append(france)
         speech.refreshVoices()
-        #expect(speech.playbackState == .idle)
+        #expect(speech.voiceAvailability == .ready(voiceID: france.id))
         speech.selectVoice(identifier: english.id)
-        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: english.id)))
+        #expect(speech.voiceAvailability == .selectedVoiceUnavailable(identifier: english.id))
         speech.pronounce("Bonjour")
         #expect(driver.requests.isEmpty)
     }
@@ -177,7 +189,11 @@ struct FrenchPronunciationTests {
         let driver = FakeSpeechDriver(voices: [france])
         driver.speakError = .voiceUnavailable(identifier: france.id)
         let speech = FrenchPronunciation(driver: driver)
-        speech.pronounce("Bonjour")
+        speech.pronounce("Bonjour", speed: .verySlow)
+        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: france.id)))
+        #expect(speech.voiceAvailability == .ready(voiceID: france.id))
+        #expect(speech.canPronounce("Bonjour"))
+        speech.refreshVoices()
         #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: france.id)))
         driver.speakError = nil
         speech.replay()
