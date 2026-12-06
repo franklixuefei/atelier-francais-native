@@ -1,4 +1,5 @@
 import Foundation
+import OSLog
 
 struct Translation: Codable, Hashable {
     var en: String
@@ -139,6 +140,12 @@ struct Curriculum: Codable {
     var grammar: [GrammarNote]
     var grammarGroups: [GrammarGroup]
     var scenes: [Scene]
+    private var pronunciations: [String: VocabularyPronunciation] = [:]
+
+    private enum CodingKeys: String, CodingKey {
+        case lessons, paths, packs, verbs, grammar, grammarGroups, scenes
+    }
+
     static func load() throws -> Curriculum {
         #if SWIFT_PACKAGE
         let bundle = Bundle.module
@@ -148,9 +155,25 @@ struct Curriculum: Codable {
         guard let url = bundle.url(forResource: "course", withExtension: "json") else {
             throw CocoaError(.fileNoSuchFile)
         }
-        let result = try JSONDecoder().decode(Curriculum.self, from: Data(contentsOf: url))
+        var result = try JSONDecoder().decode(Curriculum.self, from: Data(contentsOf: url))
         try result.validate()
+        if let pronunciationURL = bundle.url(forResource: "vocabulary-ipa", withExtension: "json") {
+            let logger = Logger(subsystem: "com.franklixuefei.AtelierFrancais", category: "course")
+            do {
+                let entries = try JSONDecoder().decode([VocabularyPronunciation].self, from: Data(contentsOf: pronunciationURL))
+                result.pronunciations = VocabularyPronunciation.index(entries, words: result.words)
+                if result.pronunciations.count != entries.count {
+                    logger.error("Bundled IPA guide contains invalid, duplicate, or stale entries.")
+                }
+            } catch {
+                logger.error("Bundled IPA guide could not be loaded: \(error.localizedDescription, privacy: .public)")
+            }
+        }
         return result
+    }
+    func ipa(for word: Word) -> String? {
+        guard let pronunciation = pronunciations[word.id], pronunciation.matches(word) else { return nil }
+        return pronunciation.ipa
     }
     func validate() throws {
         let ids = Set(lessons.map(\.id))
@@ -163,6 +186,35 @@ struct Curriculum: Codable {
     }
     var words: [Word] { lessons.flatMap(\.words) }
 }
+
+struct VocabularyPronunciation: Decodable {
+    let id: String
+    let prompt: String
+    let ipa: String
+
+    func matches(_ word: Word) -> Bool {
+        id == word.id && prompt.utf8.elementsEqual(word.prompt.utf8)
+    }
+
+    static func index(_ entries: [Self], words: [Word]) -> [String: Self] {
+        let wordsByID = Dictionary(grouping: words, by: \.id)
+        let entriesByID = Dictionary(grouping: entries, by: \.id)
+        var result: [String: Self] = [:]
+        for (id, rows) in entriesByID {
+            guard rows.count == 1, let matches = wordsByID[id], matches.count == 1 else { continue }
+            let entry = rows[0]
+            guard entry.matches(matches[0]), entry.ipa.rangeOfCharacter(from: .controlCharacters) == nil,
+                  entry.ipa.components(separatedBy: " · ").allSatisfy({ form in
+                      let body = form.dropFirst().dropLast()
+                      return form.hasPrefix("/") && form.hasSuffix("/") && !body.contains("/") &&
+                          body.contains(where: \.isLetter)
+                  }) else { continue }
+            result[id] = entry
+        }
+        return result
+    }
+}
+
 enum ContentError: LocalizedError {
     case invalid
     var errorDescription: String? { "The course data is invalid or incomplete. Restore the bundled course and try again." }

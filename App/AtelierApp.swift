@@ -630,7 +630,17 @@ struct WordDetail: View {
         let exampleTarget = PronunciationTarget(scope: playbackScope, excerpt: 1)
         List {
             Section {
-                Text(highlighted(word.prompt, target: wordTarget)).font(.largeTitle.weight(.semibold)).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(highlighted(word.prompt, target: wordTarget)).font(.largeTitle.weight(.semibold))
+                    if let ipa = store.curriculum?.ipa(for: word) {
+                        Text(verbatim: ipa)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityLabel(Text(verbatim: store.t("Pronunciation (IPA): \(ipa)", "发音（国际音标）：\(ipa)")))
+                    }
+                }
+                .textSelection(.enabled)
                 Text(word.meaning.text(store.language)).font(.title3)
                 Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
                 SpeechButtons(text: word.prompt, target: wordTarget)

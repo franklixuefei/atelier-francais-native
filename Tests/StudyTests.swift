@@ -2,6 +2,48 @@ import XCTest
 @testable import AtelierCore
 
 final class StudyTests: XCTestCase {
+    func testBundledIPAIncludesEachExactPromptAndOlderWordSnapshots() throws {
+        let course = try Curriculum.load()
+        XCTAssertEqual(course.words.count, 87)
+        for word in course.words {
+            let ipa = try XCTUnwrap(course.ipa(for: word), word.id)
+            XCTAssertFalse(ipa.isEmpty)
+        }
+        let ami = try XCTUnwrap(course.words.first { $0.id == "original/a1-01:ami" })
+        let snapshot = try JSONDecoder().decode(Word.self, from: JSONEncoder().encode(ami))
+        XCTAssertEqual(snapshot.prompt, "l'ami")
+        XCTAssertEqual(course.ipa(for: snapshot), "/lami/")
+
+        let pain = try XCTUnwrap(course.words.first { $0.id == "original/a1-02:pain" })
+        let nasalIPA = try XCTUnwrap(course.ipa(for: pain))
+        XCTAssertEqual(nasalIPA, "/lə pɛ\u{0303}/")
+        XCTAssertTrue(nasalIPA.unicodeScalars.contains("\u{0303}"))
+
+        let expression = try XCTUnwrap(course.words.first { $0.id == "b1-starter/b1-01:cest-pourquoi" })
+        XCTAssertEqual(expression.prompt, "c’est pourquoi")
+        XCTAssertEqual(course.ipa(for: expression), "/sɛ puʁkwa/")
+        var renamed = expression
+        renamed.fr = "c'est pourquoi"
+        XCTAssertNil(course.ipa(for: renamed))
+        var imported = ami
+        imported.id = "imported/lesson:ami"
+        XCTAssertNil(course.ipa(for: imported))
+    }
+
+    func testStaleDuplicateOrMalformedPronunciationsDoNotHideValidEntries() throws {
+        let course = try Curriculum.load()
+        let ami = try XCTUnwrap(course.words.first { $0.id == "original/a1-01:ami" })
+        let pain = try XCTUnwrap(course.words.first { $0.id == "original/a1-02:pain" })
+        let bonjour = try XCTUnwrap(course.words.first { $0.id == "original/a1-01:bonjour" })
+        let valid = VocabularyPronunciation(id: ami.id, prompt: ami.prompt, ipa: "/lami/")
+        let stale = VocabularyPronunciation(id: pain.id, prompt: "un pain", ipa: "/œ̃ pɛ̃/")
+        let malformed = VocabularyPronunciation(id: bonjour.id, prompt: bonjour.prompt, ipa: "/bɔ̃ʒuʁ/ · //")
+        let unknown = VocabularyPronunciation(id: "imported:ami", prompt: ami.prompt, ipa: "/lami/")
+        let index = VocabularyPronunciation.index([valid, stale, malformed, unknown], words: course.words)
+        XCTAssertEqual(index.keys.sorted(), [ami.id])
+        XCTAssertTrue(VocabularyPronunciation.index([valid, valid], words: course.words).isEmpty)
+    }
+
     func testDailyGoalInputAcceptsDecimalDigitsAndRejectsInvalidOrOverflowingText() {
         XCTAssertEqual(DailyGoal.parse(" 45 "), 45)
         XCTAssertEqual(DailyGoal.parse("４５"), 45)
