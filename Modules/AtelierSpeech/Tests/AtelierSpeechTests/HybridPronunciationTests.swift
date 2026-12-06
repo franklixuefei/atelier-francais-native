@@ -5,6 +5,30 @@ import Testing
 
 @Suite @MainActor
 struct HybridPronunciationTests {
+    @Test(arguments: [
+        (PronunciationSpeed.veryFast, PronunciationSpeed.fast),
+        (.fast, .moderatelyFast),
+        (.moderatelyFast, .normal),
+        (.normal, .slow),
+        (.slow, .verySlow)
+    ])
+    func nextSlowerPresetReachesBothDrivers(selected: PronunciationSpeed, expected: PronunciationSpeed) throws {
+        let device = HybridSpeechDriver(withFrenchVoice: true)
+        let recording = FakeRecordingDriver()
+        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let slower = try #require(selected.nextSlower)
+
+        speech.pronounce("bonjour", speed: slower)
+        #expect(recording.requests.last?.speed == expected)
+        speech.replay(speed: selected)
+        #expect(recording.requests.last?.speed == selected)
+
+        speech.pronounce("Une phrase.", speed: slower)
+        #expect(device.requests.last?.speed == expected)
+        speech.replay(speed: selected)
+        #expect(device.requests.last?.speed == selected)
+    }
+
     @Test func matchesOnlyExactWrittenPromptsWithCanonicalUnicodeAndApostrophes() {
         let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: FakeRecordingDriver())
         for prompt in ["bonjour", "le café", "le cafe\u{301}", "l’eau", "l'eau", "c’est pourquoi", "c'est pourquoi"] {

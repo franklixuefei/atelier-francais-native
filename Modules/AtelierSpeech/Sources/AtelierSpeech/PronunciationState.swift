@@ -7,6 +7,11 @@ public enum PronunciationSpeed: Double, CaseIterable, Sendable {
     case moderatelyFast = 1.25
     case fast = 1.5
     case veryFast = 2
+
+    /// The next lower preset, or nil when already at the minimum.
+    public var nextSlower: Self? {
+        Self.allCases.filter { $0.rawValue < rawValue }.max { $0.rawValue < $1.rawValue }
+    }
 }
 
 public enum PronunciationState: Equatable, Sendable {
