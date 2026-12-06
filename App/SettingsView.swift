@@ -8,6 +8,9 @@ struct SettingsView: View {
     @State private var exporting = false
     var body: some View {
         Form {
+            Section(store.t("Help", "帮助")) {
+                NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView(fromToday: false) }
+            }
             Section(store.t("Preferences", "偏好设置")) {
                 Picker(store.t("Interface language", "界面语言"), selection: binding("pref/language", store.languagePreference)) {
                     Text("System / 跟随设备").tag("system")
@@ -222,6 +225,17 @@ struct SettingsView: View {
                          "打开设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）→ 语音，选择法语并下载一个语音。"))
             #endif
             Text(store.t("Wait for the download to finish, then return here and refresh the voice list.", "等待下载完成，然后返回此处刷新语音列表。"))
+            if let url = URL(string: voiceGuideURL) {
+                Link(store.t("Apple’s voice setup guide", "Apple 语音设置指南"), destination: url)
+            }
+        }
+
+        private var voiceGuideURL: String {
+            #if os(macOS)
+            "https://support.apple.com/guide/mac-help/change-the-voice-your-mac-uses-to-speak-text-mchlp2290/mac"
+            #else
+            "https://support.apple.com/en-us/111798"
+            #endif
         }
 
         #if os(macOS)

@@ -218,6 +218,7 @@ struct TodayView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
+    @State private var showingQuickStart = false
     var body: some View {
         GeometryReader { geometry in
           ScrollView {
@@ -293,6 +294,7 @@ struct TodayView: View {
           }
         }
         .navigationTitle(store.t("Today", "今日学习"))
+        .navigationDestination(isPresented: $showingQuickStart) { QuickStartView(fromToday: true) }
     }
     private func resumeCue(_ plan: DayPlan) -> some View {
         VStack(alignment: .leading, spacing: 20) {
@@ -317,6 +319,9 @@ struct TodayView: View {
                 .tint(colorScheme == .dark ? .white : .black)
                 .foregroundStyle(colorScheme == .dark ? .black : .white)
                 .accessibilityIdentifier("today.resume")
+                if store.scope == "guest", store.offersQuickStart {
+                    QuickStartInvitation { showingQuickStart = true }
+                }
             } else {
                 Label(store.t("Today is complete", "今日学习已完成"), systemImage: "checkmark.circle")
                     .font(.title2.weight(.semibold))
@@ -471,12 +476,13 @@ extension Activity {
 }
 struct ActivityView: View {
     let activity: Activity
+    var showsWordCardHint = false
     @EnvironmentObject private var store: StudyStore
     var body: some View {
         let assignment = store.assignment
         Group {
             switch activity {
-            case .vocab: DailyWordView()
+            case .vocab: DailyWordView(showsQuickStartHint: showsWordCardHint)
             case .text: ReaderView(daily: false)
             case .reading: ReaderView(daily: true)
             case .verbs: DailyVerbView()
@@ -711,6 +717,7 @@ private struct StopPronunciationOnExit: ViewModifier {
 }
 struct WordDetail: View {
     let word: Word
+    var dismissWordCardHint: (() -> Void)?
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @State private var playbackScope = UUID()
@@ -732,6 +739,16 @@ struct WordDetail: View {
                 .textSelection(.enabled)
                 Text(word.meaning.text(store.language)).font(.title3)
                 Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                if let dismissWordCardHint {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(store.t("Use Listen to hear the word when audio is available. Reviewed · Next counts it toward Today and moves on.",
+                                     "有音频时，选择「听发音」听单词。选择「已复习 · 下一个」会计入今日进度，并移到下一张卡。"))
+                            .font(.footnote)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(store.t("Got it", "知道了"), action: dismissWordCardHint)
+                            .buttonStyle(.bordered)
+                    }
+                }
                 SpeechButtons(text: word.prompt, target: wordTarget)
                 Button { store.save(word) } label: {
                     Label(store.isSaved(word) ? store.t("Unsave", "取消收藏") : store.t("Save word", "收藏单词"),
@@ -761,12 +778,15 @@ struct WordDetail: View {
 }
 struct DailyWordView: View {
     @EnvironmentObject private var store: StudyStore
+    var showsQuickStartHint = false
     @State private var index: Int?
+    @State private var dismissedQuickStartHint = false
     var body: some View {
         if let plan = store.plan, let assignment = store.assignment, !plan.words.isEmpty {
             let current = min(index ?? store.nextWordIndex(in: plan), plan.words.count - 1)
             VStack(spacing: 0) {
-                WordDetail(word: plan.words[current])
+                WordDetail(word: plan.words[current], dismissWordCardHint: showsQuickStartHint && !dismissedQuickStartHint
+                    ? { dismissedQuickStartHint = true } : nil)
                 HStack {
                     Button(store.t("Previous", "上一个")) { index = max(0, current - 1) }.disabled(current == 0)
                     Spacer()
@@ -775,6 +795,7 @@ struct DailyWordView: View {
                     Button(store.t("Reviewed · Next", "已复习 · 下一个")) {
                         guard store.isCurrent(assignment) else { return }
                         store.review(plan.words[current], in: assignment)
+                        dismissedQuickStartHint = true
                         index = min(current + 1, plan.words.count - 1)
                     }.buttonStyle(.borderedProminent)
                 }.padding()
