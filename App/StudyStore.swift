@@ -215,6 +215,12 @@ final class StudyStore: ObservableObject {
     }
     func isReviewed(_ word: Word) -> Bool { read(workKey(.vocab, item: word.id), fallback: false) }
     func verbAnswer(_ prompt: VerbPrompt) -> DrillAnswer? { read(workKey(.verbs, item: prompt.id), fallback: Optional<DrillAnswer>.none) }
+    func nextWordIndex(in plan: DayPlan) -> Int {
+        plan.words.firstIndex { !isReviewed($0) } ?? max(0, plan.words.count - 1)
+    }
+    func nextVerbIndex(in plan: DayPlan) -> Int {
+        plan.prompts.firstIndex { verbAnswer($0) == nil } ?? max(0, plan.prompts.count - 1)
+    }
     func completed(_ activity: Activity) -> Bool {
         guard let plan else { return false }
         switch activity {
@@ -245,6 +251,19 @@ final class StudyStore: ObservableObject {
         guard verbAnswer(prompt) == nil else { return }
         set(workKey(.verbs, item: prompt.id),
             DrillAnswer(given: given, expected: verb.spoken(prompt.person), correct: verb.accepts(given, person: prompt.person), word: nil))
+    }
+    func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int) {
+        let answerKey = "\(sessionKey)/answer/\(index)"
+        guard !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        do {
+            guard try replica.get(answerKey, as: DrillAnswer.self) == nil else { return }
+            let answer = DrillAnswer(given: given, expected: word.prompt,
+                                     correct: French.normalize(word.prompt) == French.normalize(given), word: word)
+            try commit {
+                try $0.set(answerKey, answer, device: device)
+                if !answer.correct { try $0.set("\(prefix)/mistake/\(UUID().uuidString)", answer, device: device) }
+            }
+        } catch { self.error = error.localizedDescription }
     }
     func toggleRead(_ activity: Activity) { set(workKey(activity), !completed(activity)) }
     var savedWords: [Word] {
