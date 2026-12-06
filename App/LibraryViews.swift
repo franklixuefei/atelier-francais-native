@@ -28,8 +28,8 @@ struct LessonsView: View {
                 }
             }
             Section(store.t("Content and rights", "内容与权利")) {
-                Text(store.t("Nine original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course. Native pronunciation uses your device; no website recordings ship here.",
-                             "九课原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。发音使用设备语音，不附带网站录音。"))
+                Text(store.t("Nine original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course. Pronunciation uses credited human recordings and your device's French voice.",
+                             "九课原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。发音使用注明来源的真人录音及设备法语语音。"))
                 ForEach(store.curriculum?.packs ?? []) { credit in
                     VStack(alignment: .leading) { Text(credit.title.text(store.language)); Text(credit.author).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -167,6 +167,7 @@ struct DailyVerbView: View {
                         if store.completed(.verbs) { Label(store.t("Today's conjugation complete", "今日动词练习已完成"), systemImage: "checkmark.circle") }
                     }
                 }.navigationTitle(store.t("Present tense", "现在时"))
+                    .pronunciationToolbar()
                     .task(id: prompt.id) { given = store.read(store.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "") }
             }
         } else { NoDayView() }
@@ -199,6 +200,7 @@ struct VerbPractice: View {
             }
             Text(store.t("Independent practice does not change today's progress.", "独立练习不会改变今日进度。")).font(.footnote).foregroundStyle(.secondary)
         }.navigationTitle(verb.infinitive)
+            .pronunciationToolbar()
     }
 }
 struct GrammarView: View {
@@ -248,6 +250,7 @@ struct GrammarDetail: View {
                 }
             }
         }.navigationTitle(note.level)
+            .pronunciationToolbar()
             .onAppear { reference = store.read("grammarReference/\(note.id)", fallback: "") }
     }
 }

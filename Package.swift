@@ -5,12 +5,12 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [.macOS(.v14), .iOS(.v17)],
     products: [.library(name: "AtelierCore", targets: ["AtelierCore"])],
-    dependencies: [.package(path: "Modules/AtelierCloud")],
+    dependencies: [.package(path: "Modules/AtelierCloud"), .package(path: "Modules/AtelierSpeech")],
     targets: [
-        .target(name: "AtelierCore", dependencies: [.product(name: "AtelierCloud", package: "AtelierCloud")], path: "App",
+        .target(name: "AtelierCore", dependencies: [.product(name: "AtelierCloud", package: "AtelierCloud"), .product(name: "AtelierSpeech", package: "AtelierSpeech")], path: "App",
                 exclude: ["AtelierApp.swift", "StudyViews.swift", "LibraryViews.swift", "SettingsView.swift", "iOS.entitlements", "macOS.entitlements"],
-                sources: ["Core/Content.swift", "Core/StudyState.swift", "Core/ReadingEngine.swift", "Core/CloudProjection.swift", "StudyStore.swift", "CourseImport.swift", "AccountController.swift"],
+                sources: ["Core/Content.swift", "Core/StudyState.swift", "Core/ReadingEngine.swift", "CloudProjection.swift", "StudyStore.swift", "CourseImport.swift", "AccountController.swift"],
                 resources: [.process("Core/Resources"), .process("Resources")]),
-        .testTarget(name: "AtelierCoreTests", dependencies: [.target(name: "AtelierCore"), .product(name: "AtelierCloud", package: "AtelierCloud")], path: "Tests")
+        .testTarget(name: "AtelierCoreTests", dependencies: [.target(name: "AtelierCore"), .product(name: "AtelierCloud", package: "AtelierCloud"), .product(name: "AtelierSpeech", package: "AtelierSpeech")], path: "Tests")
     ]
 )

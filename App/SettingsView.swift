@@ -39,16 +39,29 @@ struct SettingsView: View {
                     speech.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
                 })) {
                     Text(store.t("Automatic", "自动")).tag("")
+                    if !store.localVoiceID.isEmpty && !speech.availableVoices.contains(where: { $0.id == store.localVoiceID }) {
+                        Text(store.t("Selected voice unavailable", "所选语音不可用")).tag(store.localVoiceID)
+                    }
                     ForEach(speech.availableVoices) { voice in
-                        Text("\(voice.name) · \(voice.language) · \(String(describing: voice.quality))").tag(voice.id)
+                        Text("\(voice.name) · \(voice.language) · \(qualityName(voice.quality))").tag(voice.id)
                     }
                 }
+                if !store.localVoiceID.isEmpty && !speech.availableVoices.contains(where: { $0.id == store.localVoiceID }) {
+                    Text(store.t("Reinstall the selected voice, select another installed voice, or return to Automatic.", "请重新安装所选语音、选择其他已安装语音，或切换回自动。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 Button(store.t("Refresh installed voices", "刷新已安装语音")) { speech.refreshVoices() }
-                SpeechButtons(text: "Bonjour ! Je suis prêt à apprendre le français.")
-                Text(store.t("Listen and Slow appear beside words, examples, passages, model answers, dictation and verb forms. No microphone or web voice service is used.",
-                             "单词、例句、文章、参考答案、听写和变位旁都有正常及慢速播放。不使用麦克风或网络语音服务。"))
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.t("Device voice preview", "设备语音试听")).font(.headline)
+                    SpeechButtons(text: StudyStore.deviceVoicePreview)
+                }
+                Text(store.t("Recorded words use their original speaker. Other prompts use an installed French voice. Download higher-quality voices in device Accessibility settings, then refresh here.",
+                             "有录音的单词使用原录音者的声音；其他内容使用已安装的法语语音。可在设备的辅助功能设置中下载更高质量的语音，然后在此刷新。"))
                     .font(.footnote).foregroundStyle(.secondary)
-                Text(store.t("Voice identifiers are device-specific and stay local to this profile. Other preferences sync.", "语音标识因设备而异，仅在此设备的档案中保存。其他偏好可同步。")).font(.footnote).foregroundStyle(.secondary)
+                Text(store.t("Your device voice choice stays on this device. Neither playback source needs a microphone or network.", "设备语音选择仅保存在本机。两种发音来源均不需要麦克风或网络。")).font(.footnote).foregroundStyle(.secondary)
+            }
+            Section(store.t("Recording credits", "录音鸣谢")) {
+                Text(FrenchPronunciation.recordingCredits).font(.footnote).textSelection(.enabled)
             }
             AccountSettingsView()
             Section(store.t("Your data", "你的数据")) {
@@ -66,11 +79,19 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(store.t("Settings", "设置"))
+        .onDisappear { speech.stop() }
         .confirmationDialog(store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。"), isPresented: $resetting) {
             Button(store.t("Reset progress", "重置进度"), role: .destructive) { store.resetProgress() }
         }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "atelier-study-backup") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }
+        }
+    }
+    private func qualityName(_ quality: FrenchVoice.Quality) -> String {
+        switch quality {
+        case .standard: store.t("Standard", "标准")
+        case .enhanced: store.t("Enhanced", "增强")
+        case .premium: store.t("Premium", "优质")
         }
     }
     var backup: JSONDocument<Replica> { JSONDocument(value: store.replica) }

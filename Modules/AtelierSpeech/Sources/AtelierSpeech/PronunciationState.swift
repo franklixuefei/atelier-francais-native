@@ -16,6 +16,11 @@ public enum PronunciationState: Equatable, Sendable {
     case failed(PronunciationError)
 }
 
+public enum PronunciationSource: Equatable, Sendable {
+    case humanRecording
+    case deviceVoice
+}
+
 public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
     case missingFrenchVoices
     case voiceUnavailable(identifier: String)
@@ -23,6 +28,7 @@ public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
     case emptyText
     case nothingToReplay
     case interrupted
+    case recordingUnavailable(prompt: String)
 
     public var errorDescription: String? {
         switch self {
@@ -38,6 +44,8 @@ public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
             "Aucune prononciation à réécouter."
         case .interrupted:
             "La prononciation a été interrompue. Réessayez."
+        case .recordingUnavailable:
+            "L'enregistrement humain n'a pas pu être lu. Réessayez ; aucune voix de remplacement n'a été utilisée."
         }
     }
 }

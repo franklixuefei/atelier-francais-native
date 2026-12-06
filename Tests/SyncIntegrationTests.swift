@@ -10,9 +10,14 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     var conflict: VersionedRecord?
     var saves = 0
     var deleteOnSave = false
+    var offline = false
     func accountState() async throws -> ICloudAccountState { .available(accountID: "test-icloud") }
-    func load(key: String, scope: CloudScope) async throws -> VersionedRecord? { record }
+    func load(key: String, scope: CloudScope) async throws -> VersionedRecord? {
+        if offline { throw URLError(.notConnectedToInternet) }
+        return record
+    }
     func save(payload: Data, schemaVersion: Int, key: String, scope: CloudScope, revision: CloudRevision?) async throws -> CloudSaveResult {
+        if offline { throw URLError(.notConnectedToInternet) }
         saves += 1
         if deleteOnSave { return .conflict(server: nil) }
         if let conflict {
@@ -29,6 +34,7 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func setConflict(_ record: VersionedRecord) { conflict = record }
     func setDeleteOnSave() { deleteOnSave = true }
     func saveCount() -> Int { saves }
+    func setOffline(_ value: Bool) { offline = value }
 }
 final class SyncIntegrationTests: XCTestCase {
     @MainActor private func setup(_ directory: URL) async throws -> (StudyStore, AccountController, FakePrivateStore, CloudScope) {
@@ -43,6 +49,47 @@ final class SyncIntegrationTests: XCTestCase {
         await account.attach(store)
         XCTAssertEqual(store.scope, scope.id)
         return (store, account, transport, scope)
+    }
+    @MainActor func testTwoProfilesResumeSyncedProgressAndReconcileOfflineEdits() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierRoundTrip-\(UUID().uuidString)")
+        let secondDefaultsName = "AtelierRoundTrip-\(UUID().uuidString)"
+        let secondDefaults = try XCTUnwrap(UserDefaults(suiteName: secondDefaultsName))
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            secondDefaults.removePersistentDomain(forName: secondDefaultsName)
+            UserDefaults.standard.set(false, forKey: "privateSyncEnabled")
+        }
+        let (first, firstAccount, transport, scope) = try await setup(root.appendingPathComponent("first"))
+        let firstPlan = try XCTUnwrap(first.plan)
+        let firstWord = firstPlan.words[0]
+        let secondWord = firstPlan.words[1]
+        first.set("pref/rate", 1.25)
+        first.review(firstWord)
+        await firstAccount.setEnabled(true)
+
+        let second = StudyStore(directory: root.appendingPathComponent("second"), defaults: secondDefaults)
+        let identity = try AppleIdentity(userID: "test-app-identity")
+        let client = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport)
+        let secondAccount = AccountController(client: client, identity: identity, configured: true)
+        await secondAccount.attach(second)
+        XCTAssertEqual(second.scope, scope.id)
+        XCTAssertEqual(second.rate, 1.25)
+        XCTAssertEqual(second.plan?.id, firstPlan.id)
+        XCTAssertTrue(second.isReviewed(firstWord))
+        XCTAssertFalse(second.isReviewed(secondWord))
+
+        await transport.setOffline(true)
+        first.toggleRead(.text)
+        second.review(secondWord)
+        await firstAccount.sync()
+        XCTAssertTrue(first.syncMessage.hasPrefix("Not synced"))
+        XCTAssertTrue(first.completed(.text))
+        await transport.setOffline(false)
+        await secondAccount.sync()
+        await firstAccount.sync()
+        await secondAccount.sync()
+        XCTAssertTrue(first.isReviewed(secondWord))
+        XCTAssertTrue(second.completed(.text))
     }
     @MainActor func testConflictRetriesMergedReplicaAndPersistsAcknowledgedBase() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSyncTest-\(UUID().uuidString)")

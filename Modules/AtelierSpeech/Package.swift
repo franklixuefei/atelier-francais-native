@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.iOS(.v17), .macOS(.v14)],
     products: [.library(name: "AtelierSpeech", targets: ["AtelierSpeech"])],
     targets: [
-        .target(name: "AtelierSpeech"),
+        .target(name: "AtelierSpeech", resources: [.copy("Resources/Recordings")]),
         .testTarget(name: "AtelierSpeechTests", dependencies: ["AtelierSpeech"]),
     ]
 )

@@ -1,4 +1,5 @@
 import SwiftUI
+import AtelierSpeech
 
 struct VocabularyView: View {
     @EnvironmentObject private var store: StudyStore
@@ -44,6 +45,7 @@ struct DrillView: View {
     var mode: String
     var sessionKey: String? = nil
     @EnvironmentObject private var store: StudyStore
+    @Environment(FrenchPronunciation.self) private var speech
     @State private var given = ""
     @State private var restart = false
     private var key: String { sessionKey ?? "\(store.prefix)/drill/\(store.plan?.id ?? "none")/\(mode)" }
@@ -57,7 +59,16 @@ struct DrillView: View {
                 let word = deck[index]
                 Section {
                     Text("\(index + 1) / \(deck.count)").foregroundStyle(.secondary)
-                    if mode == "dictation" { SpeechButtons(text: word.prompt) }
+                    if mode == "dictation" {
+                        if speech.canPronounce(word.prompt) {
+                            SpeechButtons(text: word.prompt, concealsSource: checked == nil)
+                        } else {
+                            Text(store.t("No audio for this word. Use the meaning for text recall, or choose a French device voice in Settings.",
+                                         "此词没有可用音频。请根据释义回忆单词，或在设置中选择法语设备语音。"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                            Text(word.meaning.text(store.language)).font(.title2)
+                        }
+                    }
                     else { Text(word.meaning.text(store.language)).font(.title2) }
                     TextField(store.t("French, including the article", "法语，包含冠词"), text: $given)
                         .autocorrectionDisabled()
@@ -88,6 +99,7 @@ struct DrillView: View {
             Section { Button(store.t("Start over", "重新开始"), role: .destructive) { restart = true } }
         }
         .navigationTitle(mode == "dictation" ? store.t("Dictation", "听写") : mode == "sprint" ? store.t("Word sprint", "单词冲刺") : store.t("Text recall", "文字回忆"))
+        .pronunciationToolbar()
         .onAppear {
             if store.replica.entries[key + "/deck"] == nil {
                 store.set(key + "/deck", deck)
@@ -280,6 +292,7 @@ struct ReaderView: View {
                     .frame(minWidth: 320, minHeight: 420)
             }
             .navigationTitle(daily ? store.t("Daily reading", "每日阅读") : store.t("Lesson text", "课程文本"))
+            .pronunciationToolbar()
         } else { NoDayView() }
     }
     func linked(_ text: String, words: [Word]) -> AttributedString {

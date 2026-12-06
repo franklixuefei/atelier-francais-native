@@ -1,4 +1,5 @@
 import XCTest
+import AtelierSpeech
 @testable import AtelierCore
 
 final class SpeedTests: XCTestCase {
@@ -7,9 +8,9 @@ final class SpeedTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory) }
         let store = StudyStore(directory: directory)
         XCTAssertEqual(store.rate, 1)
-        for rate in [0.5, 0.75, 1, 1.25, 1.5, 2] {
-            store.set("pref/rate", rate)
-            XCTAssertEqual(store.rate, rate)
+        for speed in PronunciationSpeed.allCases {
+            store.set("pref/rate", speed.rawValue)
+            XCTAssertEqual(store.requestedSpeed, speed)
         }
         let reloaded = StudyStore(directory: directory)
         XCTAssertEqual(reloaded.rate, 2)
@@ -29,5 +30,29 @@ final class SpeedTests: XCTestCase {
         var invalid = Replica()
         try invalid.set("pref/rate", 1.1, device: "test")
         XCTAssertThrowsError(try CloudProjection.receive(invalid, curriculum: XCTUnwrap(store.curriculum), local: Replica()))
+    }
+    @MainActor func testVoiceSelectionStaysLocalAndPreviewUsesDeviceVoice() throws {
+        let name = "AtelierVoiceTest-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: name))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: name)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
+        store.setVoicePreference("installed-fr-voice")
+        let reloaded = StudyStore(directory: directory, defaults: defaults)
+        XCTAssertEqual(reloaded.localVoiceID, "installed-fr-voice")
+        XCTAssertFalse(try CloudProjection.export(reloaded.replica, curriculum: XCTUnwrap(reloaded.curriculum))
+            .entries.keys.contains { $0.contains("voice") })
+        try reloaded.activate("other-account")
+        XCTAssertEqual(reloaded.localVoiceID, "")
+        try reloaded.activate("guest")
+        XCTAssertEqual(reloaded.localVoiceID, "installed-fr-voice")
+        reloaded.setVoicePreference("")
+        XCTAssertEqual(StudyStore(directory: directory, defaults: defaults).localVoiceID, "")
+        let speech = FrenchPronunciation()
+        XCTAssertEqual(speech.source(for: StudyStore.deviceVoicePreview), .deviceVoice)
+        XCTAssertEqual(speech.source(for: "bonjour"), .humanRecording)
     }
 }

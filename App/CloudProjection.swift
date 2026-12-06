@@ -1,6 +1,7 @@
 import Foundation
+import AtelierSpeech
 
-// The wire record is a deliberate allowlist, not the device-local replica.
+// Adapter between the study replica and the private-cloud wire schema.
 // Course text, personal material, answer strings and generated readings never cross it.
 struct CloudPlan: Codable {
     var id: String
@@ -160,7 +161,8 @@ enum CloudProjection {
         case "pref/vocabGoal", "pref/verbGoal":
             guard let value: Int = try replica.get(key), (1...20).contains(value) else { throw ContentError.invalid }
         case "pref/rate":
-            guard let value: Double = try replica.get(key), [0.5, 0.75, 1, 1.25, 1.5, 2].contains(value) else { throw ContentError.invalid }
+            // Changing the preset set requires a compatible change to the schema-2 contract.
+            guard let value: Double = try replica.get(key), PronunciationSpeed(rawValue: value) != nil else { throw ContentError.invalid }
         default:
             guard let value: String = try replica.get(key), !value.isEmpty, value.utf8.count < 512 else { throw ContentError.invalid }
         }
