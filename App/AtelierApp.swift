@@ -169,7 +169,7 @@ struct RootView: View {
                                 NavigationLink {
                                     screen(destination)
                                 } label: {
-                                    Label(destination == .companion ? store.t("Textbook Companion", "你好法语伴学") :
+                                    Label(destination == .companion ? store.t("Textbook Notes", "你好法语伴学") :
                                             destination.title(store), systemImage: destination.icon)
                                 }
                             }
