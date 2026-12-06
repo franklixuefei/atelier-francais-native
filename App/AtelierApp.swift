@@ -92,7 +92,7 @@ struct RootView: View {
         .onChange(of: phase) { _, new in
             if new == .active {
                 speech.refreshVoices()
-                do { try store.ensureDay() } catch { store.error = error.localizedDescription }
+                refreshStudyDay(force: true)
                 Task { await account.refresh() }
             } else { speech.stop() }
         }
@@ -104,12 +104,10 @@ struct RootView: View {
             .receive(on: RunLoop.main)) { _ in
             speech.refreshVoices()
         }
+        .onReceive(NotificationCenter.default.publisher(for: .NSCalendarDayChanged)
+            .receive(on: RunLoop.main)) { _ in refreshStudyDay() }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
-            let date = StudyPlanner.dateKey()
-            if date != studyDate {
-                studyDate = date
-                do { try store.ensureDay() } catch { store.error = error.localizedDescription }
-            }
+            refreshStudyDay()
         }
         .onReceive(NotificationCenter.default.publisher(for: AppleIdentityProvider.credentialRevokedNotification)) { _ in
             Task { await account.accountNotification() }
@@ -127,6 +125,15 @@ struct RootView: View {
         }
         #endif
     }
+    private func refreshStudyDay(force: Bool = false) {
+        let date = StudyPlanner.dateKey()
+        guard force || date != studyDate else { return }
+        do {
+            try store.ensureDay()
+            studyDate = date
+        } catch { store.error = error.localizedDescription }
+    }
+
     private var splitNavigation: some View {
         NavigationSplitView {
             List(selection: $selected) {
@@ -207,12 +214,13 @@ struct TodayView: View {
                 if let assignment = store.assignment, !plan.remainingWords.isEmpty {
                     LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
                 }
-                if store.todayAlternatives.count > 1 {
+                let alternatives = store.todayAlternatives
+                if alternatives.count > 1 {
                     VStack(alignment: .leading, spacing: 12) {
                         Text(store.t("Plans created offline on other devices", "其他设备离线创建的计划")).font(.headline)
                         Text(store.t("Both plans and their answers are preserved. Choose the one to continue; answers never transfer to a different lesson.",
                                      "两个计划及其答案都已保留。选择继续的计划；答案不会套用到其他课程。")).font(.footnote)
-                        ForEach(store.todayAlternatives) { other in
+                        ForEach(alternatives) { other in
                             Button {
                                 store.selectPlan(other)
                             } label: {

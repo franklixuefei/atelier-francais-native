@@ -140,6 +140,42 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(restored.read(draftKey, fallback: ""), "Bonjour")
     }
 
+    @MainActor func testUntouchedGoalChangeRetainsExplicitExtraVocabularyAndReportsIt() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        let original = try XCTUnwrap(store.plan)
+        store.learnMoreToday(in: try XCTUnwrap(store.assignment))
+        XCTAssertFalse(store.hasWork)
+        XCTAssertEqual(try store.saveGoals(vocabulary: 4, conjugation: 2), .todayWithExtraVocabulary)
+        let updated = try XCTUnwrap(store.plan)
+        XCTAssertEqual(updated.words, original.extendingVocabulary().words)
+        XCTAssertEqual(updated.vocabGoal, 4)
+        XCTAssertEqual(updated.prompts.count, 2)
+        XCTAssertEqual(try store.saveGoals(vocabulary: 100, conjugation: nil), .today)
+        XCTAssertEqual(store.plan?.words, updated.words)
+    }
+
+    @MainActor func testLateDraftStaysOnVisibleQueueUntilDayChanges() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        var date = Date()
+        let store = StudyStore(directory: directory, now: { date })
+        let displayed = try XCTUnwrap(store.plan)
+        let assignment = try XCTUnwrap(store.assignment)
+        let prompt = try XCTUnwrap(displayed.prompts.first)
+        let oldDraft = assignment.workKey(.verbs, item: "draft/\(prompt.id)")
+        date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: date))
+        store.draftVerbAnswer("late draft", for: prompt, in: assignment)
+        XCTAssertEqual(store.plan?.id, displayed.id)
+        XCTAssertEqual(store.read(oldDraft, fallback: ""), "late draft")
+        try store.ensureDay()
+        XCTAssertNotEqual(store.plan?.id, displayed.id)
+        XCTAssertFalse(store.isCurrent(assignment))
+        store.draftVerbAnswer("stale callback", for: prompt, in: assignment)
+        XCTAssertEqual(store.read(oldDraft, fallback: ""), "late draft")
+    }
+
     @MainActor func testUndoAndClearedRealDraftStillDeferGoalsButBlankDraftDoesNot() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

@@ -99,9 +99,7 @@ struct SettingsView: View {
                 Button(store.t("Save goals", "保存目标"), action: save)
                     .disabled(!hasDraft)
                 if let savedTiming, !hasDraft {
-                    Label(savedTiming == .today ? store.t("Saved and applied to today’s plan", "已保存，今日计划已更新") :
-                            store.t("Saved for the next study day", "已保存，下个学习日生效"),
-                          systemImage: "checkmark.circle")
+                    Label(confirmation(for: savedTiming), systemImage: "checkmark.circle")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if showValidation {
                     Text(store.t("Enter a whole number greater than zero using only digits. If the number is too large, enter a smaller one.",
@@ -110,6 +108,18 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: store.scope) { _, _ in clearDrafts() }
+        }
+
+        private func confirmation(for timing: StudyStore.GoalTiming) -> String {
+            switch timing {
+            case .today:
+                store.t("Saved and applied to today’s plan", "已保存，今日计划已更新")
+            case .nextStudyDay:
+                store.t("Saved for the next study day", "已保存，下个学习日生效")
+            case .todayWithExtraVocabulary:
+                store.t("Goals saved. Today still includes the extra words you added.",
+                        "目标已保存。今日计划仍保留你额外添加的单词。")
+            }
         }
 
         private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {

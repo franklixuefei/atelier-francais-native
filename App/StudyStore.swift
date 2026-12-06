@@ -120,7 +120,7 @@ final class StudyStore: ObservableObject {
     }
 
     enum GoalTiming: Equatable {
-        case today, nextStudyDay
+        case today, nextStudyDay, todayWithExtraVocabulary
     }
 
     @discardableResult
@@ -138,12 +138,17 @@ final class StudyStore: ObservableObject {
             if verbGoal != currentConjugation {
                 try state.set(DailyGoal.conjugation.rawValue, verbGoal, device: device)
             }
-                if let current, appliesToday,
-                   current.vocabGoal != vocabGoal || current.verbGoal != verbGoal {
+            if let current, appliesToday,
+               current.vocabGoal != vocabGoal || current.verbGoal != verbGoal {
                 try replaceUntouchedPlan(current, vocabulary: vocabGoal, conjugation: verbGoal, in: &state)
             }
         }
-        return appliesToday ? .today : .nextStudyDay
+        guard appliesToday else { return .nextStudyDay }
+        if vocabGoal != currentVocabulary, let plan,
+           plan.words.count > StudyPlanner.words(plan.lesson, count: vocabGoal).count {
+            return .todayWithExtraVocabulary
+        }
+        return .today
     }
 
     private func replaceUntouchedPlan(_ current: DayPlan, vocabulary: Int, conjugation: Int, in state: inout Replica) throws {
@@ -203,9 +208,12 @@ final class StudyStore: ObservableObject {
         }
         try validate(copy)
         guard copy.entries != replica.entries else { return }
+        let previousEpoch = epoch
+        let displayedDate = plan?.date
         try JSONEncoder().encode(copy).write(to: file, options: .atomic)
         replica = copy
-        refreshPlan()
+        // Keep edits on the visible day until ensureDay advances it; never retain a reset epoch.
+        refreshPlan(for: previousEpoch == epoch ? displayedDate ?? studyDate : studyDate)
     }
     func set<T: Encodable>(_ key: String, _ value: T) {
         do { try commit { try $0.set(key, value, device: device) } }
@@ -220,8 +228,8 @@ final class StudyStore: ObservableObject {
         try validate(remote)
         // Keep local, started work open while receiving an offline alternative or retirement.
         let currentAssignment = assignment
-        let preserveLocal = currentAssignment.map(isCurrent) == true && hasWork
-        let date = studyDate
+        let date = plan?.date ?? studyDate
+        let preserveLocal = currentAssignment != nil && hasWork
         try commit { state in
             state.merge(remote)
             // This pointer stays local to the profile. A merged selection can't move an open, started lesson.
@@ -246,8 +254,7 @@ final class StudyStore: ObservableObject {
         try data.write(to: directory.appendingPathComponent("base-\(Self.digest(scope)).json"), options: .atomic)
     }
     private var studyDate: String { StudyPlanner.dateKey(now()) }
-    func refreshPlan() {
-        let date = studyDate
+    private func refreshPlan(for date: String) {
         let retainedID: String? = read("\(prefix)/localSelection/\(date)", fallback: nil)
         if let retainedID,
            let current: DayPlan = read("\(prefix)/plan/\(retainedID)", fallback: Optional<DayPlan>.none),
@@ -258,7 +265,7 @@ final class StudyStore: ObservableObject {
         let selected: String = read("\(prefix)/selected/\(date)", fallback: "")
         if let frozen: DayPlan = read("\(prefix)/plan/\(selected)", fallback: Optional<DayPlan>.none), frozen.date == date {
             if isRetired(selected) {
-                plan = todayAlternatives.first { !isRetired($0.id) }
+                plan = alternatives(on: date).first { !isRetired($0.id) }
             } else {
                 plan = withExtraWords(frozen)
             }
@@ -278,13 +285,22 @@ final class StudyStore: ObservableObject {
         }
     }
     var dayPlans: [DayPlan] {
-        replica.entries.keys.filter { $0.hasPrefix("\(prefix)/plan/") }
-            .compactMap { read($0, fallback: Optional<DayPlan>.none) }
+        frozenPlans
             .map(withExtraWords)
             .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
-    var todayAlternatives: [DayPlan] {
-        dayPlans.filter { $0.date == studyDate && (!isRetired($0.id) || hasRecordedWork(in: $0)) }
+    var todayAlternatives: [DayPlan] { alternatives(on: plan?.date ?? studyDate) }
+    private func alternatives(on date: String) -> [DayPlan] {
+        return frozenPlans.lazy
+            .filter { $0.date == date && (!self.isRetired($0.id) || self.hasRecordedWork(in: $0)) }
+            .map(withExtraWords)
+            .sorted { $0.id < $1.id }
+    }
+    private var frozenPlans: [DayPlan] {
+        let planPrefix = "\(prefix)/plan/"
+        return replica.entries.keys
+            .filter { $0.hasPrefix(planPrefix) }
+            .compactMap { read($0, fallback: Optional<DayPlan>.none) }
     }
     func selectPlan(_ selected: DayPlan) {
         guard todayAlternatives.contains(where: { $0.id == selected.id }) else { return }
@@ -302,9 +318,9 @@ final class StudyStore: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
     func ensureDay(forceNew: Bool = false) throws {
-        refreshPlan()
-        guard plan == nil, let curriculum else { return }
         let date = studyDate
+        refreshPlan(for: date)
+        guard plan == nil, let curriculum else { return }
         if !forceNew, let existing = todayAlternatives.first {
             selectPlan(existing)
             return
@@ -355,7 +371,7 @@ final class StudyStore: ObservableObject {
         plan.map { StudyAssignment(generation: generation, planID: $0.id, studyPrefix: prefix) }
     }
     func isCurrent(_ assignment: StudyAssignment) -> Bool {
-        self.assignment == assignment && plan?.date == studyDate
+        self.assignment == assignment
     }
     func workKey(_ activity: Activity, item: String = "") -> String {
         assignment?.workKey(activity, item: item) ?? "\(prefix)/work/none/\(activity.rawValue)/\(item)"
