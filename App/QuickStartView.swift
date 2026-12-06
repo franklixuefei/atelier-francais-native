@@ -1,6 +1,17 @@
 import AtelierSpeech
 import SwiftUI
 
+private struct StartWordCardsFromGuideKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var startWordCardsFromGuide: (() -> Void)? {
+        get { self[StartWordCardsFromGuideKey.self] }
+        set { self[StartWordCardsFromGuideKey.self] = newValue }
+    }
+}
+
 struct QuickStartInvitation: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
@@ -42,8 +53,8 @@ struct QuickStartView: View {
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesStudySidebar) private var usesStudySidebar
+    @Environment(\.startWordCardsFromGuide) private var startWordCards
     let fromToday: Bool
-    var startWordCards: (() -> Void)?
 
     var body: some View {
         ScrollView {

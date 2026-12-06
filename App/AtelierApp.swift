@@ -165,10 +165,7 @@ struct RootView: View {
         #if os(iOS)
         .sheet(isPresented: $showingSettings, onDismiss: openRequestedStudy) {
             NavigationStack {
-                SettingsView(startWordCards: {
-                    settingsRequestsStudy = true
-                    showingSettings = false
-                }).toolbar {
+                SettingsView().toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(store.t("Done", "完成")) { showingSettings = false }
                     }
@@ -176,6 +173,10 @@ struct RootView: View {
             }
             .modifier(StudyErrorAlert())
             .environment(\.usesStudySidebar, settingsUsesSidebar)
+            .environment(\.startWordCardsFromGuide, {
+                settingsRequestsStudy = true
+                showingSettings = false
+            })
         }
         #endif
         .onChange(of: phase) { _, new in

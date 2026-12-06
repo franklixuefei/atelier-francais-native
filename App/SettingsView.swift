@@ -6,14 +6,10 @@ struct SettingsView: View {
     @Environment(FrenchPronunciation.self) private var speech
     @State private var resetting = false
     @State private var exporting = false
-    var startWordCards: (() -> Void)?
-
     var body: some View {
         Form {
             Section(store.t("Help", "帮助")) {
-                NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) {
-                    QuickStartView(fromToday: false, startWordCards: startWordCards)
-                }
+                NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView(fromToday: false) }
             }
             Section(store.t("Preferences", "偏好设置")) {
                 Picker(store.t("Interface language", "界面语言"), selection: binding("pref/language", store.languagePreference)) {
