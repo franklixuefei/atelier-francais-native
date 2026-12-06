@@ -312,7 +312,7 @@ struct CompanionView: View {
             if store.availablePaths.contains(where: { $0.id == "companion" }) {
                 Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.set("pref/path", "companion") }
             }
-        }.navigationTitle("你好法语")
+        }.navigationTitle(Destination.companion.title(store))
             .sheet(isPresented: $newRecord) {
                 NavigationStack {
                     CompanionEditor(record: CompanionRecord(volume: 1, lesson: "", title: "", pages: "", notes: "", audioURL: "", words: []), isNew: true)

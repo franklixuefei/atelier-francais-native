@@ -46,12 +46,12 @@ enum Destination: String, CaseIterable, Identifiable {
     @MainActor func title(_ store: StudyStore) -> String {
         switch self {
         case .today: return store.t("Today", "今日学习")
-        case .lessons: return store.t("Lessons", "课程")
+        case .lessons: return store.t("Browse Courses", "浏览课程")
         case .vocabulary: return store.t("Vocabulary", "单词")
         case .texts: return store.t("Texts", "文本")
         case .conjugation: return store.t("Conjugation", "动词变位")
         case .grammar: return store.t("Grammar reference", "语法参考")
-        case .companion: return "你好法语"
+        case .companion: return store.t("Textbook Companion (你好法语)", "你好法语伴学")
         case .settings: return store.t("Settings", "设置")
         }
     }
@@ -76,11 +76,11 @@ struct RootView: View {
                 if UIDevice.current.userInterfaceIdiom == .pad {
                     splitNavigation
                 } else { TabView {
-                    NavigationStack { screen(.today) }.tabItem { Label(store.t("Today", "今日"), systemImage: "sun.max") }
-                    NavigationStack { screen(.vocabulary) }.tabItem { Label(store.t("Words", "单词"), systemImage: "character.book.closed") }
-                    NavigationStack { screen(.texts) }.tabItem { Label(store.t("Texts", "文本"), systemImage: "book") }
-                    NavigationStack { screen(.conjugation) }.tabItem { Label(store.t("Verbs", "动词"), systemImage: "pencil.line") }
-                    NavigationStack { screen(.grammar) }.tabItem { Label(store.t("Grammar", "语法"), systemImage: "textformat.abc") }
+                    phoneScreen(.today).tabItem { Label(store.t("Today", "今日"), systemImage: "sun.max") }
+                    phoneScreen(.vocabulary).tabItem { Label(store.t("Words", "单词"), systemImage: "character.book.closed") }
+                    phoneScreen(.texts).tabItem { Label(store.t("Texts", "文本"), systemImage: "book") }
+                    phoneScreen(.conjugation).tabItem { Label(store.t("Verbs", "动词"), systemImage: "pencil.line") }
+                    phoneScreen(.grammar).tabItem { Label(store.t("Grammar", "语法"), systemImage: "textformat.abc") }
                 } }
                 #endif
             }
@@ -131,16 +131,16 @@ struct RootView: View {
         NavigationSplitView {
             List(selection: $selected) {
                 Section(store.t("Daily study", "每日学习")) {
-                    Label(Destination.today.title(store), systemImage: Destination.today.icon).tag(Destination.today)
+                    sidebarLink(.today)
                 }
                 Section(store.t("Study library", "学习库")) {
                     ForEach([Destination.vocabulary, .texts, .conjugation, .grammar]) { destination in
-                        Label(destination.title(store), systemImage: destination.icon).tag(destination)
+                        sidebarLink(destination)
                     }
                 }
-                Section(store.t("Course and settings", "课程与设置")) {
-                    ForEach([Destination.lessons, .companion, .settings]) { destination in
-                        Label(destination.title(store), systemImage: destination.icon).tag(destination)
+                Section(store.t("Courses & Settings", "课程与设置")) {
+                    ForEach(courseDestinations) { destination in
+                        sidebarLink(destination)
                     }
                 }
             }
@@ -150,7 +150,39 @@ struct RootView: View {
             NavigationStack { screen(selected ?? .today) }
         }
     }
-    @ViewBuilder func screen(_ destination: Destination) -> some View {
+    private var courseDestinations: [Destination] { [.lessons, .companion, .settings] }
+
+    private func sidebarLink(_ destination: Destination) -> some View {
+        NavigationLink(value: destination) {
+            Label(destination.title(store), systemImage: destination.icon)
+        }
+    }
+
+    #if os(iOS)
+    private func phoneScreen(_ destination: Destination) -> some View {
+        NavigationStack {
+            screen(destination)
+                .toolbar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Menu {
+                            ForEach(courseDestinations) { destination in
+                                NavigationLink {
+                                    screen(destination)
+                                } label: {
+                                    Label(destination.title(store), systemImage: destination.icon)
+                                }
+                            }
+                        } label: {
+                            Text(store.t("Courses & Settings", "课程与设置"))
+                        }
+                        .accessibilityIdentifier("courses-and-settings")
+                    }
+                }
+        }
+    }
+    #endif
+
+    private func screen(_ destination: Destination) -> some View {
         Group {
             switch destination {
             case .today: TodayView()
@@ -168,13 +200,6 @@ struct RootView: View {
             ToolbarItem {
                 Button { search = true } label: { Label(store.t("Look up a word", "查词"), systemImage: "magnifyingglass") }
                     .keyboardShortcut("f", modifiers: .command)
-            }
-            ToolbarItem {
-                Menu {
-                    NavigationLink(store.t("Lessons", "课程")) { LessonsView() }
-                    NavigationLink("你好法语") { CompanionView() }
-                    NavigationLink(store.t("Settings", "设置")) { SettingsView() }
-                } label: { Label(store.t("Library and settings", "课程与设置"), systemImage: "ellipsis.circle") }
             }
         }
     }
