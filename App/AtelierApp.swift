@@ -374,7 +374,7 @@ struct SpeechButtons: View {
                 VStack(alignment: .leading) { HStack { listenButtons }; HStack { controlButtons } }
                     .fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading) { listenButtons; controlButtons }
-            }.buttonStyle(.bordered)
+            }
             if matchesLast, case .failed(let failure) = speech.playbackState {
                 Text(concealsSource ? store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。") : errorMessage(failure))
                     .font(.footnote).foregroundStyle(.red)
@@ -404,19 +404,31 @@ struct SpeechButtons: View {
         }
     }
     @ViewBuilder private var listenButtons: some View {
-        Button { play(store.requestedSpeed) } label: { Label(store.t("Listen", "听发音"), systemImage: "speaker.wave.2") }
+        audioButton(store.t("Listen", "听发音"), icon: "speaker.wave.2") { play(store.requestedSpeed) }
             .disabled(!canPlay)
-        Button { play(.slow) } label: { Label(store.t("Slow", "慢速"), systemImage: "tortoise") }
+        audioButton(store.t("Slow", "慢速"), icon: "tortoise") { play(.slow) }
             .accessibilityHint(store.t("Plays at 0.75 times without changing your speed setting.", "以 0.75 倍速播放，不更改速度设置。"))
             .disabled(!canPlay)
     }
     @ViewBuilder private var controlButtons: some View {
-        Button {
+        audioButton(store.t("Replay", "重播"), icon: "arrow.counterclockwise") {
             if prepareAudio() { speech.replay(speed: store.requestedSpeed) }
-        } label: { Label(store.t("Replay", "重播"), systemImage: "arrow.counterclockwise") }
-            .disabled(!canPlay || !matchesLast)
-        Button { speech.stop() } label: { Label(store.t("Stop", "停止"), systemImage: "stop") }
+        }
+        .disabled(!canPlay || !matchesLast)
+        audioButton(store.t("Stop", "停止"), icon: "stop") { speech.stop() }
             .disabled(!isPlaying)
+    }
+    private func audioButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
+        }
+        .buttonStyle(.bordered)
+        .fixedSize(horizontal: true, vertical: false)
     }
     private func play(_ speed: PronunciationSpeed) {
         if prepareAudio() { speech.pronounce(text, speed: speed) }
