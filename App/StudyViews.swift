@@ -411,7 +411,7 @@ struct ReaderView: View {
             })
             .sheet(item: $selectedWord) { word in
                 NavigationStack { WordDetail(word: word).toolbar { ToolbarItem { Button(store.t("Close", "关闭")) { selectedWord = nil } } } }
-                    .frame(minWidth: 320, minHeight: 420)
+                    .desktopSheetMinimum(width: 320, height: 420)
             }
             .navigationTitle(daily ? store.t("Daily reading", "每日阅读") : store.t("Lesson text", "课程文本"))
             .toolbar {

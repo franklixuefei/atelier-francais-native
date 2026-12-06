@@ -67,6 +67,11 @@ struct RootView: View {
     @State private var selected: Destination? = .today
     @State private var search = false
     @State private var studyDate = StudyPlanner.dateKey()
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var selectedStudyTab: Destination = .today
+    @State private var courseRoutes: [Destination: Destination] = [:]
+    #endif
     var body: some View {
         Group {
             if store.curriculum == nil {
@@ -76,19 +81,21 @@ struct RootView: View {
                 #if os(macOS)
                 splitNavigation
                 #else
-                if UIDevice.current.userInterfaceIdiom == .pad {
+                if #available(iOS 27.1, *) {
+                    adaptiveStudyNavigation
+                } else if UIDevice.current.userInterfaceIdiom == .pad {
                     splitNavigation
-                } else { TabView {
-                    phoneScreen(.today).tabItem { Label(store.t("Today", "今日"), systemImage: "sun.max") }
-                    phoneScreen(.vocabulary).tabItem { Label(store.t("Words", "单词"), systemImage: "character.book.closed") }
-                    phoneScreen(.texts).tabItem { Label(store.t("Texts", "文本"), systemImage: "book") }
-                    phoneScreen(.conjugation).tabItem { Label(store.t("Verbs", "动词"), systemImage: "pencil.line") }
-                    phoneScreen(.grammar).tabItem { Label(store.t("Grammar", "语法"), systemImage: "textformat.abc") }
-                } }
+                } else {
+                    TabView {
+                        ForEach(studyTabs) { destination in
+                            phoneScreen(destination).tabItem { studyTabLabel(destination) }
+                        }
+                    }
+                }
                 #endif
             }
         }
-        .sheet(isPresented: $search) { NavigationStack { SearchView() }.frame(minWidth: 320, minHeight: 440) }
+        .sheet(isPresented: $search) { NavigationStack { SearchView() }.desktopSheetMinimum(width: 320, height: 440) }
         .alert(store.t("Something needs attention", "需要处理"), isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
             Button("OK") { store.error = nil }
         } message: { Text(store.error ?? "") }
@@ -169,25 +176,113 @@ struct RootView: View {
     }
 
     #if os(iOS)
+    private var studyTabs: [Destination] { [.today, .vocabulary, .texts, .conjugation, .grammar] }
+
+    // Keep the five stacks mounted in the same TabView when the system changes its bar placement.
+    @available(iOS 27.1, *)
+    private var adaptiveStudyNavigation: some View {
+        TabView(selection: $selectedStudyTab) {
+            ForEach(studyTabs) { destination in
+                Tab(value: destination) {
+                    NavigationStack {
+                        screen(destination)
+                            .modifier(AdaptiveCourseMenu {
+                                courseMenu { courseRoutes[destination] = $0 }
+                            })
+                            .navigationDestination(item: Binding(
+                                get: { courseRoutes[destination] },
+                                set: { courseRoutes[destination] = $0 }
+                            )) { screen($0) }
+                    }
+                } label: {
+                    studyTabLabel(destination, expanded: horizontalSizeClass == .regular)
+                }
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultTabBarPlacement(horizontalSizeClass == .regular ? .sidebar : .tabBar)
+        .defaultAdaptableTabBarPlacement(.sidebar)
+        .tabViewSidebarFooter {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(store.t("Courses & Settings", "课程与设置"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(courseDestinations) { destination in
+                    Button {
+                        courseRoutes[selectedStudyTab] = destination
+                    } label: {
+                        Label(destination.title(store), systemImage: destination.icon)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func studyTabLabel(_ destination: Destination, expanded: Bool = false) -> some View {
+        let title: String
+        let icon: String
+        switch destination {
+        case .today: (title, icon) = (store.t("Today", "今日"), destination.icon)
+        case .vocabulary: (title, icon) = (store.t("Words", "单词"), destination.icon)
+        case .texts: (title, icon) = (store.t("Texts", "文本"), "book")
+        case .conjugation: (title, icon) = (store.t("Verbs", "动词"), destination.icon)
+        case .grammar: (title, icon) = (store.t("Grammar", "语法"), "textformat.abc")
+        default: (title, icon) = (destination.title(store), destination.icon)
+        }
+        return Label(expanded ? destination.title(store) : title, systemImage: expanded ? destination.icon : icon)
+    }
+
     private func phoneScreen(_ destination: Destination) -> some View {
         NavigationStack {
             screen(destination)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            ForEach(courseDestinations) { destination in
-                                NavigationLink {
-                                    screen(destination)
-                                } label: {
-                                    Label(destination.compactTitle(store), systemImage: destination.icon)
-                                }
-                            }
-                        } label: {
-                            Text(store.t("Courses & Settings", "课程与设置"))
-                        }
-                        .accessibilityIdentifier("courses-and-settings")
+                        courseMenu()
                     }
                 }
+        }
+    }
+
+    private func courseMenu(select: ((Destination) -> Void)? = nil) -> some View {
+        Menu {
+            ForEach(courseDestinations) { destination in
+                if let select {
+                    Button {
+                        select(destination)
+                    } label: {
+                        Label(destination.compactTitle(store), systemImage: destination.icon)
+                    }
+                } else {
+                    NavigationLink {
+                        screen(destination)
+                    } label: {
+                        Label(destination.compactTitle(store), systemImage: destination.icon)
+                    }
+                }
+            }
+        } label: {
+            Text(store.t("Courses & Settings", "课程与设置"))
+        }
+        .accessibilityIdentifier("courses-and-settings")
+    }
+
+    @available(iOS 27.1, *)
+    private struct AdaptiveCourseMenu<Menu: View>: ViewModifier {
+        @Environment(\.tabBarPlacement) private var tabBarPlacement
+        @ViewBuilder let menu: () -> Menu
+
+        func body(content: Content) -> some View {
+            content.toolbar {
+                if tabBarPlacement != .sidebar {
+                    ToolbarItem(placement: .topBarLeading, content: menu)
+                }
+            }
         }
     }
     #endif
@@ -231,14 +326,12 @@ struct TodayView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     Text(plan.lesson.topic.text(store.language)).foregroundStyle(.secondary)
                 }
-                if geometry.size.width >= 760 && !typeSize.isAccessibilitySize {
-                    HStack(alignment: .top, spacing: 40) {
-                        resumeCue(plan).frame(maxWidth: .infinity, alignment: .leading)
-                        activityPlan(plan).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    resumeCue(plan)
-                    activityPlan(plan)
+                let columns = geometry.size.width >= minimumStudyColumnsWidth && !typeSize.isAccessibilitySize
+                let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 40))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 32))
+                layout {
+                    resumeCue(plan).frame(maxWidth: .infinity, alignment: .leading)
+                    activityPlan(plan).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let assignment = store.assignment, !plan.remainingWords.isEmpty {
                     LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
@@ -296,6 +389,13 @@ struct TodayView: View {
         .navigationTitle(store.t("Today", "今日学习"))
         .navigationDestination(isPresented: $showingQuickStart) { QuickStartView(fromToday: true) }
     }
+    private var minimumStudyColumnsWidth: CGFloat {
+        #if os(iOS)
+        if #available(iOS 27.1, *) { return 660 }
+        #endif
+        return 760
+    }
+
     private func resumeCue(_ plan: DayPlan) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             Divider().overlay(Color.primary)
@@ -704,6 +804,14 @@ struct SpeechSpeedPicker: View {
     }
 }
 extension View {
+    @ViewBuilder func desktopSheetMinimum(width: CGFloat, height: CGFloat) -> some View {
+        #if os(macOS)
+        frame(minWidth: width, minHeight: height)
+        #else
+        self
+        #endif
+    }
+
     @MainActor func pronunciationToolbar() -> some View {
         toolbar { ToolbarItem { SpeechSpeedPicker() } }
             .modifier(StopPronunciationOnExit())

@@ -57,7 +57,7 @@ struct LessonsView: View {
                     }.buttonStyle(.borderedProminent)
                     Button(store.t("Cancel", "取消")) { candidate = nil }
                 }.navigationTitle(store.t("Import preview", "导入预览"))
-            }.frame(minWidth: 340, minHeight: 440)
+            }.desktopSheetMinimum(width: 340, height: 440)
         }
     }
 }
@@ -333,7 +333,7 @@ struct CompanionView: View {
             .sheet(isPresented: $newRecord) {
                 NavigationStack {
                     CompanionEditor(record: CompanionRecord(volume: 1, lesson: "", title: "", pages: "", notes: "", audioURL: "", words: []), isNew: true)
-                }.frame(minWidth: 360, minHeight: 520)
+                }.desktopSheetMinimum(width: 360, height: 520)
             }
             .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
                 do {
