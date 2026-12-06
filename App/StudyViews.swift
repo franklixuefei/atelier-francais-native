@@ -5,29 +5,48 @@ struct VocabularyView: View {
     @EnvironmentObject private var store: StudyStore
     var body: some View {
         List {
-            if let plan = store.plan {
-                Section(store.t("Today's words", "今日单词")) {
-                    NavigationLink(store.t("Continue word cards", "继续单词卡")) { DailyWordView() }
-                    NavigationLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
-                    NavigationLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
-                    NavigationLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
-                    ForEach(plan.words) { word in NavigationLink { WordDetail(word: word) } label: { wordRow(word) } }
+            Text(store.t("Review words at your own pace. Only today's word cards count toward the daily plan.",
+                         "按自己的节奏复习单词。只有今日单词卡计入每日计划。"))
+                .foregroundStyle(.secondary)
+            if let plan = store.plan, !plan.words.isEmpty {
+                Section(store.t("Today's assignment", "今日任务")) {
+                    NavigationLink { ActivityView(activity: .vocab) } label: {
+                        StudyLinkLabel(
+                            title: store.completed(.vocab) ? store.t("Revisit today's word cards", "回顾今日单词卡") :
+                                store.t("Continue today's word cards", "继续今日单词卡"),
+                            detail: Activity.vocab.progressLabel(in: plan, store: store)
+                        )
+                    }
                 }
             }
-            Section(store.t("Saved words", "收藏单词")) {
-                if store.savedWords.isEmpty { Text(store.t("Save a word from any card or passage.", "从单词卡或文章中收藏单词。")).foregroundStyle(.secondary) }
-                ForEach(store.savedWords) { word in NavigationLink { WordDetail(word: word) } label: { wordRow(word) } }
+            let earlierDrills = previousDrills
+            if store.plan?.words.isEmpty == false || !earlierDrills.isEmpty {
+                Section(store.t("Optional practice", "选做练习")) {
+                    if store.plan?.words.isEmpty == false {
+                        NavigationLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
+                        NavigationLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
+                        NavigationLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
+                    }
+                    ForEach(earlierDrills, id: \.self) { key in
+                        NavigationLink(store.t("Resume previous drill", "继续上次练习")) {
+                            DrillView(mode: store.read(key + "/mode", fallback: "recall"), sessionKey: key)
+                        }
+                    }
+                }
             }
-            Section {
+            Section(store.t("Browse and review", "浏览与复习")) {
+                if store.plan?.words.isEmpty == false {
+                    NavigationLink(store.t("Browse today's assigned words", "浏览今日指定单词")) { WordListView(saved: false) }
+                }
+                NavigationLink(store.t("Saved words", "收藏单词")) { WordListView(saved: true) }
                 NavigationLink(store.t("Review mistakes", "复习错误")) { MistakesView() }
                 NavigationLink(store.t("Look up a word", "查词")) { SearchView() }
-                ForEach(previousDrills, id: \.self) { key in
-                    NavigationLink(store.t("Resume previous drill", "继续上次练习")) { DrillView(mode: store.read(key + "/mode", fallback: "recall"), sessionKey: key) }
-                }
             }
-        }.navigationTitle(store.t("Vocabulary", "单词"))
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(Destination.vocabulary.title(store))
     }
-    var previousDrills: [String] {
+    private var previousDrills: [String] {
         let prefix = "\(store.prefix)/drill/"
         return store.replica.entries.keys.filter { $0.hasPrefix(prefix) && $0.hasSuffix("/deck") }
             .map { String($0.dropLast(5)) }
@@ -37,8 +56,58 @@ struct VocabularyView: View {
                 return !key.contains(store.plan?.id ?? "none") && index < deck.count
             }.sorted().suffix(1).map { $0 }
     }
-    func wordRow(_ word: Word) -> some View {
-        HStack { Text(word.prompt); Spacer(); Text(word.meaning.text(store.language)).foregroundStyle(.secondary).lineLimit(2) }
+}
+
+private struct WordListView: View {
+    let saved: Bool
+    @EnvironmentObject private var store: StudyStore
+
+    var body: some View {
+        let words = saved ? store.savedWords : store.plan?.words ?? []
+        List {
+            if saved && words.isEmpty {
+                Text(store.t("Save a word from any card or passage.", "从单词卡或文章中收藏单词。"))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(store.t("Opening a word here doesn't mark it reviewed in Today.", "在这里打开单词不会将其计入今日复习进度。"))
+                    .foregroundStyle(.secondary)
+                ForEach(words) { word in
+                    NavigationLink { WordDetail(word: word) } label: {
+                        StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
+                    }
+                }
+            }
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(saved ? store.t("Saved words", "收藏单词") : store.t("Today's assigned words", "今日指定单词"))
+    }
+}
+
+struct StudyLinkLabel: View {
+    let title: String
+    let detail: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.headline)
+            Text(detail).font(.subheadline).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .combine)
+        .padding(.vertical, 4)
+    }
+}
+
+extension View {
+    func studyLibraryMeasure() -> some View {
+        modifier(StudyLibraryMeasure())
+    }
+}
+private struct StudyLibraryMeasure: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { geometry in
+            content.contentMargins(.horizontal, max(16, (geometry.size.width - 760) / 2), for: .scrollContent)
+        }
     }
 }
 struct DrillView: View {
@@ -75,7 +144,7 @@ struct DrillView: View {
                     TextField(store.t("French, including the article", "法语，包含冠词"), text: $given)
                         .autocorrectionDisabled()
                         .onChange(of: given) { _, value in store.set(key + "/draft/\(index)", value) }
-                        .onSubmit { check(word) }
+                        .onSubmit { store.checkDrillAnswer(word, given: given, sessionKey: key, index: index) }
                         .disabled(checked != nil)
                     if let checked {
                         Text(French.feedback(expected: checked.expected, given: checked.given, language: store.language))
@@ -86,7 +155,9 @@ struct DrillView: View {
                             given = store.read(key + "/draft/\(index)", fallback: "")
                         }.buttonStyle(.borderedProminent)
                     } else {
-                        Button(store.t("Check", "检查")) { check(word) }.buttonStyle(.borderedProminent)
+                        Button(store.t("Check", "检查")) {
+                            store.checkDrillAnswer(word, given: given, sessionKey: key, index: index)
+                        }.buttonStyle(.borderedProminent)
                             .disabled(given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
                     Text(store.t("Answers and drafts save as you go. This drill does not complete today's word cards.",
@@ -112,16 +183,6 @@ struct DrillView: View {
         .confirmationDialog(store.t("Restart this drill? Recorded mistakes are kept.", "重新开始此练习？已记录的错误会保留。"), isPresented: $restart) {
             Button(store.t("Start over", "重新开始"), role: .destructive) { reset(deck) }
         }
-    }
-    func check(_ word: Word) {
-        guard checked == nil, !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
-        let result = DrillAnswer(given: given, expected: word.prompt, correct: French.normalize(word.prompt) == French.normalize(given), word: word)
-        do {
-            try store.commit { replica in
-                try replica.set(answerKey, result, device: deviceID)
-                if !result.correct { try replica.set("\(store.prefix)/mistake/\(UUID().uuidString)", result, device: deviceID) }
-            }
-        } catch { store.error = error.localizedDescription }
     }
     private var deviceID: String { store.device }
     func reset(_ words: [Word]) {
@@ -159,7 +220,9 @@ struct MistakesView: View {
                     }
                 }
             }
-        }.navigationTitle(store.t("Mistake review", "错误复习"))
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(store.t("Mistake review", "错误复习"))
     }
     var mistakes: [(word: Word, count: Int, answer: String)] {
         let answers: [DrillAnswer] = store.replica.entries.keys.filter { $0.hasPrefix("\(store.prefix)/mistake/") }
@@ -180,7 +243,7 @@ struct SearchView: View {
             if !query.isEmpty {
                 ForEach(results) { word in
                     NavigationLink { WordDetail(word: word).onAppear { store.set("lookup/\(word.id)", word) } } label: {
-                        VStack(alignment: .leading) { Text(word.prompt); Text(word.meaning.text(store.language)).foregroundStyle(.secondary) }
+                        StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
                     }
                 }
                 if results.isEmpty {
@@ -191,6 +254,7 @@ struct SearchView: View {
                 }
             } else { Text(store.t("Search French, English or 中文. Accents are optional for lookup.", "搜索法语、英语或中文。查词时可省略重音。")) }
         }
+        .studyLibraryMeasure()
         .searchable(text: $query, prompt: store.t("Word or meaning", "单词或释义"))
         .navigationTitle(store.t("Look up", "查词"))
         .toolbar { ToolbarItem { Button(store.t("Close", "关闭")) { dismiss() } } }
@@ -207,25 +271,39 @@ struct TextsView: View {
     @EnvironmentObject private var store: StudyStore
     var body: some View {
         List {
+            Text(store.t("Mark today's readings as read to update the daily plan. Other texts are previews.",
+                         "将今日阅读标记为已读即可更新每日计划。其他文本仅供预览。"))
+                .foregroundStyle(.secondary)
             if let plan = store.plan {
-                Section(store.t("Today", "今日")) {
-                    NavigationLink(plan.lesson.text.title) { ReaderView(daily: false) }
-                    NavigationLink(store.t("Daily reading", "每日阅读")) { ReaderView(daily: true) }
+                Section(store.t("Today's readings", "今日阅读任务")) {
+                    NavigationLink { ActivityView(activity: .text) } label: {
+                        readingLink(.text, title: plan.lesson.text.title, plan: plan)
+                    }
+                    NavigationLink { ActivityView(activity: .reading) } label: {
+                        readingLink(.reading, title: store.reading?.title ?? plan.reading.title, plan: plan)
+                    }
                 }
             }
-            Section(store.t("Browse original texts", "浏览原创文本")) {
+            Section(store.t("Browse lesson previews", "浏览课程文本预览")) {
                 ForEach(store.availableLessons) { lesson in NavigationLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
             }
             Section {
                 Link(store.t("Advanced reading · RFI · external", "进阶阅读 · RFI · 外部网站"), destination: URL(string: "https://francaisfacile.rfi.fr/")!)
             }
-        }.navigationTitle(store.t("Texts", "文本"))
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(Destination.texts.title(store))
+    }
+    private func readingLink(_ activity: Activity, title: String, plan: DayPlan) -> some View {
+        StudyLinkLabel(title: activity.planTitle(store),
+                       detail: "\(title) · \(activity.progressLabel(in: plan, store: store))")
     }
 }
 struct ReaderView: View {
     var daily: Bool
     var preview: Lesson? = nil
     @EnvironmentObject private var store: StudyStore
+    @Environment(FrenchPronunciation.self) private var speech
     @State private var translation = false
     @State private var selectedWord: Word?
     @State private var position: Int?
@@ -233,6 +311,10 @@ struct ReaderView: View {
     private var lesson: Lesson? { preview ?? store.plan?.lesson }
     private var activity: Activity { daily ? .reading : .text }
     private var positionKey: String { "\(store.prefix)/reader/\(preview?.id ?? store.plan?.id ?? "none")/\(activity.rawValue)" }
+    private var needsVoiceRetry: Bool {
+        if case .ready = speech.voiceAvailability, case .failed(.voiceUnavailable) = speech.playbackState { return true }
+        return false
+    }
     var body: some View {
         if let lesson {
             let paragraphs = daily ? (store.reading?.sentences.map { [Example(fr: $0, en: "", zh: "")] } ?? []) : lesson.text.paragraphs
@@ -240,6 +322,10 @@ struct ReaderView: View {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(daily ? store.reading?.title ?? "" : lesson.text.title).font(.largeTitle.weight(.semibold))
+                        if preview != nil {
+                            Text(store.t("Preview · doesn't count toward Today", "预览 · 不计入今日进度"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Text(daily ? store.t("Scene templates · AI-assisted · composed on this device", "场景模板 · AI 辅助 · 在此设备生成") :
                             lesson.packId == "companion" ? store.t("Your own textbook reference and notes", "你自己的教材参考和笔记") :
                             source(lesson))
@@ -248,19 +334,24 @@ struct ReaderView: View {
                             Text("\(store.reading?.level ?? "") · " + store.t("B1 uses A2 scenes.", "B1 使用 A2 场景。")).font(.footnote)
                             if (store.reading?.learnerCount ?? 0) < 2 { Text(store.t("Starter scene: few studied words fit this passage yet.", "入门场景：目前适合此文章的已学词汇较少。")).font(.footnote) }
                         }
-                        SpeechButtons(text: daily ? store.reading?.plain ?? "" : lesson.text.plain, showsVoiceRecovery: false)
-                        SettingsView.VoiceRecoveryNotice()
+                        SpeechButtons(text: daily ? store.reading?.plain ?? "" : lesson.text.plain,
+                                      showsVoiceRecovery: false, style: .passage)
+                        SettingsView.VoiceRecoveryNotice(showsRetry: needsVoiceRetry)
                         if !daily { Toggle(store.t("Show translations", "显示翻译"), isOn: $translation) }
                         Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。")).font(.footnote).foregroundStyle(.secondary)
                     }.id(-1)
                     ForEach(Array(paragraphs.enumerated()), id: \.offset) { index, sentences in
-                        VStack(alignment: .leading, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
                             Text(linked(sentences.map(\.fr).joined(separator: " "), words: daily ? store.curriculum?.words ?? [] : lesson.words))
                                 .font(.title3).lineSpacing(7).textSelection(.enabled)
                             if translation && !daily {
                                 Text(sentences.map { $0.translation(store.language) }.joined(separator: " ")).foregroundStyle(.secondary)
                             }
-                            SpeechButtons(text: sentences.map(\.plain).joined(separator: " "), showsVoiceRecovery: false)
+                            SpeechButtons(text: sentences.map(\.plain).joined(separator: " "),
+                                          showsVoiceRecovery: false,
+                                          style: .excerpt(listenTitle: daily ?
+                                            store.t("Listen to sentence \(index + 1)", "听第 \(index + 1) 句") :
+                                            store.t("Listen to paragraph \(index + 1)", "听第 \(index + 1) 段")))
                         }.id(index)
                     }
                     if let checks = lesson.selfCheck, !daily {
@@ -295,6 +386,15 @@ struct ReaderView: View {
                     .frame(minWidth: 320, minHeight: 420)
             }
             .navigationTitle(daily ? store.t("Daily reading", "每日阅读") : store.t("Lesson text", "课程文本"))
+            .toolbar {
+                if speech.hasActivePlayback {
+                    ToolbarItem {
+                        Button { speech.stop() } label: {
+                            Label(store.t("Stop audio", "停止播放"), systemImage: "stop.fill")
+                        }
+                    }
+                }
+            }
             .pronunciationToolbar()
         } else { NoDayView() }
     }

@@ -47,22 +47,6 @@ struct Replica: Codable {
 enum Activity: String, Codable, CaseIterable, Identifiable {
     case vocab, text, reading, verbs
     var id: String { rawValue }
-    func title(_ lang: String) -> String {
-        switch self {
-        case .vocab: return lang == "zh" ? "单词" : "Vocabulary"
-        case .text: return lang == "zh" ? "课程文本" : "Lesson text"
-        case .reading: return lang == "zh" ? "每日阅读" : "Daily reading"
-        case .verbs: return lang == "zh" ? "动词变位" : "Conjugation"
-        }
-    }
-    var icon: String {
-        switch self {
-        case .vocab: return "character.book.closed"
-        case .text: return "text.book.closed"
-        case .reading: return "book"
-        case .verbs: return "pencil.line"
-        }
-    }
 }
 struct VerbPrompt: Codable, Identifiable, Hashable {
     var verbID: String

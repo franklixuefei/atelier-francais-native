@@ -122,15 +122,45 @@ struct ConjugationView: View {
     @EnvironmentObject private var store: StudyStore
     var body: some View {
         List {
-            Section { NavigationLink(store.t("Today's mixed practice", "今日混合练习")) { DailyVerbView() } }
-            ForEach(1...3, id: \.self) { group in
-                Section(store.t("Group", "第") + " \(group)") {
-                    ForEach(store.curriculum?.verbs.filter { $0.group == group } ?? []) { verb in
-                        NavigationLink(verb.infinitive) { VerbPractice(verb: verb) }
+            Text(store.t("Check today's assigned forms to update the daily plan, or pick a verb to practise on your own.",
+                         "检查今日指定的动词变位可更新每日计划，也可以选择动词自行练习。"))
+                .foregroundStyle(.secondary)
+            if let plan = store.plan, !plan.prompts.isEmpty {
+                Section(store.t("Today's assignment", "今日任务")) {
+                    NavigationLink { ActivityView(activity: .verbs) } label: {
+                        StudyLinkLabel(
+                            title: store.completed(.verbs) ? store.t("Revisit today's verb practice", "回顾今日动词练习") :
+                                store.t("Continue today's verb practice", "继续今日动词练习"),
+                            detail: Activity.verbs.progressLabel(in: plan, store: store)
+                        )
                     }
                 }
             }
-        }.navigationTitle(store.t("Conjugation", "动词变位"))
+            Section(store.t("Practise by verb", "按动词练习")) {
+                ForEach(1...3, id: \.self) { group in
+                    NavigationLink(store.t("Group \(group) verbs", "第 \(group) 组动词")) { VerbGroupView(group: group) }
+                }
+            }
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(Destination.conjugation.title(store))
+    }
+}
+
+private struct VerbGroupView: View {
+    let group: Int
+    @EnvironmentObject private var store: StudyStore
+
+    var body: some View {
+        List {
+            ForEach(store.curriculum?.verbs.filter { $0.group == group } ?? []) { verb in
+                NavigationLink { VerbPractice(verb: verb) } label: {
+                    StudyLinkLabel(title: verb.infinitive, detail: verb.meaning.text(store.language))
+                }
+            }
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(store.t("Group \(group) verbs", "第 \(group) 组动词"))
     }
 }
 struct DailyVerbView: View {
@@ -139,7 +169,7 @@ struct DailyVerbView: View {
     @State private var given = ""
     var body: some View {
         if let plan = store.plan, !plan.prompts.isEmpty {
-            let current = min(index ?? plan.prompts.firstIndex(where: { store.verbAnswer($0) == nil }) ?? plan.prompts.count - 1, plan.prompts.count - 1)
+            let current = min(index ?? store.nextVerbIndex(in: plan), plan.prompts.count - 1)
             let prompt = plan.prompts[current]
             if let verb = store.curriculum?.verbs.first(where: { $0.id == prompt.verbID }) {
                 List {
@@ -207,6 +237,9 @@ struct GrammarView: View {
     @EnvironmentObject private var store: StudyStore
     var body: some View {
         List {
+            Text(store.t("Look up a rule and read its examples. This reference doesn't change today's progress.",
+                         "查阅语法规则及例句。查阅不会改变今日进度。"))
+                .foregroundStyle(.secondary)
             ForEach(store.curriculum?.grammarGroups ?? []) { group in
                 Section(group.title.text(store.language)) {
                     ForEach(store.curriculum?.grammar.filter { $0.group == group.id } ?? []) { note in
@@ -214,7 +247,9 @@ struct GrammarView: View {
                     }
                 }
             }
-        }.navigationTitle(store.t("Grammar", "语法"))
+        }
+        .studyLibraryMeasure()
+        .navigationTitle(Destination.grammar.title(store))
     }
 }
 struct GrammarDetail: View {
@@ -249,7 +284,9 @@ struct GrammarDetail: View {
                     }
                 }
             }
-        }.navigationTitle(note.level)
+        }
+            .studyLibraryMeasure()
+            .navigationTitle(note.level)
             .pronunciationToolbar()
             .onAppear { reference = store.read("grammarReference/\(note.id)", fallback: "") }
     }

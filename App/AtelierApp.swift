@@ -50,7 +50,7 @@ enum Destination: String, CaseIterable, Identifiable {
         case .vocabulary: return store.t("Vocabulary", "单词")
         case .texts: return store.t("Texts", "文本")
         case .conjugation: return store.t("Conjugation", "动词变位")
-        case .grammar: return store.t("Grammar", "语法")
+        case .grammar: return store.t("Grammar reference", "语法参考")
         case .companion: return "你好法语"
         case .settings: return store.t("Settings", "设置")
         }
@@ -130,12 +130,15 @@ struct RootView: View {
     private var splitNavigation: some View {
         NavigationSplitView {
             List(selection: $selected) {
-                Section(store.t("Study", "学习")) {
-                    ForEach([Destination.today, .vocabulary, .texts, .conjugation, .grammar]) { destination in
+                Section(store.t("Daily study", "每日学习")) {
+                    Label(Destination.today.title(store), systemImage: Destination.today.icon).tag(Destination.today)
+                }
+                Section(store.t("Study library", "学习库")) {
+                    ForEach([Destination.vocabulary, .texts, .conjugation, .grammar]) { destination in
                         Label(destination.title(store), systemImage: destination.icon).tag(destination)
                     }
                 }
-                Section(store.t("Your library", "你的学习库")) {
+                Section(store.t("Course and settings", "课程与设置")) {
                     ForEach([Destination.lessons, .companion, .settings]) { destination in
                         Label(destination.title(store), systemImage: destination.icon).tag(destination)
                     }
@@ -224,8 +227,10 @@ struct TodayView: View {
             Divider()
             VStack(alignment: .leading, spacing: 16) {
                 Text(store.t("Study library", "学习库")).font(.headline)
+                Text(store.t("Browse resources or practise outside today's plan.", "浏览学习资料，或进行今日计划之外的练习。"))
+                    .font(.subheadline).foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 24) { libraryLinks }
+                    HStack(spacing: 24) { libraryLinks }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 16) { libraryLinks }
                 }
             }
@@ -245,13 +250,13 @@ struct TodayView: View {
         VStack(alignment: .leading, spacing: 20) {
             Divider().overlay(Color.primary)
             if let activity = store.resume {
-                Text(store.t("Resume ", "继续") + activity.title(store.language)).font(.title.weight(.semibold))
+                Text(activity.resumeHeading(store)).font(.title.weight(.semibold))
                 Text(nextDescription(activity, plan)).foregroundStyle(.secondary)
                 if activity == .vocab || activity == .verbs {
                     ProgressView(value: Double(activity == .vocab ? plan.words.filter(store.isReviewed).count : plan.prompts.filter { store.verbAnswer($0) != nil }.count),
                                  total: Double(activity == .vocab ? plan.words.count : plan.prompts.count))
                         .tint(.primary)
-                    Text(progress(activity, plan: plan)).font(.subheadline).foregroundStyle(.secondary)
+                    Text(activity.progressLabel(in: plan, store: store)).font(.subheadline).foregroundStyle(.secondary)
                 }
                 NavigationLink { ActivityView(activity: activity) } label: {
                     HStack {
@@ -273,35 +278,41 @@ struct TodayView: View {
         }
     }
     private func activityPlan(_ plan: DayPlan) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
+        let done = Activity.allCases.filter(store.completed).count
+        return VStack(alignment: .leading, spacing: 16) {
             Divider()
             ViewThatFits(in: .horizontal) {
                 HStack {
-                    Text(store.t("Today's plan", "今日计划")).font(.title2.weight(.semibold))
+                    Text(store.t("Today's plan", "今日计划"))
+                        .font(.title2.weight(.semibold)).fixedSize()
                     Spacer()
-                    Text("\(Activity.allCases.filter(store.completed).count) / 4 " + store.t("done", "已完成")).font(.subheadline).foregroundStyle(.secondary)
+                    Text(store.t("\(done) of 4 done", "已完成 \(done) 项，共 4 项"))
+                        .font(.subheadline).foregroundStyle(.secondary).fixedSize()
                 }
                 VStack(alignment: .leading) {
                     Text(store.t("Today's plan", "今日计划")).font(.title2.weight(.semibold))
-                    Text("\(Activity.allCases.filter(store.completed).count) / 4 " + store.t("done", "已完成")).foregroundStyle(.secondary)
+                    Text(store.t("\(done) of 4 done", "已完成 \(done) 项，共 4 项")).foregroundStyle(.secondary)
                 }
             }
             ForEach(Array(Activity.allCases.enumerated()), id: \.element.id) { index, activity in
+                let done = store.completed(activity)
+                let next = store.resume == activity
                 NavigationLink { ActivityView(activity: activity) } label: {
                     HStack(alignment: .top, spacing: 12) {
                         Text(String(format: "%02d", index + 1)).font(.subheadline.monospacedDigit())
-                            .foregroundStyle(store.resume == activity ? Color.primary : Color.secondary)
+                            .foregroundStyle(next ? Color.primary : Color.secondary)
                         VStack(alignment: .leading, spacing: 6) {
-                            Text(activity.title(store.language)).fontWeight(store.resume == activity ? .semibold : .regular)
-                            Text(store.completed(activity) ? store.t("Done", "已完成") :
-                                store.resume == activity ? store.t("In progress", "进行中") : progress(activity, plan: plan))
+                            Text(activity.planTitle(store)).fontWeight(next ? .semibold : .regular)
+                            Text(done ? store.t("Done", "已完成") : activity.progressLabel(in: plan, store: store))
                                 .font(.subheadline).foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Image(systemName: store.completed(activity) ? "checkmark" : "chevron.right")
+                        Image(systemName: done ? "checkmark" : "chevron.right")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }.frame(minHeight: 44).padding(.vertical, 4).contentShape(Rectangle())
-                }.buttonStyle(.plain)
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(next ? store.t("Next activity in today's plan", "今日计划的下一项") : "")
                 Divider()
             }
         }
@@ -310,15 +321,15 @@ struct TodayView: View {
         NavigationLink { VocabularyView() } label: { Label(store.t("Vocabulary", "单词"), systemImage: "character.book.closed") }
         NavigationLink { TextsView() } label: { Label(store.t("Texts", "文本"), systemImage: "text.book.closed") }
         NavigationLink { ConjugationView() } label: { Label(store.t("Conjugation", "动词变位"), systemImage: "pencil.line") }
-        NavigationLink { GrammarView() } label: { Label(store.t("Grammar", "语法"), systemImage: "textformat.abc") }
+        NavigationLink { GrammarView() } label: { Label(Destination.grammar.title(store), systemImage: Destination.grammar.icon) }
     }
     private func resumeLabel(_ activity: Activity, _ plan: DayPlan) -> String {
         switch activity {
         case .vocab:
-            let next = (plan.words.firstIndex(where: { !store.isReviewed($0) }) ?? 0) + 1
+            let next = store.nextWordIndex(in: plan) + 1
             return store.t("Resume word \(next)", "继续第 \(next) 个单词")
         case .verbs:
-            let next = (plan.prompts.firstIndex(where: { store.verbAnswer($0) == nil }) ?? 0) + 1
+            let next = store.nextVerbIndex(in: plan) + 1
             return store.t("Resume form \(next)", "继续第 \(next) 个变位")
         case .text: return store.t("Continue lesson text", "继续课程文本")
         case .reading: return store.t("Continue daily reading", "继续每日阅读")
@@ -327,20 +338,54 @@ struct TodayView: View {
     private func nextDescription(_ activity: Activity, _ plan: DayPlan) -> String {
         switch activity {
         case .vocab:
-            let next = (plan.words.firstIndex(where: { !store.isReviewed($0) }) ?? 0) + 1
+            let next = store.nextWordIndex(in: plan) + 1
             return store.t("Pick up at word \(next) of \(plan.words.count).", "从第 \(next) 个单词继续，共 \(plan.words.count) 个。")
         case .verbs:
-            let next = (plan.prompts.firstIndex(where: { store.verbAnswer($0) == nil }) ?? 0) + 1
+            let next = store.nextVerbIndex(in: plan) + 1
             return store.t("Pick up at form \(next) of \(plan.prompts.count).", "从第 \(next) 个变位继续，共 \(plan.prompts.count) 个。")
         case .text: return plan.lesson.text.title
         case .reading: return store.reading?.title ?? ""
         }
     }
-    func progress(_ activity: Activity, plan: DayPlan) -> String {
-        switch activity {
-        case .vocab: return "\(plan.words.filter(store.isReviewed).count)/\(plan.words.count) · \(plan.vocabGoal) " + store.t("requested", "目标")
-        case .verbs: return "\(plan.prompts.filter { store.verbAnswer($0) != nil }.count)/\(plan.prompts.count)"
-        default: return store.completed(activity) ? store.t("Read", "已读") : store.t("To read", "待读")
+}
+@MainActor
+extension Activity {
+    func planTitle(_ store: StudyStore) -> String {
+        switch self {
+        case .vocab: store.t("Word cards", "单词卡")
+        case .text: store.t("Lesson text", "课程文本")
+        case .reading: store.t("Daily reading", "每日阅读")
+        case .verbs: store.t("Verb practice", "动词练习")
+        }
+    }
+    func resumeHeading(_ store: StudyStore) -> String {
+        switch self {
+        case .vocab: store.t("Resume word cards", "继续单词卡")
+        case .text: store.t("Resume the lesson text", "继续课程文本")
+        case .reading: store.t("Resume daily reading", "继续每日阅读")
+        case .verbs: store.t("Resume verb practice", "继续动词练习")
+        }
+    }
+    func progressLabel(in plan: DayPlan, store: StudyStore) -> String {
+        switch self {
+        case .vocab:
+            let reviewed = plan.words.filter(store.isReviewed).count
+            let assigned = plan.words.count
+            if assigned < plan.vocabGoal {
+                return store.t("\(reviewed) of \(assigned) words reviewed · goal \(plan.vocabGoal)",
+                               "已复习 \(reviewed) 个，共 \(assigned) 个单词 · 目标 \(plan.vocabGoal) 个")
+            }
+            return store.t("\(reviewed) of \(assigned) words reviewed", "已复习 \(reviewed) 个，共 \(assigned) 个单词")
+        case .verbs:
+            let checked = plan.prompts.filter { store.verbAnswer($0) != nil }.count
+            let assigned = plan.prompts.count
+            if assigned < plan.verbGoal {
+                return store.t("\(checked) of \(assigned) forms checked · goal \(plan.verbGoal)",
+                               "已检查 \(checked) 个，共 \(assigned) 个变位 · 目标 \(plan.verbGoal) 个")
+            }
+            return store.t("\(checked) of \(assigned) forms checked", "已检查 \(checked) 个，共 \(assigned) 个变位")
+        case .text, .reading:
+            return store.completed(self) ? store.t("Read", "已读") : store.t("To read", "待读")
         }
     }
 }
@@ -359,45 +404,71 @@ struct ActivityView: View {
     }
 }
 struct SpeechButtons: View {
+    enum Style {
+        case prompt
+        case passage
+        case excerpt(listenTitle: String)
+    }
+
     let text: String
     var concealsSource = false
     var showsVoiceRecovery = true
+    var style: Style = .prompt
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     private var source: PronunciationSource { speech.source(for: text) }
     private var matchesLast: Bool { speech.lastText == text && speech.playbackSource == source }
     private var canPlay: Bool { speech.canPronounce(text) }
-    private var isPlaying: Bool { matchesLast && (speech.playbackState == .preparing || speech.playbackState == .speaking) }
+    private var isPlaying: Bool { matchesLast && speech.hasActivePlayback }
     private var needsVoiceRetry: Bool {
         guard !concealsSource, canPlay, matchesLast, case .failed(.voiceUnavailable) = speech.playbackState else { return false }
         return true
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(playbackCaption)
-                .font(.caption).foregroundStyle(.secondary)
-            ViewThatFits(in: .horizontal) {
-                HStack { listenButtons; controlButtons }
-                    .fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading) { HStack { listenButtons }; HStack { controlButtons } }
-                    .fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading) { listenButtons; controlButtons }
+            switch style {
+            case .prompt, .passage:
+                Text(playbackCaption).font(.caption).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    HStack { playbackButton; audioOptions }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) { playbackButton; audioOptions }
+                }
+            case .excerpt:
+                HStack(spacing: 4) {
+                    playbackButton
+                    if source == .humanRecording {
+                        Text(sourceName).font(.caption).foregroundStyle(.secondary)
+                            .accessibilityHidden(true)
+                    }
+                }
             }
             if canPlay, matchesLast, case .failed(let failure) = speech.playbackState {
                 Text(concealsSource ? store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。") : errorMessage(failure))
                     .font(.footnote).foregroundStyle(.red)
             }
             SettingsView.VoiceRecoveryNotice(showsAvailability: showsVoiceRecovery && source == .deviceVoice,
-                                             showsRetry: needsVoiceRetry)
+                                             showsRetry: showsVoiceRecovery && needsVoiceRetry)
         }
         .accessibilityElement(children: .contain)
         .onChange(of: text) { old, _ in if speech.lastText == old { speech.stop() } }
     }
     private var playbackCaption: String {
         if concealsSource { return isPlaying ? store.t("Playing audio", "正在播放音频") : store.t("Dictation audio", "听写音频") }
-        let name = source == .humanRecording ? store.t("Human recording", "真人录音") : store.t("Device voice", "设备语音")
+        let name = sourceName
         return isPlaying ? store.t("Playing · ", "正在播放 · ") + name : name
     }
+    private var sourceName: String {
+        source == .humanRecording ? store.t("Human recording", "真人录音") : store.t("Device voice", "设备语音")
+    }
+    private var playbackTitle: String {
+        if isPlaying { return store.t("Stop audio", "停止播放") }
+        switch style {
+        case .prompt: return store.t("Listen", "听发音")
+        case .passage: return store.t("Listen to passage", "听全文")
+        case .excerpt(let listenTitle): return listenTitle
+        }
+    }
+    private var playbackIcon: String { isPlaying ? "stop.fill" : "speaker.wave.2" }
     private func errorMessage(_ error: PronunciationError) -> String {
         switch error {
         case .recordingUnavailable:
@@ -410,40 +481,68 @@ struct SpeechButtons: View {
             store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。")
         }
     }
-    @ViewBuilder private var listenButtons: some View {
-        let slower = store.requestedSpeed.nextSlower
-        audioButton(store.t("Listen", "听发音"), icon: "speaker.wave.2") { play(store.requestedSpeed) }
-            .disabled(!canPlay)
-        audioButton(store.t("Slower", "更慢"), icon: "tortoise") {
-            if let slower { play(slower) }
+    @ViewBuilder private var playbackButton: some View {
+        switch style {
+        case .prompt, .passage:
+            Button(action: togglePlayback) {
+                Label(playbackTitle, systemImage: playbackIcon)
+                    .labelStyle(.titleAndIcon)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .audioTouchTarget()
+            }
+            .buttonStyle(.bordered)
+            .disabled(!canPlay && !isPlaying)
+        case .excerpt:
+            Button(action: togglePlayback) {
+                Image(systemName: playbackIcon)
+                    .foregroundStyle(.tint)
+                    .audioTouchTarget()
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(playbackTitle)
+            .accessibilityHint(isPlaying ? "" : sourceName)
+            .help(isPlaying ? playbackTitle : "\(playbackTitle) · \(sourceName)")
+            .disabled(!canPlay && !isPlaying)
         }
-        .accessibilityHint(slowerHint(slower))
-        .disabled(!canPlay || slower == nil)
     }
-    private func slowerHint(_ speed: PronunciationSpeed?) -> String {
+    private var audioOptions: some View {
+        let slower = store.requestedSpeed.nextSlower
+        return Menu {
+            Button {
+                if let slower { play(slower) }
+            } label: {
+                Label(slowerTitle(slower), systemImage: "tortoise")
+            }
+            .disabled(slower == nil)
+            .accessibilityHint(slower == nil ? "" : store.t("Doesn't change your speed setting.", "不更改速度设置。"))
+            Button {
+                if prepareAudio() { speech.replay(speed: store.requestedSpeed) }
+            } label: {
+                Label(store.t("Replay", "重播"), systemImage: "arrow.counterclockwise")
+            }
+            .disabled(!matchesLast)
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .audioTouchTarget()
+                .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(store.t("Audio options", "播放选项"))
+        .help(store.t("Audio options", "播放选项"))
+        .disabled(!canPlay)
+    }
+    private func slowerTitle(_ speed: PronunciationSpeed?) -> String {
         guard let speed else { return store.t("Already at the slowest speed.", "已是最慢速度。") }
         let factor = speed.rawValue.formatted()
-        return store.t("Plays at \(factor)× without changing your speed setting.", "以 \(factor) 倍速播放，不更改速度设置。")
+        return store.t("Slower · \(factor)×", "更慢 · \(factor) 倍速")
     }
-    @ViewBuilder private var controlButtons: some View {
-        audioButton(store.t("Replay", "重播"), icon: "arrow.counterclockwise") {
-            if prepareAudio() { speech.replay(speed: store.requestedSpeed) }
+    private func togglePlayback() {
+        if isPlaying {
+            speech.stop()
+        } else {
+            play(store.requestedSpeed)
         }
-        .disabled(!canPlay || !matchesLast)
-        audioButton(store.t("Stop", "停止"), icon: "stop") { speech.stop() }
-            .disabled(!isPlaying)
-    }
-    private func audioButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: icon)
-                .labelStyle(.titleAndIcon)
-                .fixedSize(horizontal: true, vertical: false)
-                #if os(iOS)
-                .frame(minHeight: 44)
-                #endif
-        }
-        .buttonStyle(.bordered)
-        .fixedSize(horizontal: true, vertical: false)
     }
     private func play(_ speed: PronunciationSpeed) {
         if prepareAudio() { speech.pronounce(text, speed: speed) }
@@ -461,6 +560,20 @@ struct SpeechButtons: View {
         return true
     }
 }
+extension FrenchPronunciation {
+    var hasActivePlayback: Bool { playbackState == .preparing || playbackState == .speaking }
+}
+
+private extension View {
+    @ViewBuilder func audioTouchTarget() -> some View {
+        #if os(iOS)
+        frame(minWidth: 44, minHeight: 44)
+        #else
+        self
+        #endif
+    }
+}
+
 struct SpeechSpeedPicker: View {
     @EnvironmentObject private var store: StudyStore
     var body: some View {
@@ -518,7 +631,7 @@ struct DailyWordView: View {
     @State private var index: Int?
     var body: some View {
         if let plan = store.plan, !plan.words.isEmpty {
-            let current = min(index ?? plan.words.firstIndex(where: { !store.isReviewed($0) }) ?? plan.words.count - 1, plan.words.count - 1)
+            let current = min(index ?? store.nextWordIndex(in: plan), plan.words.count - 1)
             VStack(spacing: 0) {
                 WordDetail(word: plan.words[current])
                 HStack {
