@@ -55,6 +55,9 @@ enum Destination: String, CaseIterable, Identifiable {
         case .settings: return store.t("Settings", "设置")
         }
     }
+    @MainActor func compactTitle(_ store: StudyStore) -> String {
+        self == .companion ? store.t("Textbook Notes", "你好法语伴学") : title(store)
+    }
 }
 struct RootView: View {
     @EnvironmentObject private var store: StudyStore
@@ -169,8 +172,7 @@ struct RootView: View {
                                 NavigationLink {
                                     screen(destination)
                                 } label: {
-                                    Label(destination == .companion ? store.t("Textbook Notes", "你好法语伴学") :
-                                            destination.title(store), systemImage: destination.icon)
+                                    Label(destination.compactTitle(store), systemImage: destination.icon)
                                 }
                             }
                         } label: {
