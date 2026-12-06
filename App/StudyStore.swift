@@ -96,6 +96,13 @@ final class StudyStore: ObservableObject {
     }
     var theme: String { read("pref/theme", fallback: "system") }
     func goal(_ goal: DailyGoal) -> Int { read(goal.rawValue, fallback: goal.defaultValue) }
+
+    func nextDayTarget(for goal: DailyGoal, comparedTo plan: DayPlan) -> Int? {
+        let frozenGoal = goal == .vocabulary ? plan.vocabGoal : plan.verbGoal
+        let savedGoal = self.goal(goal)
+        return savedGoal == frozenGoal ? nil : savedGoal
+    }
+
     func saveGoals(vocabulary: Int?, conjugation: Int?) throws {
         let currentVocabulary = goal(.vocabulary), currentConjugation = goal(.conjugation)
         try commit {

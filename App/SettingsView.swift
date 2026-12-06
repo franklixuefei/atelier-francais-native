@@ -89,6 +89,7 @@ struct SettingsView: View {
         @State private var vocabulary: String?
         @State private var conjugation: String?
         @State private var showValidation = false
+        @State private var showsSavedConfirmation = false
         @FocusState private var focusedGoal: DailyGoal?
 
         private var hasDraft: Bool { vocabulary != nil || conjugation != nil }
@@ -99,7 +100,10 @@ struct SettingsView: View {
                 goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
                 Button(store.t("Save goals", "保存目标"), action: save)
                     .disabled(!hasDraft)
-                if showValidation {
+                if showsSavedConfirmation && !hasDraft {
+                    Label(store.t("Saved for the next study day", "已保存，下个学习日生效"), systemImage: "checkmark.circle")
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if showValidation {
                     Text(store.t("Enter a positive whole number. If it's too large, try a smaller one.",
                                  "请输入正整数。如果数字太大，请输入较小的数字。"))
                         .font(.footnote).foregroundStyle(.red)
@@ -119,7 +123,10 @@ struct SettingsView: View {
                     .accessibilityHidden(true)
                 TextField("", text: Binding(
                     get: { draft.wrappedValue ?? String(store.goal(goal)) },
-                    set: { draft.wrappedValue = $0 }
+                    set: {
+                        draft.wrappedValue = $0
+                        showsSavedConfirmation = false
+                    }
                 ))
                 .labelsHidden()
                 .textFieldStyle(.roundedBorder)
@@ -146,6 +153,7 @@ struct SettingsView: View {
             do {
                 try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
                 clearDrafts()
+                showsSavedConfirmation = true
             } catch {
                 store.error = error.localizedDescription
             }
@@ -155,6 +163,7 @@ struct SettingsView: View {
             vocabulary = nil
             conjugation = nil
             showValidation = false
+            showsSavedConfirmation = false
             focusedGoal = nil
         }
     }
