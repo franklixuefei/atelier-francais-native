@@ -388,6 +388,18 @@ extension Activity {
             return store.completed(self) ? store.t("Read", "已读") : store.t("To read", "待读")
         }
     }
+    func completionLabel(in plan: DayPlan, store: StudyStore) -> String {
+        switch self {
+        case .vocab where plan.words.count < plan.vocabGoal:
+            return store.t("Done · \(plan.words.count) of \(plan.vocabGoal) requested words assigned",
+                           "已完成 · 目标 \(plan.vocabGoal) 个单词，实际分配 \(plan.words.count) 个")
+        case .verbs where plan.prompts.count < plan.verbGoal:
+            return store.t("Done · \(plan.prompts.count) of \(plan.verbGoal) requested forms assigned",
+                           "已完成 · 目标 \(plan.verbGoal) 个变位，实际分配 \(plan.prompts.count) 个")
+        default:
+            return store.t("Done", "已完成")
+        }
+    }
 }
 struct ActivityView: View {
     let activity: Activity
@@ -401,18 +413,6 @@ struct ActivityView: View {
             case .verbs: DailyVerbView()
             }
         }.onAppear { store.touch(activity) }
-    }
-    func completionLabel(in plan: DayPlan, store: StudyStore) -> String {
-        switch self {
-        case .vocab where plan.words.count < plan.vocabGoal:
-            return store.t("Done · \(plan.words.count) of \(plan.vocabGoal) requested words assigned",
-                           "已完成 · 目标 \(plan.vocabGoal) 个单词，实际分配 \(plan.words.count) 个")
-        case .verbs where plan.prompts.count < plan.verbGoal:
-            return store.t("Done · \(plan.prompts.count) of \(plan.verbGoal) requested forms assigned",
-                           "已完成 · 目标 \(plan.verbGoal) 个变位，实际分配 \(plan.prompts.count) 个")
-        default:
-            return store.t("Done", "已完成")
-        }
     }
 }
 struct SpeechButtons: View {
