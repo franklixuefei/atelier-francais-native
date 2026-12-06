@@ -127,6 +127,8 @@ struct RootView: View {
     @State private var selectedStudyTab: Destination = .today
     @State private var libraryPath: [Destination] = []
     @State private var showingSettings = false
+    @State private var settingsRequestsStudy = false
+    @State private var showingSettingsWords = false
     @State private var settingsUsesSidebar = false
     #endif
     var body: some View {
@@ -161,9 +163,12 @@ struct RootView: View {
                 .modifier(StudyErrorAlert())
         }
         #if os(iOS)
-        .sheet(isPresented: $showingSettings) {
+        .sheet(isPresented: $showingSettings, onDismiss: openRequestedStudy) {
             NavigationStack {
-                SettingsView().toolbar {
+                SettingsView(startWordCards: {
+                    settingsRequestsStudy = true
+                    showingSettings = false
+                }).toolbar {
                     ToolbarItem(placement: .cancellationAction) {
                         Button(store.t("Done", "完成")) { showingSettings = false }
                     }
@@ -209,6 +214,16 @@ struct RootView: View {
         }
         #endif
     }
+    #if os(iOS)
+    private func openRequestedStudy() {
+        guard settingsRequestsStudy else { return }
+        settingsRequestsStudy = false
+        selected = .today
+        selectedStudyTab = .today
+        showingSettingsWords = store.plan?.words.isEmpty == false
+    }
+    #endif
+
     private var presentsRootErrors: Bool {
         #if os(iOS)
         !search && !showingSettings
@@ -395,7 +410,15 @@ struct RootView: View {
     private func screen(_ destination: Destination) -> some View {
         Group {
             switch destination {
-            case .today: TodayView()
+            case .today:
+                #if os(iOS)
+                TodayView().navigationDestination(isPresented: $showingSettingsWords) {
+                    ActivityView(activity: .vocab, showsWordCardHint: true)
+                        .onAppear { store.dismissQuickStart() }
+                }
+                #else
+                TodayView()
+                #endif
             case .library: libraryLanding
             case .lessons: LessonsView()
             case .vocabulary: VocabularyView()

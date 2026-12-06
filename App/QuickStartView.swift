@@ -43,6 +43,7 @@ struct QuickStartView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesStudySidebar) private var usesStudySidebar
     let fromToday: Bool
+    var startWordCards: (() -> Void)?
 
     var body: some View {
         ScrollView {
@@ -50,7 +51,13 @@ struct QuickStartView: View {
                 guideItem(store.t("Follow Today", "跟随「今日」"),
                           store.t("Today tracks the work assigned for this lesson and resumes where you left off.",
                                   "「今日」记录本课的指定任务，并从上次停下的地方继续。"))
-                if store.plan?.words.isEmpty == false {
+                if let startWordCards, store.plan?.words.isEmpty == false {
+                    Button(action: startWordCards) {
+                        Label(store.t("Start word cards", "开始单词卡"), systemImage: "arrow.right")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                } else if fromToday, store.plan?.words.isEmpty == false {
                     NavigationLink {
                         ActivityView(activity: .vocab, showsWordCardHint: true)
                             .onAppear { store.dismissQuickStart() }
@@ -59,6 +66,11 @@ struct QuickStartView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+                } else if !fromToday {
+                    Text(store.t("Return to Today in the study window to resume your assignment.",
+                                 "回到学习窗口的「今日」，即可继续学习。"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
                 guideItem(store.t("Explore on your own", "自由探索"),
                           store.t("Browse words or texts, practise verbs, or look up grammar. Only work in a Today assignment counts toward the plan.",
