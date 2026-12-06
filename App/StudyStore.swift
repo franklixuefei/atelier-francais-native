@@ -1,5 +1,7 @@
-import SwiftUI
+import Combine
 import CryptoKit
+import Foundation
+import AtelierSpeech
 
 @MainActor
 final class StudyStore: ObservableObject {
@@ -15,9 +17,10 @@ final class StudyStore: ObservableObject {
     private var writable = false
     let device: String
     private let directory: URL
+    private let defaults: UserDefaults
 
-    init(directory customDirectory: URL? = nil) {
-        let defaults = UserDefaults.standard
+    init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         device = defaults.string(forKey: "replicaDevice") ?? UUID().uuidString
         defaults.set(device, forKey: "replicaDevice")
         directory = customDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
@@ -37,7 +40,7 @@ final class StudyStore: ObservableObject {
         plan = nil
         replica = Replica()
         scope = newScope
-        localVoiceID = UserDefaults.standard.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
+        localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         if FileManager.default.fileExists(atPath: file.path) {
             replica = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
@@ -60,8 +63,7 @@ final class StudyStore: ObservableObject {
                 let value: String? = try replica.get(key)
                 guard ["system", "light", "dark"].contains(value ?? "") else { throw ContentError.invalid }
             } else if key == "pref/rate" {
-                let value: Double? = try replica.get(key)
-                guard [0.5, 0.75, 1, 1.25, 1.5, 2].contains(value ?? 0) else { throw ContentError.invalid }
+                guard let value: Double = try replica.get(key), PronunciationSpeed(rawValue: value) != nil else { throw ContentError.invalid }
             } else if key == "pref/vocabGoal" || key == "pref/verbGoal" {
                 let value: Int? = try replica.get(key)
                 guard (1...20).contains(value ?? 0) else { throw ContentError.invalid }
@@ -94,9 +96,11 @@ final class StudyStore: ObservableObject {
     var vocabGoal: Int { min(20, max(1, read("pref/vocabGoal", fallback: 8))) }
     var verbGoal: Int { min(20, max(1, read("pref/verbGoal", fallback: 5))) }
     var rate: Double { read("pref/rate", fallback: 1.0) }
+    var requestedSpeed: PronunciationSpeed { PronunciationSpeed(rawValue: rate) ?? .normal }
+    static let deviceVoicePreview = "Bonjour ! Je suis prêt à apprendre le français."
     func setVoicePreference(_ identifier: String) {
         localVoiceID = identifier
-        UserDefaults.standard.set(identifier, forKey: "voice-\(Self.digest(scope))")
+        defaults.set(identifier, forKey: "voice-\(Self.digest(scope))")
     }
     var pathID: String { read("pref/path", fallback: "original/a1") }
     var epoch: String { read("progress/epoch", fallback: "initial") }

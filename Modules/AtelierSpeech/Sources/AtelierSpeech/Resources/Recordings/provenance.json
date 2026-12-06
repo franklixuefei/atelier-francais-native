@@ -1,0 +1,1463 @@
+{
+  "packs": [
+    {
+      "pack": "original",
+      "sources": {
+        "recording": {
+          "title": "Base Audio Libre de Mots Français (fra-balm-voc), Shtooka Project",
+          "creator": "Nicolas Vion",
+          "year": "2006–2007",
+          "license": "CC BY 2.0 FR",
+          "licenseUrl": "https://creativecommons.org/licenses/by/2.0/fr/",
+          "url": "http://shtooka.net/audio-base/fra/",
+          "archive": "https://web.archive.org/web/20241229021857/https://packs.shtooka.net/fra-balm-voc/readme.txt",
+          "mirror": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/",
+          "edits": "FLAC converted to 64 kb/s mono MP3; leading and trailing silence trimmed; level normalized."
+        }
+      },
+      "clips": [
+        {
+          "id": "a1-01-w-bonjour",
+          "file": "dbb84a9645cb72b9.mp3",
+          "utterance": "bonjour",
+          "use": "word",
+          "lesson": "a1-01",
+          "kind": "recording",
+          "sha256": "dbb84a9645cb72b985399e4a3bcd41c326bccd9782ade8704e6342405d4d0860",
+          "bytes": 8985,
+          "seconds": 1.04,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-a5b6f0c8.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-a5b6f0c8.flac",
+            "sha256": "ae44cab4e6162a498ed0ea3172db4fbdff95a29780063adf5c36a2e8bc39f900",
+            "indexText": "bonjour",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Bonjour.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-01-w-prenom",
+          "file": "f636648ea22b1030.mp3",
+          "utterance": "le prénom",
+          "use": "word",
+          "lesson": "a1-01",
+          "kind": "recording",
+          "sha256": "f636648ea22b1030e37a63c90fb9f9573672d86f4bda2b439bb9e075fd8d2197",
+          "bytes": 13164,
+          "seconds": 1.59,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-60a81ef7.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-60a81ef7.flac",
+            "sha256": "8e691551e792430189f7f9ce272377f26c63c164dadae66baf4c82926bc7e839",
+            "indexText": "le prénom",
+            "recorded": "2007-09-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Le prénom",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-01-w-habiter",
+          "file": "20c48e0e6e1a8f81.mp3",
+          "utterance": "habiter",
+          "use": "word",
+          "lesson": "a1-01",
+          "kind": "recording",
+          "sha256": "20c48e0e6e1a8f8147ef965c5ffe8a5298f417ffccd1904290afc1d0163b3cc4",
+          "bytes": 8149,
+          "seconds": 0.94,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-b638d2d9.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-b638d2d9.flac",
+            "sha256": "c933dd0fe292fc57a740507670073e54beaafa3e0389a9e09354505318687b96",
+            "indexText": "habiter",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Habiter",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-01-w-parler",
+          "file": "8e07fdee9854378a.mp3",
+          "utterance": "parler",
+          "use": "word",
+          "lesson": "a1-01",
+          "kind": "recording",
+          "sha256": "8e07fdee9854378a30ed602a968d61db0d00810446f0b8b816b74f9ed92c2589",
+          "bytes": 8776,
+          "seconds": 1.02,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-38c8273e.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-38c8273e.flac",
+            "sha256": "de343dcedd90e1837591959cbb58304795162ef2eb6cbd65ba1d7fd9a47bb4ca",
+            "indexText": "parler",
+            "recorded": "2006-07-05"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Parli.",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Parler",
+              "wer": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-01-w-enchante",
+          "file": "45fafdec2007d9b7.mp3",
+          "utterance": "enchanté",
+          "use": "word",
+          "lesson": "a1-01",
+          "kind": "recording",
+          "sha256": "45fafdec2007d9b70d71c8a7f2cc45b05b0e48e97bad8470522bdf5c98a78854",
+          "bytes": 13373,
+          "seconds": 1.6,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-08eb3803.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-08eb3803.flac",
+            "sha256": "29018222819d1ed5303533c35ebc6c94f4ce3cd2a9853dc021e9828aa4f29643",
+            "indexText": "enchanté",
+            "recorded": "2007-09-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Enchanté.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-01-w-langue",
+          "file": "24ce178d8076e208.mp3",
+          "utterance": "la langue",
+          "use": "word",
+          "lesson": "a1-01",
+          "kind": "recording",
+          "sha256": "24ce178d8076e208c3c5b59d9ff03ee226242cbab9d3cdf9bf66a6e76465b2fb",
+          "bytes": 9194,
+          "seconds": 1.07,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-ad372b8a.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-ad372b8a.flac",
+            "sha256": "97e460e10448b9186f84ae17caca5cacc0bed4967518ba5ee7eb6e8bd2348166",
+            "indexText": "la langue",
+            "recorded": "2006-07-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "La langue.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-02-w-fromage",
+          "file": "09ccc86a2c4ce3d2.mp3",
+          "utterance": "le fromage",
+          "use": "word",
+          "lesson": "a1-02",
+          "kind": "recording",
+          "sha256": "09ccc86a2c4ce3d2a65718da52b7f3b00fa9f65df6a76453388cf361bf466489",
+          "bytes": 10448,
+          "seconds": 1.25,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-e500f9c2.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-e500f9c2.flac",
+            "sha256": "79b057a517be94960577a9d0cc47a8df2942c548f3ef71e422fcd7da10544312",
+            "indexText": "le fromage",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "le fromage",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-02-w-pain",
+          "file": "aa82a88b1605540b.mp3",
+          "utterance": "le pain",
+          "use": "word",
+          "lesson": "a1-02",
+          "kind": "recording",
+          "sha256": "aa82a88b1605540bb5c3581d2046cf7b904fd5f1c3e66f0972abdcdf3de064ce",
+          "bytes": 8358,
+          "seconds": 0.97,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-749dd538.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-749dd538.flac",
+            "sha256": "2d64c111c64eed2c8e15c46f4b24744329fae5475a771ed7639a83937d0efc80",
+            "indexText": "le pain",
+            "recorded": "2006-07-05"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Le pain.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "no-commons-file",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-02-w-acheter",
+          "file": "f5f0e33c21fb9cfd.mp3",
+          "utterance": "acheter",
+          "use": "word",
+          "lesson": "a1-02",
+          "kind": "recording",
+          "sha256": "f5f0e33c21fb9cfd64268e708fa3b3cfcc50ede8db814999d61e4e602b7c4712",
+          "bytes": 12119,
+          "seconds": 1.45,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-6e0e9118.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-6e0e9118.flac",
+            "sha256": "408664bbf13bacf921c064def45a88c5bf4ade7bc6d61d8f021a35a38b5b730e",
+            "indexText": "acheter",
+            "recorded": "2007-09-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Achetez.",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Acheter",
+              "wer": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-02-w-combien",
+          "file": "b3c43f0d3da2b663.mp3",
+          "utterance": "combien",
+          "use": "word",
+          "lesson": "a1-02",
+          "kind": "recording",
+          "sha256": "b3c43f0d3da2b6634964129fbfafe7641135bc82fc216abe4a2ee765df9f0920",
+          "bytes": 8358,
+          "seconds": 0.98,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-db9b9bef.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-db9b9bef.flac",
+            "sha256": "4434f7ce6808a1a8345231ae3a82440dad9df220e046064f7aec7b0a2d9808b8",
+            "indexText": "combien",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Combien ?",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-02-w-frais",
+          "file": "c6cf882344e2c689.mp3",
+          "utterance": "frais",
+          "use": "word",
+          "lesson": "a1-02",
+          "kind": "recording",
+          "sha256": "c6cf882344e2c689d63da10ae100ff1556fd3ac121da768cbadfd77320655fed",
+          "bytes": 7940,
+          "seconds": 0.93,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-25404c98.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-25404c98.flac",
+            "sha256": "d92cf0df3006eaa374870302716176f358185fe25d6fbc360df78d1f450bb5d9",
+            "indexText": "frais",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "C'est ce que j'ai.",
+              "wer": 6,
+              "werNoAccents": 6
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "... ...",
+              "wer": 1
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-03-w-cafe",
+          "file": "970ac471700368ef.mp3",
+          "utterance": "le café",
+          "use": "word",
+          "lesson": "a1-03",
+          "kind": "recording",
+          "sha256": "970ac471700368efbfe62935383346173afdde95ab2e49d0ef1e6b384f3921b8",
+          "bytes": 8985,
+          "seconds": 1.04,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-62cbb941.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-62cbb941.flac",
+            "sha256": "29d772090d78f304c83294ba60b4f729c890520e4f41e2d20e2f152ff6f99974",
+            "indexText": "le café",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "le café",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-03-w-the",
+          "file": "343fb45d2e8eb7a4.mp3",
+          "utterance": "le thé",
+          "use": "word",
+          "lesson": "a1-03",
+          "kind": "recording",
+          "sha256": "343fb45d2e8eb7a40a0f8ebc0713c15b9dbd8ae473e94f49a1d54fd5c029ce90",
+          "bytes": 8567,
+          "seconds": 1.01,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-a5c67a90.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-a5c67a90.flac",
+            "sha256": "bbcad3e712609bedc8474540cff8f21e6173388da01645308842242550042746",
+            "indexText": "le thé",
+            "recorded": "2006-07-13"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Lutti",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "le thé",
+              "wer": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-03-w-eau",
+          "file": "44deef7b2cb967b2.mp3",
+          "utterance": "l’eau",
+          "use": "word",
+          "lesson": "a1-03",
+          "kind": "recording",
+          "sha256": "44deef7b2cb967b22056d08dd9f976843fc1dbe582739463bb2420a55b219daa",
+          "bytes": 6686,
+          "seconds": 0.75,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-b5902c48.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-b5902c48.flac",
+            "sha256": "ca0fcaca1c8d35d4f3e4926d0a97fdb4ec8bf55e4d473106363a9a31a21083c5",
+            "indexText": "l'eau",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "LÔ",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "",
+              "wer": 1
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-03-w-prendre",
+          "file": "86c087fb1787ce41.mp3",
+          "utterance": "prendre",
+          "use": "word",
+          "lesson": "a1-03",
+          "kind": "recording",
+          "sha256": "86c087fb1787ce41bd847492d83f38d726b321a88e43406c59461941f6333dbf",
+          "bytes": 9403,
+          "seconds": 1.1,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-d2ca36cd.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-d2ca36cd.flac",
+            "sha256": "5838e6c36153ecf72e4058dabc9440602e1ab0456b05eaca9e9354ac055bb818",
+            "indexText": "prendre",
+            "recorded": "2006-07-06"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Prends-le.",
+              "wer": 2,
+              "werNoAccents": 2
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Pâne",
+              "wer": 1
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-03-w-vouloir",
+          "file": "f186f62ff4961162.mp3",
+          "utterance": "vouloir",
+          "use": "word",
+          "lesson": "a1-03",
+          "kind": "recording",
+          "sha256": "f186f62ff496116235db694bf94093de26f430b68dd749bc6d15d2d217f36769",
+          "bytes": 10239,
+          "seconds": 1.22,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-e20bec07.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-e20bec07.flac",
+            "sha256": "272fe6eed6de123425b55e9154c88ec88df99bec879cd18e47ef0c9a6aa01ab7",
+            "indexText": "vouloir",
+            "recorded": "2006-07-14"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Vouloir.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-03-w-chaud",
+          "file": "19cea074ed39bca9.mp3",
+          "utterance": "chaud",
+          "use": "word",
+          "lesson": "a1-03",
+          "kind": "recording",
+          "sha256": "19cea074ed39bca943c82905e2026170a2a518413b64800fbad5629da3bbabe3",
+          "bytes": 7940,
+          "seconds": 0.92,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-b7a0ac89.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-b7a0ac89.flac",
+            "sha256": "fb0c4134bbd4c795dbf3cea716fcb0e8ca7234e2ee424198df25abe6b4fd936d",
+            "indexText": "chaud",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Shoe",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Chou",
+              "wer": 1
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-04-w-cuisine",
+          "file": "c33a1ccd469638cb.mp3",
+          "utterance": "la cuisine",
+          "use": "word",
+          "lesson": "a1-04",
+          "kind": "recording",
+          "sha256": "c33a1ccd469638cbc99d43a72ff16d320b9ed3b77d327c775d3f0a533cb790f4",
+          "bytes": 10448,
+          "seconds": 1.24,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-1786882c.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-1786882c.flac",
+            "sha256": "8316fa0b0ef9bc035f5e83d484eedc7ab377ea986cc5a3fbee6f16e7be34bb68",
+            "indexText": "la cuisine",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "La cuisine",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-04-w-famille",
+          "file": "e351b07a75137bcb.mp3",
+          "utterance": "la famille",
+          "use": "word",
+          "lesson": "a1-04",
+          "kind": "recording",
+          "sha256": "e351b07a75137bcb666d55c5c3a8d55fe192879b43188f5ab587421d7ad1c194",
+          "bytes": 13791,
+          "seconds": 1.67,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-23205654.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-23205654.flac",
+            "sha256": "5e297b2f0060b74a5a71242e1384293132df721a1668c6f0eb0365043a0d86ae",
+            "indexText": "la famille",
+            "recorded": "2007-09-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "La famille",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-04-w-frere",
+          "file": "cc95651f0afad077.mp3",
+          "utterance": "le frère",
+          "use": "word",
+          "lesson": "a1-04",
+          "kind": "recording",
+          "sha256": "cc95651f0afad0775879c8e5e0949b9264fc2ff98a222c9bffc66fee5d7deb6c",
+          "bytes": 12746,
+          "seconds": 1.51,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-c5156d26.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-c5156d26.flac",
+            "sha256": "662f3fe53a4283e6668af70ae6b67261938eefc9be364ac40d54a1d0402c86d3",
+            "indexText": "le frère",
+            "recorded": "2007-09-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Le frère ?",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-04-w-grand",
+          "file": "900e9c840117f149.mp3",
+          "utterance": "grand",
+          "use": "word",
+          "lesson": "a1-04",
+          "kind": "recording",
+          "sha256": "900e9c840117f149ed043cf6268bb7d71fd2bb94ae0140a3c82c79b419c2336a",
+          "bytes": 8149,
+          "seconds": 0.96,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-d4b27628.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-d4b27628.flac",
+            "sha256": "3c589b27d74cc20412e2045ae0f4c33a3081339f8ae6e0448fa10cd38606e046",
+            "indexText": "grand",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "grand",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a1-04-w-petit",
+          "file": "6331a229771e96ff.mp3",
+          "utterance": "petit",
+          "use": "word",
+          "lesson": "a1-04",
+          "kind": "recording",
+          "sha256": "6331a229771e96ffce9ea53b6f6e97b0e194acfebddad9bf29e38515be982a69",
+          "bytes": 8149,
+          "seconds": 0.95,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-83a7b5a4.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-83a7b5a4.flac",
+            "sha256": "f2fc0326d9d703990100d8a5a9e53baea67ab72717df28b0aa483874ffe4ac57",
+            "indexText": "petit",
+            "recorded": "2006-07-06"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Petit",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-01-w-venir",
+          "file": "a411b7377f5f1f30.mp3",
+          "utterance": "venir",
+          "use": "word",
+          "lesson": "a2-01",
+          "kind": "recording",
+          "sha256": "a411b7377f5f1f301a93b124b6c1a9453e24d4f3f9821a14367eba7bf2c563d1",
+          "bytes": 8776,
+          "seconds": 1.03,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-f435c397.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-f435c397.flac",
+            "sha256": "0849342c5cdd75f00fd4841247ca6fe970d7512e2a2ad585afe922768ed1483b",
+            "indexText": "venir",
+            "recorded": "2006-07-14"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Venir",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-01-w-pouvoir",
+          "file": "fabe9445f86fa399.mp3",
+          "utterance": "pouvoir",
+          "use": "word",
+          "lesson": "a2-01",
+          "kind": "recording",
+          "sha256": "fabe9445f86fa399de308b3f5241c678b37e94ecd5cc5fad66a1c6ba996a7fb1",
+          "bytes": 9821,
+          "seconds": 1.16,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-be7f6ec6.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-be7f6ec6.flac",
+            "sha256": "6a113ba7d25461615ed8dc92e445c854a73aeb3db52b9ce080f3c27cb7b2e88d",
+            "indexText": "pouvoir",
+            "recorded": "2006-07-06"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "POUVOIR",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-01-w-disponible",
+          "file": "084f583d67528196.mp3",
+          "utterance": "disponible",
+          "use": "word",
+          "lesson": "a2-01",
+          "kind": "recording",
+          "sha256": "084f583d67528196fbeae6d3b2a87852fd97d49d7b8d4db089f70cbfc06c611d",
+          "bytes": 10448,
+          "seconds": 1.24,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-23bcdfc3.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-23bcdfc3.flac",
+            "sha256": "0efd8b861c86da26d63a45128905493674c2d917658fc4d38e14a01e77d97d71",
+            "indexText": "disponible",
+            "recorded": "2008-04-21"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "disponible",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "no-commons-file",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-01-w-visiter",
+          "file": "b57db9bea3036bf0.mp3",
+          "utterance": "visiter",
+          "use": "word",
+          "lesson": "a2-01",
+          "kind": "recording",
+          "sha256": "b57db9bea3036bf0684c00632c4c7ebbf335a1216b91d178a8b7f0d0c516b919",
+          "bytes": 10030,
+          "seconds": 1.17,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-300a0915.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-300a0915.flac",
+            "sha256": "038d82378141519ec8785d83e4c8fa5e3a693d4088f061bb804e9339d935fa84",
+            "indexText": "visiter",
+            "recorded": "2006-07-14"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Visiter",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-01-w-heure",
+          "file": "80f077656a18c4b5.mp3",
+          "utterance": "l’heure",
+          "use": "word",
+          "lesson": "a2-01",
+          "kind": "recording",
+          "sha256": "80f077656a18c4b53de81d780bcffcc08a640449a50ad9fd5c17aaba1136bb53",
+          "bytes": 10239,
+          "seconds": 1.21,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-1c82d3c4.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-1c82d3c4.flac",
+            "sha256": "a20015b15512c136539202b273447375e20b5ab7dfd05bd5391cc07bc656779c",
+            "indexText": "l'heure",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "L'heure",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-02-w-montagne",
+          "file": "b875f8c8ee272786.mp3",
+          "utterance": "la montagne",
+          "use": "word",
+          "lesson": "a2-02",
+          "kind": "recording",
+          "sha256": "b875f8c8ee272786719beb407d6964c31f9fc7292b5e8cc29f6f698a3575bc2a",
+          "bytes": 10448,
+          "seconds": 1.24,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-8d856780.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-8d856780.flac",
+            "sha256": "3c14f546b4741324df641be4961c2c5a0a8108d69b027826c8bf76868ea61c4d",
+            "indexText": "la montagne",
+            "recorded": "2006-07-05"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "La montagne.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-02-w-partir",
+          "file": "c135642bc81f9acb.mp3",
+          "utterance": "partir",
+          "use": "word",
+          "lesson": "a2-02",
+          "kind": "recording",
+          "sha256": "c135642bc81f9acb4528966adb187f0ed8181b81b09ce110e0392987e887598d",
+          "bytes": 9403,
+          "seconds": 1.1,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-86489afa.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-86489afa.flac",
+            "sha256": "d5c5a0ef194b6153366770f821b33aa68faa44e37ff410b7c2836f7fe92e5192",
+            "indexText": "partir",
+            "recorded": "2006-07-05"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Partie.",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Partie",
+              "wer": 1
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-02-w-dormir",
+          "file": "40aa1ad3e3f346d6.mp3",
+          "utterance": "dormir",
+          "use": "word",
+          "lesson": "a2-02",
+          "kind": "recording",
+          "sha256": "40aa1ad3e3f346d640a4c8e3a4a4822a972dd34027fa503c7de26993087364ea",
+          "bytes": 8985,
+          "seconds": 1.05,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-b2c8fce9.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-b2c8fce9.flac",
+            "sha256": "b07dcfdd92dbf0d0c20e8a2c2607d09cc59f6bb667b205acc8304fce22deed4f",
+            "indexText": "dormir",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Dormir",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-02-w-fatigue",
+          "file": "c2344b78f762c260.mp3",
+          "utterance": "fatigué",
+          "use": "word",
+          "lesson": "a2-02",
+          "kind": "recording",
+          "sha256": "c2344b78f762c26037f2133b118d1b06a9c848b253c70c73bf3fd01f47a5c3cb",
+          "bytes": 9821,
+          "seconds": 1.15,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-e1e0912f.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-e1e0912f.flac",
+            "sha256": "e47607dfc47e168f971e3526aca349c04d37f4d7052abc9aa3fe3ae0982241df",
+            "indexText": "fatigué",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Fatigué",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-02-w-vue",
+          "file": "7e75140a9a59831c.mp3",
+          "utterance": "la vue",
+          "use": "word",
+          "lesson": "a2-02",
+          "kind": "recording",
+          "sha256": "7e75140a9a59831c7e8a3c746cdee7a05e16b25d03a8ea7b3fecc12b92b1bc77",
+          "bytes": 7731,
+          "seconds": 0.89,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-f57893c7.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-f57893c7.flac",
+            "sha256": "0d307ce374a0db87c43f6e502aa7e10bb218137548257fd9826936a87d940847",
+            "indexText": "la vue",
+            "recorded": "2006-07-14"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Love you.",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "la vue",
+              "wer": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-03-w-loyer",
+          "file": "bf3623fac552a9e7.mp3",
+          "utterance": "le loyer",
+          "use": "word",
+          "lesson": "a2-03",
+          "kind": "recording",
+          "sha256": "bf3623fac552a9e7b091db5db7b635b374f318d7115069ad3f52ad3ef15f3387",
+          "bytes": 9821,
+          "seconds": 1.16,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-fe62addd.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-fe62addd.flac",
+            "sha256": "169d7e51d677fbc4e4e8ec34b8827b1c4ef08bb582ef2fa180c785691b35582b",
+            "indexText": "le loyer",
+            "recorded": "2006-07-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Le loyer.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-03-w-chercher",
+          "file": "95ea7451c8772ee7.mp3",
+          "utterance": "chercher",
+          "use": "word",
+          "lesson": "a2-03",
+          "kind": "recording",
+          "sha256": "95ea7451c8772ee7ece8cb4ab484cf43cb289cfc9f68659d6ce6f8ac0ef586cf",
+          "bytes": 7522,
+          "seconds": 0.88,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-91e21a72.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-91e21a72.flac",
+            "sha256": "1aac210031797e8bca224410127265a2e993cc799b531372cd882f99dc55e474",
+            "indexText": "chercher",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Cherchis !",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Cherchez",
+              "wer": 1
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-03-w-louer",
+          "file": "6ee0ad28a5aaa055.mp3",
+          "utterance": "louer",
+          "use": "word",
+          "lesson": "a2-03",
+          "kind": "recording",
+          "sha256": "6ee0ad28a5aaa055153fc0263c125ab0ec503099d9eb368bbca0f8edd2ff73e6",
+          "bytes": 7522,
+          "seconds": 0.87,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-0d1eaf4d.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-0d1eaf4d.flac",
+            "sha256": "95635b45c35631b2ccf3b2a0d4c3c9b6f7a6127bbaa8c043cdefdc6c626a8741",
+            "indexText": "louer",
+            "recorded": "2006-07-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Louis",
+              "wer": 1,
+              "werNoAccents": 1
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "Louis",
+              "wer": 1
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-03-w-calme",
+          "file": "da99ac5961a5da89.mp3",
+          "utterance": "calme",
+          "use": "word",
+          "lesson": "a2-03",
+          "kind": "recording",
+          "sha256": "da99ac5961a5da89d5ae8a542596ead3202f13d0a698b8774cc0e69e9edc3a96",
+          "bytes": 8985,
+          "seconds": 1.07,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-376cd89f.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-376cd89f.flac",
+            "sha256": "9f4f5fd91e6890283982394362d2df0138663667d0bb45b07fcde52739a915a8",
+            "indexText": "calme",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Calme",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-03-w-lumineux",
+          "file": "5d82786e5fb15dc1.mp3",
+          "utterance": "lumineux",
+          "use": "word",
+          "lesson": "a2-03",
+          "kind": "recording",
+          "sha256": "5d82786e5fb15dc178963249bf4b61bb836bba2f9bf5bb9f47ce8581cf585359",
+          "bytes": 8567,
+          "seconds": 1.01,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-e50d61ef.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-e50d61ef.flac",
+            "sha256": "f9bc0e02e79c2f8c7629e9464232ae275ff05dbb92c8fc1c12ed56c72dbb9857",
+            "indexText": "lumineux",
+            "recorded": "2006-07-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Lumineux.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "a2-03-w-remplir",
+          "file": "e2ef6e9c5eb6f54c.mp3",
+          "utterance": "remplir",
+          "use": "word",
+          "lesson": "a2-03",
+          "kind": "recording",
+          "sha256": "e2ef6e9c5eb6f54c140a199232e524bac808f4cb38766f273cba44970c668c61",
+          "bytes": 8776,
+          "seconds": 1.04,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-ffc6614f.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-ffc6614f.flac",
+            "sha256": "d6f8dc37655facf2cf57051c185bd9dd6c2f1a182520ee60e37a38a822f45602",
+            "indexText": "remplir",
+            "recorded": "2006-07-08"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "remplir.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        }
+      ]
+    },
+    {
+      "pack": "b1-starter",
+      "sources": {
+        "recording": {
+          "title": "Base Audio Libre de Mots Français (fra-balm-voc), Shtooka Project",
+          "creator": "Nicolas Vion",
+          "year": "2006–2007",
+          "license": "CC BY 2.0 FR",
+          "licenseUrl": "https://creativecommons.org/licenses/by/2.0/fr/",
+          "url": "http://shtooka.net/audio-base/fra/",
+          "archive": "https://web.archive.org/web/20241229021857/https://packs.shtooka.net/fra-balm-voc/readme.txt",
+          "mirror": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/",
+          "edits": "FLAC converted to 64 kb/s mono MP3; leading and trailing silence trimmed; level normalized."
+        }
+      },
+      "clips": [
+        {
+          "id": "b1-01-w-retard",
+          "file": "976aeb35a2170d52.mp3",
+          "utterance": "le retard",
+          "use": "word",
+          "lesson": "b1-01",
+          "kind": "recording",
+          "sha256": "976aeb35a2170d52a4ddcd23fd9d3c509b84560f0bb5633f2a082c35d501fe1f",
+          "bytes": 14209,
+          "seconds": 1.7,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-e64e8d43.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-e64e8d43.flac",
+            "sha256": "2cf72e43c0a804a7904610ab73d9a0f2812a5de3c6a433d9e9071971f45f9203",
+            "indexText": "le retard",
+            "recorded": "2007-09-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "le retard",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "different-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-01-w-pourtant",
+          "file": "87fb20eb12c82551.mp3",
+          "utterance": "pourtant",
+          "use": "word",
+          "lesson": "b1-01",
+          "kind": "recording",
+          "sha256": "87fb20eb12c82551f745b0756ab60beaeb9a807d6ed5e2a57cad5162dd250f2d",
+          "bytes": 10656,
+          "seconds": 1.26,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-6d2f38f8.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-6d2f38f8.flac",
+            "sha256": "8347ef4ac84d811bc3dff06e679948ba999c26d7afdf3ed7a53b342c58a4b02a",
+            "indexText": "pourtant",
+            "recorded": "2006-07-06"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Pourtant...",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-01-w-cest-pourquoi",
+          "file": "c6dfc3d2f096e514.mp3",
+          "utterance": "c’est pourquoi",
+          "use": "word",
+          "lesson": "b1-01",
+          "kind": "recording",
+          "sha256": "c6dfc3d2f096e514cadf784de5d94ad4ed73de6943331edd4f98b7f3f7ac3517",
+          "bytes": 13373,
+          "seconds": 1.6,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-bc05d912.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-bc05d912.flac",
+            "sha256": "d42496d733da3e5ad9a2de569fc9a0d1062a0f4299922c5642e39295220671ef",
+            "indexText": "c'est pourquoi",
+            "recorded": "2007-09-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "C'est pourquoi ?",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-02-w-avantage",
+          "file": "15e1663644228057.mp3",
+          "utterance": "l’avantage",
+          "use": "word",
+          "lesson": "b1-02",
+          "kind": "recording",
+          "sha256": "15e166364422805769cc5f8af5581a88cce15dfd4777258edf4fabc4a3043025",
+          "bytes": 11283,
+          "seconds": 1.34,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-02becd6e.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-02becd6e.flac",
+            "sha256": "eb3181e51f17271e9aae5338abd2f4df1dbfa2a2403b9e7a107daf4ce6f52631",
+            "indexText": "l'avantage",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "L'AVENTAGE",
+              "wer": 0.5,
+              "werNoAccents": 0.5
+            },
+            "asrRecheck": {
+              "model": "faster-whisper medium, 1 s padding",
+              "heard": "L'AVANTAGE",
+              "wer": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-02-w-correspondance",
+          "file": "9f621bda89d41791.mp3",
+          "utterance": "la correspondance",
+          "use": "word",
+          "lesson": "b1-02",
+          "kind": "recording",
+          "sha256": "9f621bda89d41791ce59d7bf25138d69e91e3d0b452e4ea4286b62d8e17d250f",
+          "bytes": 12328,
+          "seconds": 1.47,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-4427444a.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-4427444a.flac",
+            "sha256": "cb6463a5707f6eaa807e002a663073b5b2ac0b8f2291fc3a29c856ba4bbe728e",
+            "indexText": "la correspondance",
+            "recorded": "2006-06-10"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "la correspondance.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-02-w-ponctuel",
+          "file": "1d9a673189cf4f8e.mp3",
+          "utterance": "ponctuel",
+          "use": "word",
+          "lesson": "b1-02",
+          "kind": "recording",
+          "sha256": "1d9a673189cf4f8e81560852c435d46e0578046612009c8cce5239f561435359",
+          "bytes": 9194,
+          "seconds": 1.07,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-b2093ea3.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-b2093ea3.flac",
+            "sha256": "a15e9581bd223f8e1c1d3d4e0819e25132f9c772054e37ff209d6e33ad17c8d8",
+            "indexText": "ponctuel",
+            "recorded": "2006-07-06"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "ponctuel.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-02-w-economique",
+          "file": "bf97159c88948657.mp3",
+          "utterance": "économique",
+          "use": "word",
+          "lesson": "b1-02",
+          "kind": "recording",
+          "sha256": "bf97159c8894865747c7e8b0a5590b566ef2559f4757be1a029648c73d8ca85e",
+          "bytes": 14418,
+          "seconds": 1.75,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-55a04eb1.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-55a04eb1.flac",
+            "sha256": "2864ee514d0f45f72a90649c00cfb750640d3ea8393315211901339279937d74",
+            "indexText": "économique",
+            "recorded": "2007-09-04"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Économique",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-02-w-en-revanche",
+          "file": "3d3b116474781b2a.mp3",
+          "utterance": "en revanche",
+          "use": "word",
+          "lesson": "b1-02",
+          "kind": "recording",
+          "sha256": "3d3b116474781b2a4b11ef688428f74b86324b40b3bea6b986be23a2fdc36f20",
+          "bytes": 14418,
+          "seconds": 1.75,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-489df949.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-489df949.flac",
+            "sha256": "6cb34819fc2d84888c15e0860bb89b19082894db3682fd9f2611f1d0593d9df9",
+            "indexText": "en revanche",
+            "recorded": "2007-09-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "en revanche",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        },
+        {
+          "id": "b1-02-w-finalement",
+          "file": "5c3488a691286c80.mp3",
+          "utterance": "finalement",
+          "use": "word",
+          "lesson": "b1-02",
+          "kind": "recording",
+          "sha256": "5c3488a691286c808471fe3c04c1bdd8b0b766a4f4a40f78cbf5dc24214fedb3",
+          "bytes": 9194,
+          "seconds": 1.08,
+          "upstream": {
+            "collection": "fra-balm-voc",
+            "file": "fra-22b13c63.flac",
+            "url": "https://fsi-languages.yojik.eu/audiocollections/detailled/fra-balm-voc/flac/fra-22b13c63.flac",
+            "sha256": "7aeb315e14e6c085bf45c08898d2d10705576950de64b77a8600bd50a70d5b6e",
+            "indexText": "finalement",
+            "recorded": "2006-07-01"
+          },
+          "checks": {
+            "asr": {
+              "model": "faster-whisper small",
+              "heard": "Finalement.",
+              "wer": 0,
+              "werNoAccents": 0
+            },
+            "commons": "same-recording",
+            "listening": "not yet reviewed"
+          }
+        }
+      ]
+    }
+  ]
+}

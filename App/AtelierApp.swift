@@ -116,7 +116,12 @@ struct RootView: View {
         }
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in speech.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { _ in speech.stop() }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { notification in
+            if let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+               reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
+                speech.stop()
+            }
+        }
         #endif
     }
     private var splitNavigation: some View {
@@ -152,8 +157,8 @@ struct RootView: View {
             case .settings: SettingsView()
             }
         }
+        .pronunciationToolbar()
         .toolbar {
-            ToolbarItem { SpeechSpeedPicker() }
             ToolbarItem {
                 Button { search = true } label: { Label(store.t("Look up a word", "查词"), systemImage: "magnifyingglass") }
                     .keyboardShortcut("f", modifiers: .command)
@@ -352,47 +357,82 @@ struct ActivityView: View {
 }
 struct SpeechButtons: View {
     let text: String
+    var concealsSource = false
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    private var source: PronunciationSource { speech.source(for: text) }
+    private var matchesLast: Bool { speech.lastText == text && speech.playbackSource == source }
+    private var canPlay: Bool { speech.canPronounce(text) }
+    private var isPlaying: Bool { matchesLast && (speech.playbackState == .preparing || speech.playbackState == .speaking) }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            Text(playbackCaption)
+                .font(.caption).foregroundStyle(.secondary)
             ViewThatFits(in: .horizontal) {
                 HStack { listenButtons; controlButtons }
+                    .fixedSize(horizontal: true, vertical: false)
                 VStack(alignment: .leading) { HStack { listenButtons }; HStack { controlButtons } }
-            }.buttonStyle(.bordered)
-            switch speech.playbackState {
-            case .idle: EmptyView()
-            case .preparing: Text(store.t("Preparing device voice…", "正在准备设备语音…")).font(.caption)
-            case .speaking: Text(store.t("Speaking with device voice", "正在使用设备语音")).font(.caption).foregroundStyle(.secondary)
-            case .failed(let failure):
-                Text(failure.localizedDescription).font(.footnote).foregroundStyle(.red)
-                Button(store.t("Replay", "重播")) {
-                    if prepareAudio() { speech.replay(speed: requestedSpeed) }
-                }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading) { listenButtons; controlButtons }
             }
-            if speech.availableVoices.isEmpty {
-                Text(store.t("No installed French voice. Download a French voice in device Accessibility / Spoken Content settings, then refresh in Settings.",
-                             "未安装法语语音。请在设备辅助功能的朗读设置中下载法语语音，再到应用设置中刷新。"))
+            if matchesLast, case .failed(let failure) = speech.playbackState {
+                Text(concealsSource ? store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。") : errorMessage(failure))
+                    .font(.footnote).foregroundStyle(.red)
+            } else if !canPlay {
+                Text(store.t("Choose an installed French voice or Automatic in Settings.", "请在设置中选择已安装的法语语音或自动。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
         }
         .accessibilityElement(children: .contain)
-        .onDisappear { speech.stop() }
+        .onChange(of: text) { old, _ in if speech.lastText == old { speech.stop() } }
+    }
+    private var playbackCaption: String {
+        if concealsSource { return isPlaying ? store.t("Playing audio", "正在播放音频") : store.t("Dictation audio", "听写音频") }
+        let name = source == .humanRecording ? store.t("Human recording", "真人录音") : store.t("Device voice", "设备语音")
+        return isPlaying ? store.t("Playing · ", "正在播放 · ") + name : name
+    }
+    private func errorMessage(_ error: PronunciationError) -> String {
+        switch error {
+        case .recordingUnavailable:
+            store.t("This recording could not play. Try Listen again.", "此录音无法播放。请再次尝试播放。")
+        case .missingFrenchVoices:
+            store.t("No French voice installed. See Settings for download instructions.", "未安装法语语音。请查看设置中的下载说明。")
+        case .voiceUnavailable:
+            store.t("The selected voice is unavailable. Choose another voice or Automatic.", "所选语音不可用。请选择其他语音或自动。")
+        default:
+            store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。")
+        }
     }
     @ViewBuilder private var listenButtons: some View {
-        Button { play(requestedSpeed) } label: { Label(store.t("Listen", "听发音"), systemImage: "speaker.wave.2") }
-        Button { play(.slow) } label: { Label(store.t("Slow (0.75×)", "慢速 (0.75×)"), systemImage: "tortoise") }
+        audioButton(store.t("Listen", "听发音"), icon: "speaker.wave.2") { play(store.requestedSpeed) }
+            .disabled(!canPlay)
+        audioButton(store.t("Slow", "慢速"), icon: "tortoise") { play(.slow) }
+            .accessibilityHint(store.t("Plays at 0.75 times without changing your speed setting.", "以 0.75 倍速播放，不更改速度设置。"))
+            .disabled(!canPlay)
     }
     @ViewBuilder private var controlButtons: some View {
-        Button {
-            if prepareAudio() { speech.replay(speed: requestedSpeed) }
-        } label: { Label(store.t("Replay", "重播"), systemImage: "arrow.counterclockwise") }
-        Button { speech.stop() } label: { Label(store.t("Stop", "停止"), systemImage: "stop") }
+        audioButton(store.t("Replay", "重播"), icon: "arrow.counterclockwise") {
+            if prepareAudio() { speech.replay(speed: store.requestedSpeed) }
+        }
+        .disabled(!canPlay || !matchesLast)
+        audioButton(store.t("Stop", "停止"), icon: "stop") { speech.stop() }
+            .disabled(!isPlaying)
+    }
+    private func audioButton(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .labelStyle(.titleAndIcon)
+                .fixedSize(horizontal: true, vertical: false)
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
+        }
+        .buttonStyle(.bordered)
+        .fixedSize(horizontal: true, vertical: false)
     }
     private func play(_ speed: PronunciationSpeed) {
         if prepareAudio() { speech.pronounce(text, speed: speed) }
     }
-    private var requestedSpeed: PronunciationSpeed { PronunciationSpeed(rawValue: store.rate) ?? .normal }
     private func prepareAudio() -> Bool {
         #if os(iOS)
         do {
@@ -404,6 +444,11 @@ struct SpeechButtons: View {
         }
         #endif
         return true
+    }
+}
+extension FrenchPronunciation {
+    func canPronounce(_ text: String) -> Bool {
+        source(for: text) == .humanRecording || availableVoices.contains { $0.id == selectedVoiceID }
     }
 }
 struct SpeechSpeedPicker: View {
@@ -420,6 +465,18 @@ struct SpeechSpeedPicker: View {
         .accessibilityLabel(store.t("Requested playback speed", "请求的朗读速度"))
         .accessibilityValue("\(store.rate.formatted())×")
         .help(store.t("Requested speed; timing varies by voice.", "请求的速度；实际时长因声音而异。"))
+    }
+}
+extension View {
+    @MainActor func pronunciationToolbar() -> some View {
+        toolbar { ToolbarItem { SpeechSpeedPicker() } }
+            .modifier(StopPronunciationOnExit())
+    }
+}
+private struct StopPronunciationOnExit: ViewModifier {
+    @Environment(FrenchPronunciation.self) private var speech
+    func body(content: Content) -> some View {
+        content.onDisappear { speech.stop() }
     }
 }
 struct WordDetail: View {
@@ -443,6 +500,7 @@ struct WordDetail: View {
                 SpeechButtons(text: word.example.plain)
             }
         }.navigationTitle(word.fr)
+            .pronunciationToolbar()
     }
 }
 struct DailyWordView: View {
