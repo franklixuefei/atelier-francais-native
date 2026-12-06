@@ -1,0 +1,289 @@
+import AVFoundation
+import Foundation
+import Testing
+@testable import AtelierSpeech
+
+@Suite @MainActor
+struct FrenchPronunciationTests {
+    private let france = FrenchVoice(id: "france", name: "France", language: "fr-FR", quality: .standard)
+    private let premiumFrance = FrenchVoice(id: "premium-france", name: "France premium", language: "fr-FR", quality: .premium)
+    private let canada = FrenchVoice(id: "canada", name: "Canada", language: "fr-CA", quality: .premium)
+    private let english = FrenchVoice(id: "english", name: "English", language: "en-US", quality: .premium)
+
+    @Test func prefersLocaleAmongEqualQualityAndOnlyExposesFrench() {
+        let driver = FakeSpeechDriver(voices: [english, canada, france, premiumFrance])
+        let speech = FrenchPronunciation(driver: driver)
+        #expect(speech.availableVoices.map(\.id) == [premiumFrance.id, canada.id, france.id])
+        #expect(speech.selectedVoiceID == premiumFrance.id)
+
+        let canadianSpeech = FrenchPronunciation(preferredLocale: "FR_ca", driver: FakeSpeechDriver(voices: driver.voices))
+        #expect(canadianSpeech.availableVoices.map(\.id) == [canada.id, premiumFrance.id, france.id])
+        #expect(canadianSpeech.selectedVoiceID == canada.id)
+    }
+
+    @Test func higherQualityWinsAcrossLocalesUnlessUserChoosesExplicitly() {
+        let enhancedBelgium = FrenchVoice(id: "belgium", name: "Belgium", language: "fr-BE", quality: .enhanced)
+        let driver = FakeSpeechDriver(voices: [france, enhancedBelgium, canada, english])
+        let speech = FrenchPronunciation(driver: driver)
+        #expect(speech.availableVoices.map(\.id) == [canada.id, enhancedBelgium.id, france.id])
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.last?.voiceID == canada.id)
+
+        speech.selectVoice(identifier: france.id)
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.last?.voiceID == france.id)
+        speech.selectVoice(identifier: nil)
+        #expect(speech.selectedVoiceID == canada.id)
+
+        driver.voices = [france, enhancedBelgium, english]
+        speech.refreshVoices()
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.last?.voiceID == enhancedBelgium.id)
+    }
+
+    @Test func choosesAnotherFrenchLocaleButNeverAnotherLanguage() {
+        let driver = FakeSpeechDriver(voices: [english, canada])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.last?.voiceID == canada.id)
+
+        driver.voices = [english]
+        speech.pronounce("Bonjour")
+        #expect(speech.playbackState == .failed(.missingFrenchVoices))
+        #expect(driver.requests.count == 1)
+        #expect(speech.selectedVoiceID == nil)
+    }
+
+    @Test func rejectsMisleadingLanguageTagsAndInvalidPreferredLocale() {
+        let misleading = FrenchVoice(id: "not-french", name: "French", language: "french", quality: .premium)
+        let driver = FakeSpeechDriver(voices: [misleading, english, france])
+        let speech = FrenchPronunciation(preferredLocale: "en-US", driver: driver)
+        #expect(speech.availableVoices == [france])
+        #expect(speech.playbackState == .failed(.invalidFrenchLocale("en-US")))
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.isEmpty)
+    }
+
+    @Test func retainsExplicitChoiceUntilUserRestoresAutomaticSelection() {
+        let driver = FakeSpeechDriver(voices: [france, premiumFrance, canada])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.selectVoice(identifier: canada.id)
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.last?.voiceID == canada.id)
+
+        driver.voices = [france, premiumFrance]
+        speech.refreshVoices()
+        #expect(speech.selectedVoiceID == canada.id)
+        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: canada.id)))
+        speech.replay()
+        #expect(driver.requests.count == 1)
+
+        driver.voices.append(canada)
+        speech.refreshVoices()
+        #expect(speech.playbackState == .idle)
+        #expect(speech.selectedVoiceID == canada.id)
+        speech.selectVoice(identifier: nil)
+        #expect(speech.selectedVoiceID == premiumFrance.id)
+    }
+
+    @Test func refusesExplicitNonFrenchVoiceAndRecoversAfterInstall() {
+        let driver = FakeSpeechDriver(voices: [english])
+        let speech = FrenchPronunciation(driver: driver)
+        #expect(speech.playbackState == .failed(.missingFrenchVoices))
+        driver.voices.append(france)
+        speech.refreshVoices()
+        #expect(speech.playbackState == .idle)
+        speech.selectVoice(identifier: english.id)
+        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: english.id)))
+        speech.pronounce("Bonjour")
+        #expect(driver.requests.isEmpty)
+    }
+
+    @Test func replacementStopAndTerminalEventsRejectStaleCallbacks() throws {
+        let driver = FakeSpeechDriver(voices: [france])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Un mot")
+        let first = try #require(driver.requests.last?.id)
+        #expect(speech.playbackState == .preparing)
+        driver.emit(.started, id: first)
+        #expect(speech.playbackState == .speaking)
+
+        speech.pronounce("Un exemple.")
+        let second = try #require(driver.requests.last?.id)
+        #expect(first != second)
+        for event: SpeechEvent in [.started, .finished, .cancelled] {
+            driver.emit(event, id: first)
+            #expect(speech.playbackState == .preparing)
+        }
+        driver.emit(.started, id: second)
+        #expect(speech.playbackState == .speaking)
+        driver.emit(.finished, id: second)
+        #expect(speech.playbackState == .idle)
+        driver.emit(.started, id: second)
+        #expect(speech.playbackState == .idle)
+
+        speech.replay()
+        let third = try #require(driver.requests.last?.id)
+        speech.stop()
+        for event: SpeechEvent in [.started, .finished, .cancelled] {
+            driver.emit(event, id: third)
+            #expect(speech.playbackState == .idle)
+        }
+    }
+
+    @Test func synchronousStopCancellationCannotOverwriteReplacementState() {
+        let driver = FakeSpeechDriver(voices: [france])
+        driver.cancelSynchronouslyOnStop = true
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Premier")
+        speech.pronounce("Deuxième")
+        #expect(speech.playbackState == .preparing)
+        speech.stop()
+        #expect(speech.playbackState == .idle)
+    }
+
+    @Test func unexpectedCancellationReportsFailureAndReplayRecovers() throws {
+        let driver = FakeSpeechDriver(voices: [france])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Une phrase.", speed: .slow)
+        let id = try #require(driver.requests.last?.id)
+        driver.emit(.cancelled, id: id)
+        #expect(speech.playbackState == .failed(.interrupted))
+        driver.emit(.finished, id: id)
+        #expect(speech.playbackState == .failed(.interrupted))
+        speech.replay()
+        #expect(speech.playbackState == .preparing)
+        #expect(driver.requests.last?.speed == .slow)
+    }
+
+    @Test func emptyInputDoesNotEraseReplayAndReplayUsesNewVoice() {
+        let driver = FakeSpeechDriver(voices: [france, canada])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.replay()
+        #expect(speech.playbackState == .failed(.nothingToReplay))
+        speech.pronounce(" \nUne première phrase.\nUne deuxième phrase. \n", speed: .slow)
+        speech.pronounce(" \n\t")
+        #expect(speech.playbackState == .failed(.emptyText))
+        #expect(driver.requests.count == 1)
+        speech.selectVoice(identifier: canada.id)
+        speech.replay()
+        #expect(driver.requests.last?.text == "Une première phrase.\nUne deuxième phrase.")
+        #expect(driver.requests.last?.speed == .slow)
+        #expect(driver.requests.last?.voiceID == canada.id)
+        #expect(speech.playbackState == .preparing)
+    }
+
+    @Test func voiceDisappearingBetweenCatalogAndSpeakReportsError() {
+        let driver = FakeSpeechDriver(voices: [france])
+        driver.speakError = .voiceUnavailable(identifier: france.id)
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Bonjour")
+        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: france.id)))
+        driver.speakError = nil
+        speech.replay()
+        #expect(speech.playbackState == .preparing)
+    }
+
+    @Test func voiceRefreshDoesNotResetActivePlayback() throws {
+        let driver = FakeSpeechDriver(voices: [france])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Bonjour")
+        let id = try #require(driver.requests.last?.id)
+        driver.emit(.started, id: id)
+        driver.voices.append(premiumFrance)
+        speech.refreshVoices()
+        #expect(speech.playbackState == .speaking)
+        driver.emit(.finished, id: id)
+        #expect(speech.playbackState == .idle)
+    }
+
+    @Test(arguments: PronunciationSpeed.allCases)
+    func selectedSpeedReachesDriverAndNewNativeUtterance(speed: PronunciationSpeed) {
+        let driver = FakeSpeechDriver(voices: [france])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Bonjour", speed: speed)
+        #expect(driver.requests.last?.speed == speed)
+        #expect(speech.lastSpeed == speed)
+
+        let utterance = NativeSpeechDriver.makeUtterance(text: "Bonjour", speed: speed)
+        let expected = min(
+            AVSpeechUtteranceMaximumSpeechRate,
+            max(AVSpeechUtteranceMinimumSpeechRate, AVSpeechUtteranceDefaultSpeechRate * Float(speed.rawValue))
+        )
+        #expect(abs(utterance.rate - expected) < 0.0001)
+        #expect(utterance.rate >= AVSpeechUtteranceMinimumSpeechRate)
+        #expect(utterance.rate <= AVSpeechUtteranceMaximumSpeechRate)
+        if speed == .normal {
+            #expect(utterance.rate == AVSpeechUtteranceDefaultSpeechRate)
+        } else if speed.rawValue < 1 {
+            #expect(utterance.rate < AVSpeechUtteranceDefaultSpeechRate)
+        } else {
+            #expect(utterance.rate > AVSpeechUtteranceDefaultSpeechRate)
+        }
+    }
+
+    @Test func replayOverrideCreatesNewRequestAndPreservesExistingUtteranceRate() throws {
+        let driver = FakeSpeechDriver(voices: [france])
+        let speech = FrenchPronunciation(driver: driver)
+        speech.replay(speed: .fast)
+        #expect(speech.playbackState == .failed(.nothingToReplay))
+        speech.pronounce("Une phrase.", speed: .slow)
+        let firstID = try #require(driver.requests.last?.id)
+        driver.emit(.started, id: firstID)
+        let firstUtterance = NativeSpeechDriver.makeUtterance(text: "Une phrase.", speed: .slow)
+        let originalRate = firstUtterance.rate
+
+        let selectedSpeed: PronunciationSpeed = .fast
+        #expect(driver.requests.count == 1)
+        #expect(speech.playbackState == .speaking)
+        speech.replay(speed: selectedSpeed)
+        #expect(driver.requests.last?.id != firstID)
+        #expect(driver.requests.last?.text == "Une phrase.")
+        #expect(driver.requests.last?.speed == .fast)
+        #expect(speech.lastSpeed == .fast)
+        #expect(firstUtterance.rate == originalRate)
+        driver.emit(.cancelled, id: firstID)
+        #expect(speech.playbackState == .preparing)
+        speech.replay()
+        #expect(driver.requests.last?.speed == .fast)
+    }
+}
+
+@MainActor
+private final class FakeSpeechDriver: SpeechDriver {
+    struct Request {
+        let id: UUID
+        let text: String
+        let voiceID: String
+        let speed: PronunciationSpeed
+    }
+
+    var onEvent: (@MainActor (UUID, SpeechEvent) -> Void)?
+    var voices: [FrenchVoice]
+    var requests: [Request] = []
+    var speakError: PronunciationError?
+    var cancelSynchronouslyOnStop = false
+    private var activeID: UUID?
+
+    init(voices: [FrenchVoice]) {
+        self.voices = voices
+    }
+
+    func installedVoices() -> [FrenchVoice] { voices }
+
+    func speak(text: String, voiceID: String, speed: PronunciationSpeed, requestID: UUID) throws(PronunciationError) {
+        if let speakError { throw speakError }
+        requests.append(Request(id: requestID, text: text, voiceID: voiceID, speed: speed))
+        activeID = requestID
+    }
+
+    func stop() {
+        let id = activeID
+        activeID = nil
+        if cancelSynchronouslyOnStop, let id { onEvent?(id, .cancelled) }
+    }
+
+    func emit(_ event: SpeechEvent, id: UUID) {
+        onEvent?(id, event)
+    }
+}

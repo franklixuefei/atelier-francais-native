@@ -1,0 +1,4181 @@
+{
+  "lessons": [
+    {
+      "id": "b1-starter/b1-01",
+      "level": "B1",
+      "number": 1,
+      "title": "Un colis qui n’arrive pas",
+      "topic": {
+        "en": "Sorting out a delivery problem",
+        "zh": "解决快递问题"
+      },
+      "practises": {
+        "en": "Following a customer-service call, picking out what went wrong and what is offered, and explaining which solution you would choose.",
+        "zh": "读懂一通客服电话，找出出了什么问题、对方提出了什么方案，并说明你会选择哪个方案。"
+      },
+      "wordCount": 11,
+      "words": [
+        {
+          "id": "b1-starter/b1-01:colis",
+          "fr": "colis",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "parcel, package",
+            "zh": "包裹"
+          },
+          "example": {
+            "fr": "Mon colis devait arriver mardi.",
+            "en": "My parcel was supposed to arrive on Tuesday.",
+            "zh": "我的包裹本该星期二到。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:livraison",
+          "fr": "livraison",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "delivery",
+            "zh": "送货；投递"
+          },
+          "example": {
+            "fr": "La livraison est gratuite à partir de cinquante euros.",
+            "en": "Delivery is free for orders over fifty euros.",
+            "zh": "满五十欧元免费送货。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:commande",
+          "fr": "commande",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "order (purchase)",
+            "zh": "订单"
+          },
+          "example": {
+            "fr": "J’ai passé la commande il y a dix jours.",
+            "en": "I placed the order ten days ago.",
+            "zh": "我十天前下的订单。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:delai",
+          "fr": "délai",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "time allowed, lead time",
+            "zh": "期限；所需时间"
+          },
+          "example": {
+            "fr": "Le délai de livraison est de trois jours.",
+            "en": "Delivery takes three days.",
+            "zh": "送货需要三天。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:retard",
+          "fr": "retard",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "delay, lateness",
+            "zh": "延误；迟到"
+          },
+          "example": {
+            "fr": "Le transporteur s’excuse pour le retard.",
+            "en": "The carrier apologises for the delay.",
+            "zh": "承运商为延误道歉。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:abime",
+          "fr": "abîmé",
+          "feminine": "abîmée",
+          "pos": "adj",
+          "meaning": {
+            "en": "damaged",
+            "zh": "损坏的"
+          },
+          "example": {
+            "fr": "La boîte est arrivée abîmée.",
+            "en": "The box arrived damaged.",
+            "zh": "盒子送到时已经坏了。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:echange",
+          "fr": "échange",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "m",
+          "meaning": {
+            "en": "exchange, replacement",
+            "zh": "换货；交换"
+          },
+          "example": {
+            "fr": "Le vendeur propose un échange.",
+            "en": "The seller offers an exchange.",
+            "zh": "卖家提出换货。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:remboursement",
+          "fr": "remboursement",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "refund",
+            "zh": "退款"
+          },
+          "example": {
+            "fr": "Je préfère un remboursement complet.",
+            "en": "I would rather have a full refund.",
+            "zh": "我更希望全额退款。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:reclamation",
+          "fr": "réclamation",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "complaint, claim",
+            "zh": "投诉；索赔"
+          },
+          "example": {
+            "fr": "Vous pouvez faire une réclamation en ligne.",
+            "en": "You can make a complaint online.",
+            "zh": "您可以在网上投诉。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:pourtant",
+          "fr": "pourtant",
+          "pos": "adv",
+          "meaning": {
+            "en": "yet, however",
+            "zh": "然而；可是"
+          },
+          "example": {
+            "fr": "Le site promet une livraison rapide ; pourtant, j’attends toujours.",
+            "en": "The website promises fast delivery; yet I’m still waiting.",
+            "zh": "网站承诺快速送货；可是我还在等。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-01:cest-pourquoi",
+          "fr": "c’est pourquoi",
+          "pos": "expr",
+          "meaning": {
+            "en": "that’s why",
+            "zh": "所以；正因如此"
+          },
+          "example": {
+            "fr": "La boîte est abîmée, c’est pourquoi je demande un échange.",
+            "en": "The box is damaged; that’s why I’m asking for an exchange.",
+            "zh": "盒子坏了，所以我要求换货。"
+          }
+        }
+      ],
+      "text": {
+        "title": "Un colis qui n’arrive pas",
+        "paragraphs": [
+          [
+            {
+              "fr": "— Service client, bonjour. Je vous écoute.",
+              "en": "— Customer service, good morning. How can I help?",
+              "zh": "——客服中心，您好。请讲。"
+            },
+            {
+              "fr": "— Bonjour. J’ai passé une [[commande|commande]] le 3 mars, mais mon [[colis|colis]] n’est toujours pas arrivé.",
+              "en": "— Hello. I placed an order on 3 March, but my parcel still hasn’t arrived.",
+              "zh": "——您好。我三月三日下了订单，可包裹到现在还没到。"
+            },
+            {
+              "fr": "Le site annonçait un [[délai|delai]] de trois jours ; [[pourtant|pourtant]], j’attends depuis une semaine.",
+              "en": "The website said it would take three days; yet I’ve been waiting for a week.",
+              "zh": "网站上写的是三天送达；可是我已经等了一个星期。"
+            }
+          ],
+          [
+            {
+              "fr": "— Je suis désolé pour ce [[retard|retard]]. D’après le suivi, la [[livraison|livraison]] a eu lieu hier, chez votre voisin.",
+              "en": "— I’m sorry about the delay. According to the tracking, it was delivered yesterday, to your neighbour.",
+              "zh": "——很抱歉耽误了。根据物流信息，包裹昨天已经送到您邻居家了。"
+            },
+            {
+              "fr": "— Chez mon voisin ? Il me l’a apporté ce matin : la boîte est [[abîmée|abime]] et le vase à l’intérieur est cassé.",
+              "en": "— To my neighbour? He brought it round this morning: the box is damaged and the vase inside is broken.",
+              "zh": "——送到我邻居家？他今天早上给我送来了：盒子坏了，里面的花瓶也碎了。"
+            }
+          ],
+          [
+            {
+              "fr": "— Dans ce cas, je vous propose deux solutions : un [[échange|echange]] avec un nouveau vase, livré en quarante-huit heures, ou un [[remboursement|remboursement]] complet.",
+              "en": "— In that case, I can offer you two solutions: an exchange for a new vase, delivered within forty-eight hours, or a full refund.",
+              "zh": "——这样的话，我给您两个方案：换一个新花瓶，四十八小时内送到；或者全额退款。"
+            },
+            {
+              "fr": "— C’est un cadeau pour l’anniversaire de ma sœur, samedi, [[c’est pourquoi|cest-pourquoi]] je préfère l’échange.",
+              "en": "— It’s a present for my sister’s birthday on Saturday, which is why I’d prefer the exchange.",
+              "zh": "——这是送给我姐姐星期六过生日的礼物，所以我更想换货。"
+            },
+            {
+              "fr": "— Très bien. J’enregistre votre [[réclamation|reclamation]] et vous allez recevoir un e-mail de confirmation.",
+              "en": "— Very well. I’m logging your complaint and you’ll receive a confirmation e-mail.",
+              "zh": "——好的。我记下您的投诉，您会收到一封确认邮件。"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "devoir",
+        "pouvoir",
+        "vouloir",
+        "choisir"
+      ],
+      "selfCheck": [
+        {
+          "id": "key-points",
+          "prompt": {
+            "en": "Note the key points of the call: the problem, what really happened to the parcel, and the two solutions offered.",
+            "zh": "找出这通电话的要点：问题是什么，包裹实际上怎么了，以及客服提出的两个方案。"
+          },
+          "model": {
+            "fr": "Le colis n’est pas arrivé dans le délai annoncé. En fait, il a été livré chez le voisin, mais la boîte est abîmée et le vase est cassé. Le service client propose un échange livré en quarante-huit heures ou un remboursement complet.",
+            "en": "The parcel didn’t arrive in the time stated. In fact, it was delivered to the neighbour, but the box is damaged and the vase is broken. Customer service offers an exchange delivered within 48 hours or a full refund.",
+            "zh": "包裹没有在承诺的时间内送到。实际上它被送到了邻居家，但盒子坏了，花瓶也碎了。客服提出四十八小时内换货或全额退款。"
+          }
+        },
+        {
+          "id": "explain-choice",
+          "prompt": {
+            "en": "If you were the customer, would you choose the exchange or the refund? Explain your choice in three or four connected sentences, using {d’abord}, {pourtant} or {c’est pourquoi}.",
+            "zh": "如果你是这位顾客，你会选择换货还是退款？用三四个连贯的句子说明理由，试着用上 {d’abord}、{pourtant} 或 {c’est pourquoi}。"
+          },
+          "model": {
+            "fr": "À sa place, je choisirais le remboursement. D’abord, le nouveau vase n’arrivera peut-être pas avant samedi. L’échange semble rapide ; pourtant, le premier colis avait déjà du retard. C’est pourquoi je préfère demander un remboursement et acheter un cadeau dans un magasin près de chez moi.",
+            "en": "In the customer’s place, I would choose the refund. First, the new vase might not arrive before Saturday. The exchange sounds quick; yet the first parcel was already late. That’s why I’d rather ask for a refund and buy a present in a shop near home.",
+            "zh": "如果我是这位顾客，我会选择退款。首先，新花瓶可能星期六之前到不了。换货听起来很快；可是第一个包裹就已经晚了。所以我宁愿退款，在家附近的商店买一份礼物。"
+          }
+        }
+      ],
+      "grammar": [],
+      "packId": "b1-starter",
+      "revision": 1
+    },
+    {
+      "id": "b1-starter/b1-02",
+      "level": "B1",
+      "number": 2,
+      "title": "Train ou covoiturage ?",
+      "topic": {
+        "en": "Choosing how to travel",
+        "zh": "选择出行方式"
+      },
+      "practises": {
+        "en": "Comparing two ways to travel, weighing advantages and drawbacks, and justifying a decision with {en revanche} and {finalement}.",
+        "zh": "比较两种出行方式，权衡优缺点，并用 {en revanche} 和 {finalement} 说明自己的决定。"
+      },
+      "wordCount": 10,
+      "words": [
+        {
+          "id": "b1-starter/b1-02:trajet",
+          "fr": "trajet",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "journey, trip (from A to B)",
+            "zh": "路程；行程"
+          },
+          "example": {
+            "fr": "Le trajet dure trois heures en train.",
+            "en": "The journey takes three hours by train.",
+            "zh": "坐火车路程要三个小时。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:covoiturage",
+          "fr": "covoiturage",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "carpooling, car-sharing",
+            "zh": "拼车"
+          },
+          "example": {
+            "fr": "Le covoiturage coûte moins cher que le train.",
+            "en": "Carpooling costs less than the train.",
+            "zh": "拼车比坐火车便宜。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:avantage",
+          "fr": "avantage",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "m",
+          "meaning": {
+            "en": "advantage",
+            "zh": "优点；好处"
+          },
+          "example": {
+            "fr": "Le grand avantage du train, c’est le confort.",
+            "en": "The big advantage of the train is comfort.",
+            "zh": "火车最大的优点是舒适。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:inconvenient",
+          "fr": "inconvénient",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "m",
+          "meaning": {
+            "en": "drawback, disadvantage",
+            "zh": "缺点；不便"
+          },
+          "example": {
+            "fr": "L’inconvénient, c’est le prix du billet.",
+            "en": "The drawback is the price of the ticket.",
+            "zh": "缺点是票价。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:correspondance",
+          "fr": "correspondance",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "connection (change of train or bus)",
+            "zh": "换乘；中转"
+          },
+          "example": {
+            "fr": "Il y a une correspondance à Lyon.",
+            "en": "There’s a connection in Lyon.",
+            "zh": "在里昂需要换乘。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:ponctuel",
+          "fr": "ponctuel",
+          "feminine": "ponctuelle",
+          "pos": "adj",
+          "meaning": {
+            "en": "punctual, on time",
+            "zh": "准时的"
+          },
+          "example": {
+            "fr": "Le conducteur n’est pas toujours ponctuel.",
+            "en": "The driver isn’t always on time.",
+            "zh": "司机不总是准时。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:economique",
+          "fr": "économique",
+          "feminine": "économique",
+          "pos": "adj",
+          "meaning": {
+            "en": "economical, cheap",
+            "zh": "经济的；省钱的"
+          },
+          "example": {
+            "fr": "C’est la solution la plus économique.",
+            "en": "It’s the cheapest option.",
+            "zh": "这是最省钱的办法。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:reservation",
+          "fr": "réservation",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "booking, reservation",
+            "zh": "预订"
+          },
+          "example": {
+            "fr": "La réservation est remboursable jusqu’à la veille.",
+            "en": "The booking can be refunded until the day before.",
+            "zh": "预订在前一天之前可以退款。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:en-revanche",
+          "fr": "en revanche",
+          "pos": "expr",
+          "meaning": {
+            "en": "on the other hand",
+            "zh": "另一方面；相反"
+          },
+          "example": {
+            "fr": "Le train est rapide ; en revanche, il est cher.",
+            "en": "The train is fast; on the other hand, it’s expensive.",
+            "zh": "火车快；但另一方面，它很贵。"
+          }
+        },
+        {
+          "id": "b1-starter/b1-02:finalement",
+          "fr": "finalement",
+          "pos": "adv",
+          "meaning": {
+            "en": "in the end, finally",
+            "zh": "最后；终于"
+          },
+          "example": {
+            "fr": "Finalement, j’ai choisi le train.",
+            "en": "In the end, I chose the train.",
+            "zh": "最后，我选择了火车。"
+          }
+        }
+      ],
+      "text": {
+        "title": "Train ou covoiturage ?",
+        "paragraphs": [
+          [
+            {
+              "fr": "Samedi prochain, Inès doit aller à Marseille pour le mariage de sa cousine.",
+              "en": "Next Saturday, Inès has to go to Marseille for her cousin’s wedding.",
+              "zh": "下个星期六，伊奈斯要去马赛参加表姐的婚礼。"
+            },
+            {
+              "fr": "Elle hésite entre le train et le [[covoiturage|covoiturage]], alors elle compare les deux solutions avec son ami Malik.",
+              "en": "She can’t decide between the train and carpooling, so she compares the two options with her friend Malik.",
+              "zh": "她在火车和拼车之间犹豫不决，于是和朋友马利克一起比较这两个方案。"
+            }
+          ],
+          [
+            {
+              "fr": "« Le train est confortable et en général [[ponctuel|ponctuel]], mais il y a une [[correspondance|correspondance]] à Lyon et le billet coûte quatre-vingt-dix euros. »",
+              "en": "“The train is comfortable and usually on time, but there’s a connection in Lyon and the ticket costs ninety euros.”",
+              "zh": "“火车舒服，一般也准时，但要在里昂换乘，票价九十欧元。”"
+            },
+            {
+              "fr": "« Le covoiturage est plus [[économique|economique]] : trente-cinq euros, et le [[trajet|trajet]] est direct. »",
+              "en": "“Carpooling is cheaper: thirty-five euros, and the journey is direct.”",
+              "zh": "“拼车更省钱：三十五欧元，而且是直达的。”"
+            },
+            {
+              "fr": "« [[En revanche|en-revanche]], si le conducteur annule, tu n’as plus de solution le jour même », répond Malik.",
+              "en": "“On the other hand, if the driver cancels, you have no way to get there on the day,” Malik replies.",
+              "zh": "“但另一方面，如果司机取消，当天你就没有别的办法了。”马利克回答。"
+            }
+          ],
+          [
+            {
+              "fr": "Inès réfléchit : l’[[avantage|avantage]] du covoiturage, c’est le prix ; l’[[inconvénient|inconvenient]], c’est le risque.",
+              "en": "Inès thinks it over: the advantage of carpooling is the price; the drawback is the risk.",
+              "zh": "伊奈斯想了想：拼车的优点是价格，缺点是风险。"
+            },
+            {
+              "fr": "Comme elle ne peut pas arriver en retard au mariage, elle fait une [[réservation|reservation]] dans le train de 7 h 12.",
+              "en": "As she can’t be late for the wedding, she books a seat on the 7:12 train.",
+              "zh": "因为婚礼不能迟到，她预订了七点十二分的火车。"
+            },
+            {
+              "fr": "[[Finalement|finalement]], elle paie plus cher, mais elle part tranquille.",
+              "en": "In the end, she pays more, but she sets off with peace of mind.",
+              "zh": "最后，她多花了钱，但出发时心里很踏实。"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "prendre",
+        "partir",
+        "reflechir",
+        "venir"
+      ],
+      "selfCheck": [
+        {
+          "id": "key-points",
+          "prompt": {
+            "en": "List the key points: the two options, one advantage and one drawback of each, and what Inès decides.",
+            "zh": "列出要点：两个选项、各自的一个优点和一个缺点，以及伊奈斯的决定。"
+          },
+          "model": {
+            "fr": "Inès compare le train et le covoiturage. Le train est confortable et ponctuel, mais il est cher et il y a une correspondance. Le covoiturage est économique et direct ; en revanche, le conducteur peut annuler. Finalement, elle réserve le train pour ne pas arriver en retard.",
+            "en": "Inès compares the train and carpooling. The train is comfortable and on time, but it’s expensive and there’s a connection. Carpooling is cheap and direct; on the other hand, the driver may cancel. In the end, she books the train so as not to be late.",
+            "zh": "伊奈斯比较了火车和拼车。火车舒适、准时，但贵，而且要换乘。拼车省钱、直达；但另一方面，司机可能会取消。最后，她订了火车，以免迟到。"
+          }
+        },
+        {
+          "id": "explain-choice",
+          "prompt": {
+            "en": "For an important event, which option would you choose? Explain in three or four connected sentences, using {en revanche}, {c’est pourquoi} or {finalement}.",
+            "zh": "如果是一个重要的场合，你会选哪种方式？用三四个连贯的句子说明理由，试着用上 {en revanche}、{c’est pourquoi} 或 {finalement}。"
+          },
+          "model": {
+            "fr": "Pour un événement important, je choisirais aussi le train. Le covoiturage est plus économique ; en revanche, on dépend d’une seule personne. Si le conducteur annule, on risque de manquer le mariage. C’est pourquoi je préfère payer un peu plus et partir tranquille.",
+            "en": "For an important event, I would also choose the train. Carpooling is cheaper; on the other hand, you depend on one person. If the driver cancels, you might miss the wedding. That’s why I’d rather pay a little more and travel with peace of mind.",
+            "zh": "如果是重要的场合，我也会选火车。拼车更省钱；但另一方面，你得依赖一个人。如果司机取消，你可能会错过婚礼。所以我宁愿多花一点钱，安心出发。"
+          }
+        }
+      ],
+      "grammar": [],
+      "packId": "b1-starter",
+      "revision": 1
+    },
+    {
+      "id": "original/a1-01",
+      "level": "A1",
+      "number": 1,
+      "title": "Bonjour, je m’appelle Léa",
+      "topic": {
+        "en": "Meeting someone",
+        "zh": "初次见面"
+      },
+      "practises": {
+        "en": "Greeting someone and saying your name, where you live and which languages you speak.",
+        "zh": "打招呼，说出自己的名字、住在哪里以及会说哪些语言。"
+      },
+      "wordCount": 10,
+      "words": [
+        {
+          "id": "original/a1-01:bonjour",
+          "fr": "bonjour",
+          "pos": "interj",
+          "meaning": {
+            "en": "hello, good morning",
+            "zh": "你好；早上好"
+          },
+          "example": {
+            "fr": "Bonjour, je m’appelle Léa.",
+            "en": "Hello, my name is Léa.",
+            "zh": "你好，我叫莱娅。"
+          }
+        },
+        {
+          "id": "original/a1-01:prenom",
+          "fr": "prénom",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "first name",
+            "zh": "名字（名）"
+          },
+          "example": {
+            "fr": "Quel est ton prénom ?",
+            "en": "What is your first name?",
+            "zh": "你叫什么名字？"
+          }
+        },
+        {
+          "id": "original/a1-01:ami",
+          "fr": "ami",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "m",
+          "meaning": {
+            "en": "friend (male)",
+            "zh": "朋友（男）"
+          },
+          "example": {
+            "fr": "Paul est mon ami.",
+            "en": "Paul is my friend.",
+            "zh": "保罗是我的朋友。"
+          },
+          "tags": [
+            "person-m"
+          ]
+        },
+        {
+          "id": "original/a1-01:ville",
+          "fr": "ville",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "town, city",
+            "zh": "城市"
+          },
+          "example": {
+            "fr": "J’habite dans une petite ville.",
+            "en": "I live in a small town.",
+            "zh": "我住在一座小城市。"
+          }
+        },
+        {
+          "id": "original/a1-01:habiter",
+          "fr": "habiter",
+          "pos": "verb",
+          "verb": "habiter",
+          "meaning": {
+            "en": "to live (somewhere)",
+            "zh": "居住"
+          },
+          "example": {
+            "fr": "Tu habites à Lyon ?",
+            "en": "Do you live in Lyon?",
+            "zh": "你住在里昂吗？"
+          }
+        },
+        {
+          "id": "original/a1-01:parler",
+          "fr": "parler",
+          "pos": "verb",
+          "verb": "parler",
+          "meaning": {
+            "en": "to speak",
+            "zh": "说（语言）"
+          },
+          "example": {
+            "fr": "Je parle un peu français.",
+            "en": "I speak a little French.",
+            "zh": "我会说一点法语。"
+          }
+        },
+        {
+          "id": "original/a1-01:pays",
+          "fr": "pays",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "country",
+            "zh": "国家"
+          },
+          "example": {
+            "fr": "La Chine est un grand pays.",
+            "en": "China is a big country.",
+            "zh": "中国是一个大国。"
+          }
+        },
+        {
+          "id": "original/a1-01:enchante",
+          "fr": "enchanté",
+          "pos": "adj",
+          "feminine": "enchantée",
+          "meaning": {
+            "en": "pleased to meet you; delighted",
+            "zh": "很高兴认识你；非常高兴"
+          },
+          "example": {
+            "fr": "Enchanté, Marc !",
+            "en": "Nice to meet you, Marc!",
+            "zh": "很高兴认识你，马克！"
+          }
+        },
+        {
+          "id": "original/a1-01:etudiante",
+          "fr": "étudiante",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "f",
+          "meaning": {
+            "en": "student (female, university)",
+            "zh": "女大学生"
+          },
+          "example": {
+            "fr": "Léa est étudiante à Paris.",
+            "en": "Léa is a student in Paris.",
+            "zh": "莱娅是巴黎的大学生。"
+          }
+        },
+        {
+          "id": "original/a1-01:langue",
+          "fr": "langue",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "language",
+            "zh": "语言"
+          },
+          "example": {
+            "fr": "Le français est une belle langue.",
+            "en": "French is a beautiful language.",
+            "zh": "法语是一门美丽的语言。"
+          }
+        }
+      ],
+      "text": {
+        "title": "Bonjour, je m’appelle Léa",
+        "paragraphs": [
+          [
+            {
+              "fr": "[[Bonjour|bonjour]] ! Je m’appelle Léa.",
+              "en": "Hello! My name is Léa.",
+              "zh": "你好！我叫莱娅。"
+            },
+            {
+              "fr": "Je suis [[étudiante|etudiante]] et j’[[habite|habiter]] à Lyon, une grande [[ville|ville]] de France.",
+              "en": "I’m a student and I live in Lyon, a big city in France.",
+              "zh": "我是大学生，住在法国的大城市里昂。"
+            },
+            {
+              "fr": "Je [[parle|parler]] français et un peu anglais.",
+              "en": "I speak French and a little English.",
+              "zh": "我会说法语，也会说一点英语。"
+            }
+          ],
+          [
+            {
+              "fr": "Aujourd’hui, je rencontre Wei, un [[ami|ami]] de mon frère.",
+              "en": "Today I’m meeting Wei, a friend of my brother’s.",
+              "zh": "今天我要见魏，他是我哥哥的朋友。"
+            },
+            {
+              "fr": "Son [[pays|pays]], c’est la Chine, mais il habite à Lyon depuis un an.",
+              "en": "His country is China, but he has lived in Lyon for a year.",
+              "zh": "他的祖国是中国，但他已经在里昂住了一年。"
+            },
+            {
+              "fr": "Il parle chinois, anglais et français !",
+              "en": "He speaks Chinese, English and French!",
+              "zh": "他会说中文、英语和法语！"
+            }
+          ],
+          [
+            {
+              "fr": "« [[Enchanté|enchante]], Léa. Quel joli [[prénom|prenom]] ! »",
+              "en": "“Nice to meet you, Léa. What a pretty first name!”",
+              "zh": "“很高兴认识你，莱娅。多好听的名字！”"
+            },
+            {
+              "fr": "« Enchantée, Wei. Tu aimes Lyon ? »",
+              "en": "“Nice to meet you, Wei. Do you like Lyon?”",
+              "zh": "“很高兴认识你，魏。你喜欢里昂吗？”"
+            },
+            {
+              "fr": "« Oui, beaucoup. Et le français est une belle [[langue|langue]]. »",
+              "en": "“Yes, a lot. And French is a beautiful language.”",
+              "zh": "“是的，非常喜欢。而且法语是一门美丽的语言。”"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "etre",
+        "parler",
+        "habiter",
+        "aimer"
+      ],
+      "grammar": [
+        "present-group1",
+        "etre-avoir",
+        "gender",
+        "questions"
+      ],
+      "packId": "original",
+      "revision": 1
+    },
+    {
+      "id": "original/a1-02",
+      "level": "A1",
+      "number": 2,
+      "title": "Au marché",
+      "topic": {
+        "en": "At the market",
+        "zh": "在市场"
+      },
+      "practises": {
+        "en": "Buying food at a market: asking prices and saying what you want.",
+        "zh": "在市场买食物：问价格，说出想要什么。"
+      },
+      "wordCount": 8,
+      "words": [
+        {
+          "id": "original/a1-02:marche",
+          "fr": "marché",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "market",
+            "zh": "市场"
+          },
+          "example": {
+            "fr": "Le samedi, je vais au marché.",
+            "en": "On Saturdays, I go to the market.",
+            "zh": "每周六我去市场。"
+          },
+          "tags": [
+            "place",
+            "visit-place",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a1-02:pomme",
+          "fr": "pomme",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "apple",
+            "zh": "苹果"
+          },
+          "example": {
+            "fr": "Je voudrais un kilo de pommes.",
+            "en": "I’d like a kilo of apples.",
+            "zh": "我想要一公斤苹果。"
+          },
+          "tags": [
+            "food-count",
+            "salad-item"
+          ]
+        },
+        {
+          "id": "original/a1-02:fromage",
+          "fr": "fromage",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "cheese",
+            "zh": "奶酪"
+          },
+          "example": {
+            "fr": "Ce fromage est très bon.",
+            "en": "This cheese is very good.",
+            "zh": "这块奶酪很好吃。"
+          },
+          "tags": [
+            "food-mass"
+          ]
+        },
+        {
+          "id": "original/a1-02:pain",
+          "fr": "pain",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "bread",
+            "zh": "面包"
+          },
+          "example": {
+            "fr": "J’achète du pain le matin.",
+            "en": "I buy bread in the morning.",
+            "zh": "我早上买面包。"
+          },
+          "tags": [
+            "food-mass"
+          ]
+        },
+        {
+          "id": "original/a1-02:tomate",
+          "fr": "tomate",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "tomato",
+            "zh": "西红柿"
+          },
+          "example": {
+            "fr": "Les tomates sont rouges et mûres.",
+            "en": "The tomatoes are red and ripe.",
+            "zh": "西红柿又红又熟。"
+          },
+          "tags": [
+            "food-count",
+            "salad-item"
+          ]
+        },
+        {
+          "id": "original/a1-02:acheter",
+          "fr": "acheter",
+          "pos": "verb",
+          "verb": "acheter",
+          "meaning": {
+            "en": "to buy",
+            "zh": "买"
+          },
+          "example": {
+            "fr": "Nous achetons des fruits.",
+            "en": "We buy fruit.",
+            "zh": "我们买水果。"
+          }
+        },
+        {
+          "id": "original/a1-02:combien",
+          "fr": "combien",
+          "pos": "adv",
+          "meaning": {
+            "en": "how much, how many",
+            "zh": "多少"
+          },
+          "example": {
+            "fr": "C’est combien, le melon ?",
+            "en": "How much is the melon?",
+            "zh": "这个甜瓜多少钱？"
+          }
+        },
+        {
+          "id": "original/a1-02:frais",
+          "fr": "frais",
+          "pos": "adj",
+          "feminine": "fraîche",
+          "meaning": {
+            "en": "fresh; cool",
+            "zh": "新鲜的；凉爽的"
+          },
+          "example": {
+            "fr": "Les œufs sont frais.",
+            "en": "The eggs are fresh.",
+            "zh": "鸡蛋很新鲜。"
+          },
+          "tags": [
+            "food-quality"
+          ]
+        }
+      ],
+      "text": {
+        "title": "Au marché",
+        "paragraphs": [
+          [
+            {
+              "fr": "Le samedi matin, Hugo va au [[marché|marche]] avec sa sœur, Camille.",
+              "en": "On Saturday mornings, Hugo goes to the market with his sister, Camille.",
+              "zh": "每周六上午，于戈和姐姐卡米耶一起去市场。"
+            },
+            {
+              "fr": "Il fait beau et il y a beaucoup de monde.",
+              "en": "The weather is nice and there are lots of people.",
+              "zh": "天气很好，人很多。"
+            },
+            {
+              "fr": "Sur les étals, il y a des [[tomates|tomate]], des [[pommes|pomme]], du [[pain|pain]] et du [[fromage|fromage]].",
+              "en": "On the stalls there are tomatoes, apples, bread and cheese.",
+              "zh": "摊位上有西红柿、苹果、面包和奶酪。"
+            }
+          ],
+          [
+            {
+              "fr": "« Bonjour, madame ! Les pommes sont [[fraîches|frais]] ? » demande Camille.",
+              "en": "“Hello, madam! Are the apples fresh?” Camille asks.",
+              "zh": "“您好，女士！苹果新鲜吗？”卡米耶问。"
+            },
+            {
+              "fr": "« Oui, très fraîches. Elles viennent de la ferme. »",
+              "en": "“Yes, very fresh. They come from the farm.”",
+              "zh": "“是的，非常新鲜，是从农场来的。”"
+            },
+            {
+              "fr": "« C’est [[combien|combien]], le kilo ? » « Trois euros. »",
+              "en": "“How much is it per kilo?” “Three euros.”",
+              "zh": "“一公斤多少钱？”“三欧元。”"
+            }
+          ],
+          [
+            {
+              "fr": "Hugo [[achète|acheter]] un kilo de pommes et une baguette.",
+              "en": "Hugo buys a kilo of apples and a baguette.",
+              "zh": "于戈买了一公斤苹果和一根法棍。"
+            },
+            {
+              "fr": "Camille choisit un petit fromage de chèvre.",
+              "en": "Camille chooses a small goat’s cheese.",
+              "zh": "卡米耶挑了一块小山羊奶酪。"
+            },
+            {
+              "fr": "Ils rentrent à la maison, contents.",
+              "en": "They head home, happy.",
+              "zh": "他们高高兴兴地回家了。"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "acheter",
+        "aller",
+        "choisir",
+        "etre"
+      ],
+      "grammar": [
+        "partitive",
+        "contractions",
+        "adjective-agreement",
+        "present-group2"
+      ],
+      "packId": "original",
+      "revision": 1
+    },
+    {
+      "id": "original/a1-03",
+      "level": "A1",
+      "number": 3,
+      "title": "Au café",
+      "topic": {
+        "en": "At the café",
+        "zh": "在咖啡馆"
+      },
+      "practises": {
+        "en": "Ordering drinks and food in a café and asking for the bill.",
+        "zh": "在咖啡馆点饮料和食物，并请求结账。"
+      },
+      "wordCount": 10,
+      "words": [
+        {
+          "id": "original/a1-03:cafe",
+          "fr": "café",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "coffee; café",
+            "zh": "咖啡；咖啡馆"
+          },
+          "example": {
+            "fr": "Un café, s’il vous plaît.",
+            "en": "A coffee, please.",
+            "zh": "请来一杯咖啡。"
+          },
+          "tags": [
+            "drink",
+            "hot-drink",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a1-03:the",
+          "fr": "thé",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "tea",
+            "zh": "茶"
+          },
+          "example": {
+            "fr": "Tu préfères le thé ou le café ?",
+            "en": "Do you prefer tea or coffee?",
+            "zh": "你更喜欢茶还是咖啡？"
+          },
+          "tags": [
+            "drink",
+            "hot-drink"
+          ]
+        },
+        {
+          "id": "original/a1-03:eau",
+          "fr": "eau",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "f",
+          "meaning": {
+            "en": "water",
+            "zh": "水"
+          },
+          "example": {
+            "fr": "Je voudrais une bouteille d’eau.",
+            "en": "I’d like a bottle of water.",
+            "zh": "我想要一瓶水。"
+          },
+          "tags": [
+            "drink"
+          ]
+        },
+        {
+          "id": "original/a1-03:croissant",
+          "fr": "croissant",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "croissant",
+            "zh": "羊角面包"
+          },
+          "example": {
+            "fr": "Le matin, je mange un croissant.",
+            "en": "In the morning, I eat a croissant.",
+            "zh": "早上我吃一个羊角面包。"
+          },
+          "tags": [
+            "food-count"
+          ]
+        },
+        {
+          "id": "original/a1-03:addition",
+          "fr": "addition",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "f",
+          "meaning": {
+            "en": "the bill (in a café or restaurant)",
+            "zh": "账单"
+          },
+          "example": {
+            "fr": "L’addition, s’il vous plaît !",
+            "en": "The bill, please!",
+            "zh": "请结账！"
+          }
+        },
+        {
+          "id": "original/a1-03:table",
+          "fr": "table",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "table",
+            "zh": "桌子"
+          },
+          "example": {
+            "fr": "Cette table est libre ?",
+            "en": "Is this table free?",
+            "zh": "这张桌子空着吗？"
+          }
+        },
+        {
+          "id": "original/a1-03:serveur",
+          "fr": "serveur",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "waiter",
+            "zh": "服务员"
+          },
+          "example": {
+            "fr": "Le serveur arrive avec les boissons.",
+            "en": "The waiter arrives with the drinks.",
+            "zh": "服务员端着饮料过来了。"
+          }
+        },
+        {
+          "id": "original/a1-03:prendre",
+          "fr": "prendre",
+          "pos": "verb",
+          "verb": "prendre",
+          "meaning": {
+            "en": "to take; to have (food or drink)",
+            "zh": "拿；（点）吃喝"
+          },
+          "example": {
+            "fr": "Je prends un chocolat chaud.",
+            "en": "I’ll have a hot chocolate.",
+            "zh": "我要一杯热巧克力。"
+          }
+        },
+        {
+          "id": "original/a1-03:vouloir",
+          "fr": "vouloir",
+          "pos": "verb",
+          "verb": "vouloir",
+          "meaning": {
+            "en": "to want",
+            "zh": "想要"
+          },
+          "example": {
+            "fr": "Vous voulez du sucre ?",
+            "en": "Would you like sugar?",
+            "zh": "您要糖吗？"
+          }
+        },
+        {
+          "id": "original/a1-03:chaud",
+          "fr": "chaud",
+          "pos": "adj",
+          "feminine": "chaude",
+          "meaning": {
+            "en": "hot, warm",
+            "zh": "热的"
+          },
+          "example": {
+            "fr": "Attention, le thé est chaud !",
+            "en": "Careful, the tea is hot!",
+            "zh": "小心，茶很烫！"
+          },
+          "tags": [
+            "drink-quality"
+          ]
+        }
+      ],
+      "text": {
+        "title": "Au café",
+        "paragraphs": [
+          [
+            {
+              "fr": "Il est huit heures.",
+              "en": "It’s eight o’clock.",
+              "zh": "现在是八点。"
+            },
+            {
+              "fr": "Nina et Omar entrent dans un petit [[café|cafe]] près de la gare.",
+              "en": "Nina and Omar go into a small café near the station.",
+              "zh": "妮娜和奥马尔走进车站附近的一家小咖啡馆。"
+            },
+            {
+              "fr": "Ils choisissent une [[table|table]] à côté de la fenêtre.",
+              "en": "They choose a table by the window.",
+              "zh": "他们选了一张靠窗的桌子。"
+            }
+          ],
+          [
+            {
+              "fr": "Le [[serveur|serveur]] arrive : « Bonjour ! Qu’est-ce que vous [[prenez|prendre]] ? »",
+              "en": "The waiter comes over: “Hello! What will you have?”",
+              "zh": "服务员走过来：“你们好！你们要点什么？”"
+            },
+            {
+              "fr": "« Un [[thé|the]] et un [[croissant|croissant]], s’il vous plaît », dit Nina.",
+              "en": "“A tea and a croissant, please,” says Nina.",
+              "zh": "“请来一杯茶和一个羊角面包。”妮娜说。"
+            },
+            {
+              "fr": "Omar [[veut|vouloir]] un café et une bouteille d’[[eau|eau]].",
+              "en": "Omar wants a coffee and a bottle of water.",
+              "zh": "奥马尔要一杯咖啡和一瓶水。"
+            }
+          ],
+          [
+            {
+              "fr": "Le thé est très [[chaud|chaud]] et le croissant est délicieux.",
+              "en": "The tea is very hot and the croissant is delicious.",
+              "zh": "茶很烫，羊角面包很好吃。"
+            },
+            {
+              "fr": "Après le petit-déjeuner, Omar demande l’[[addition|addition]].",
+              "en": "After breakfast, Omar asks for the bill.",
+              "zh": "吃完早餐，奥马尔请服务员结账。"
+            },
+            {
+              "fr": "« Ça fait sept euros, monsieur. »",
+              "en": "“That’s seven euros, sir.”",
+              "zh": "“一共七欧元，先生。”"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "prendre",
+        "vouloir",
+        "entrer",
+        "choisir",
+        "manger"
+      ],
+      "grammar": [
+        "indefinite",
+        "present-group3",
+        "questions",
+        "partitive"
+      ],
+      "packId": "original",
+      "revision": 1
+    },
+    {
+      "id": "original/a1-04",
+      "level": "A1",
+      "number": 4,
+      "title": "La maison de Sofia",
+      "topic": {
+        "en": "Home and family",
+        "zh": "家与家人"
+      },
+      "practises": {
+        "en": "Describing a home and family: rooms, sizes and who lives there.",
+        "zh": "描述住所和家人：房间、大小以及谁住在那里。"
+      },
+      "wordCount": 9,
+      "words": [
+        {
+          "id": "original/a1-04:maison",
+          "fr": "maison",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "house, home",
+            "zh": "房子；家"
+          },
+          "example": {
+            "fr": "Notre maison a un petit jardin.",
+            "en": "Our house has a small garden.",
+            "zh": "我们家的房子有一个小花园。"
+          },
+          "tags": [
+            "place",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a1-04:chambre",
+          "fr": "chambre",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "bedroom",
+            "zh": "卧室"
+          },
+          "example": {
+            "fr": "Ma chambre est au premier étage.",
+            "en": "My bedroom is on the first floor (one floor up).",
+            "zh": "我的卧室在二楼。"
+          },
+          "tags": [
+            "room"
+          ]
+        },
+        {
+          "id": "original/a1-04:cuisine",
+          "fr": "cuisine",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "kitchen; cooking",
+            "zh": "厨房；烹饪"
+          },
+          "example": {
+            "fr": "Papa prépare le dîner dans la cuisine.",
+            "en": "Dad is making dinner in the kitchen.",
+            "zh": "爸爸在厨房做晚饭。"
+          },
+          "tags": [
+            "room"
+          ]
+        },
+        {
+          "id": "original/a1-04:jardin",
+          "fr": "jardin",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "garden",
+            "zh": "花园"
+          },
+          "example": {
+            "fr": "Les enfants jouent dans le jardin.",
+            "en": "The children play in the garden.",
+            "zh": "孩子们在花园里玩。"
+          }
+        },
+        {
+          "id": "original/a1-04:famille",
+          "fr": "famille",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "family",
+            "zh": "家庭；家人"
+          },
+          "example": {
+            "fr": "J’aime passer du temps en famille.",
+            "en": "I like spending time with my family.",
+            "zh": "我喜欢和家人一起度过时光。"
+          }
+        },
+        {
+          "id": "original/a1-04:frere",
+          "fr": "frère",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "brother",
+            "zh": "兄弟"
+          },
+          "example": {
+            "fr": "Mon frère a douze ans.",
+            "en": "My brother is twelve.",
+            "zh": "我弟弟十二岁。"
+          },
+          "tags": [
+            "person-m"
+          ]
+        },
+        {
+          "id": "original/a1-04:soeur",
+          "fr": "sœur",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "sister",
+            "zh": "姐妹"
+          },
+          "example": {
+            "fr": "Ma sœur aime lire.",
+            "en": "My sister likes reading.",
+            "zh": "我姐姐喜欢读书。"
+          }
+        },
+        {
+          "id": "original/a1-04:grand",
+          "fr": "grand",
+          "pos": "adj",
+          "feminine": "grande",
+          "meaning": {
+            "en": "big, tall",
+            "zh": "大的；高的"
+          },
+          "example": {
+            "fr": "La cuisine est grande et claire.",
+            "en": "The kitchen is big and bright.",
+            "zh": "厨房又大又亮。"
+          },
+          "tags": [
+            "thing-quality"
+          ]
+        },
+        {
+          "id": "original/a1-04:petit",
+          "fr": "petit",
+          "pos": "adj",
+          "feminine": "petite",
+          "meaning": {
+            "en": "small, little",
+            "zh": "小的"
+          },
+          "example": {
+            "fr": "C’est une petite chambre.",
+            "en": "It’s a small bedroom.",
+            "zh": "这是一间小卧室。"
+          },
+          "tags": [
+            "thing-quality"
+          ]
+        }
+      ],
+      "text": {
+        "title": "La maison de Sofia",
+        "paragraphs": [
+          [
+            {
+              "fr": "Sofia habite avec sa [[famille|famille]] dans une [[maison|maison]] à Nantes.",
+              "en": "Sofia lives with her family in a house in Nantes.",
+              "zh": "索菲娅和家人住在南特的一座房子里。"
+            },
+            {
+              "fr": "La maison n’est pas très [[grande|grand]], mais elle est jolie.",
+              "en": "The house isn’t very big, but it’s pretty.",
+              "zh": "房子不太大，但很漂亮。"
+            },
+            {
+              "fr": "En bas, il y a une [[cuisine|cuisine]] et un salon.",
+              "en": "Downstairs, there’s a kitchen and a living room.",
+              "zh": "楼下有厨房和客厅。"
+            },
+            {
+              "fr": "En haut, il y a trois [[chambres|chambre]].",
+              "en": "Upstairs, there are three bedrooms.",
+              "zh": "楼上有三间卧室。"
+            }
+          ],
+          [
+            {
+              "fr": "Sofia a une [[petite|petit]] chambre avec une fenêtre sur le [[jardin|jardin]].",
+              "en": "Sofia has a small bedroom with a window onto the garden.",
+              "zh": "索菲娅有一间小卧室，窗户朝向花园。"
+            },
+            {
+              "fr": "Son [[frère|frere]], Léo, a douze ans.",
+              "en": "Her brother, Léo, is twelve.",
+              "zh": "她的弟弟莱奥十二岁。"
+            },
+            {
+              "fr": "Il joue au foot dans le jardin.",
+              "en": "He plays football in the garden.",
+              "zh": "他在花园里踢足球。"
+            },
+            {
+              "fr": "Sa [[sœur|soeur]], Inès, finit ses devoirs dans la cuisine.",
+              "en": "Her sister, Inès, is finishing her homework in the kitchen.",
+              "zh": "她的姐姐伊内丝正在厨房里把作业做完。"
+            }
+          ],
+          [
+            {
+              "fr": "Le soir, toute la famille dîne ensemble.",
+              "en": "In the evening, the whole family has dinner together.",
+              "zh": "晚上，全家人一起吃晚饭。"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "avoir",
+        "finir",
+        "jouer",
+        "habiter"
+      ],
+      "grammar": [
+        "possessives",
+        "adjective-agreement",
+        "negation",
+        "definite"
+      ],
+      "packId": "original",
+      "revision": 1
+    },
+    {
+      "id": "original/a2-01",
+      "level": "A2",
+      "number": 1,
+      "title": "Organiser une visite",
+      "topic": {
+        "en": "Arranging a visit",
+        "zh": "安排一次见面"
+      },
+      "practises": {
+        "en": "Arranging to meet: suggesting a place and time and saying when you are free.",
+        "zh": "约定见面：提议地点和时间，说明自己什么时候有空。"
+      },
+      "wordCount": 10,
+      "words": [
+        {
+          "id": "original/a2-01:rendez-vous",
+          "fr": "rendez-vous",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "appointment, meeting",
+            "zh": "约会；约定"
+          },
+          "example": {
+            "fr": "On a rendez-vous samedi à dix heures.",
+            "en": "We’re meeting on Saturday at ten.",
+            "zh": "我们约好周六十点见。"
+          }
+        },
+        {
+          "id": "original/a2-01:musee",
+          "fr": "musée",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "museum",
+            "zh": "博物馆"
+          },
+          "example": {
+            "fr": "Le musée ouvre à neuf heures.",
+            "en": "The museum opens at nine.",
+            "zh": "博物馆九点开门。"
+          },
+          "tags": [
+            "place",
+            "visit-place",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a2-01:gare",
+          "fr": "gare",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "train station",
+            "zh": "火车站"
+          },
+          "example": {
+            "fr": "Je t’attends devant la gare.",
+            "en": "I’ll wait for you in front of the station.",
+            "zh": "我在火车站门口等你。"
+          },
+          "tags": [
+            "place",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a2-01:billet",
+          "fr": "billet",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "ticket",
+            "zh": "票"
+          },
+          "example": {
+            "fr": "J’ai déjà les billets.",
+            "en": "I already have the tickets.",
+            "zh": "我已经有票了。"
+          },
+          "tags": [
+            "carry-object"
+          ]
+        },
+        {
+          "id": "original/a2-01:venir",
+          "fr": "venir",
+          "pos": "verb",
+          "verb": "venir",
+          "meaning": {
+            "en": "to come",
+            "zh": "来"
+          },
+          "example": {
+            "fr": "Tu viens avec nous dimanche ?",
+            "en": "Are you coming with us on Sunday?",
+            "zh": "你周日和我们一起来吗？"
+          }
+        },
+        {
+          "id": "original/a2-01:pouvoir",
+          "fr": "pouvoir",
+          "pos": "verb",
+          "verb": "pouvoir",
+          "meaning": {
+            "en": "can, to be able to",
+            "zh": "能够；可以"
+          },
+          "example": {
+            "fr": "Est-ce que tu peux venir vers midi ?",
+            "en": "Can you come around noon?",
+            "zh": "你中午左右能来吗？"
+          }
+        },
+        {
+          "id": "original/a2-01:disponible",
+          "fr": "disponible",
+          "pos": "adj",
+          "feminine": "disponible",
+          "meaning": {
+            "en": "available, free (not busy)",
+            "zh": "有空的"
+          },
+          "example": {
+            "fr": "Je suis disponible le matin.",
+            "en": "I’m free in the morning.",
+            "zh": "我上午有空。"
+          },
+          "tags": [
+            "person-state"
+          ]
+        },
+        {
+          "id": "original/a2-01:semaine",
+          "fr": "semaine",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "week",
+            "zh": "星期；周"
+          },
+          "example": {
+            "fr": "La semaine prochaine, je travaille beaucoup.",
+            "en": "Next week, I’m working a lot.",
+            "zh": "下周我的工作很多。"
+          }
+        },
+        {
+          "id": "original/a2-01:visiter",
+          "fr": "visiter",
+          "pos": "verb",
+          "verb": "visiter",
+          "meaning": {
+            "en": "to visit (a place)",
+            "zh": "参观"
+          },
+          "example": {
+            "fr": "Nous voulons visiter le vieux quartier.",
+            "en": "We want to visit the old quarter.",
+            "zh": "我们想参观老城区。"
+          }
+        },
+        {
+          "id": "original/a2-01:heure",
+          "fr": "heure",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "f",
+          "meaning": {
+            "en": "hour; time (o’clock)",
+            "zh": "小时；点钟"
+          },
+          "example": {
+            "fr": "À quelle heure part le train ?",
+            "en": "What time does the train leave?",
+            "zh": "火车几点出发？"
+          }
+        }
+      ],
+      "text": {
+        "title": "Organiser une visite",
+        "paragraphs": [
+          [
+            {
+              "fr": "Salut Mathis ! Je [[viens|venir]] à Bordeaux la [[semaine|semaine]] prochaine pour mon travail.",
+              "en": "Hi Mathis! I’m coming to Bordeaux next week for work.",
+              "zh": "嗨，马蒂斯！下周我要去波尔多出差。"
+            },
+            {
+              "fr": "Est-ce que tu es [[disponible|disponible]] samedi ?",
+              "en": "Are you free on Saturday?",
+              "zh": "你周六有空吗？"
+            },
+            {
+              "fr": "J’aimerais [[visiter|visiter]] le [[musée|musee]] des Beaux-Arts avec toi.",
+              "en": "I’d like to visit the Fine Arts museum with you.",
+              "zh": "我想和你一起参观美术馆。"
+            },
+            {
+              "fr": "Mon train arrive à la [[gare|gare]] vers dix [[heures|heure]].",
+              "en": "My train gets into the station around ten.",
+              "zh": "我的火车大约十点到站。"
+            }
+          ],
+          [
+            {
+              "fr": "Coucou Clara ! Samedi, je suis libre toute la journée.",
+              "en": "Hey Clara! On Saturday I’m free all day.",
+              "zh": "嘿，克拉拉！周六我一整天都有空。"
+            },
+            {
+              "fr": "Je [[peux|pouvoir]] venir te chercher à la gare.",
+              "en": "I can come and pick you up at the station.",
+              "zh": "我可以去火车站接你。"
+            },
+            {
+              "fr": "Pour le musée, je propose d’acheter les [[billets|billet]] en ligne : c’est moins cher.",
+              "en": "For the museum, I suggest buying the tickets online: it’s cheaper.",
+              "zh": "博物馆的票，我建议在网上买，这样更便宜。"
+            },
+            {
+              "fr": "Ensuite, on peut déjeuner au bord de la Garonne.",
+              "en": "Afterwards, we can have lunch by the Garonne.",
+              "zh": "然后我们可以在加龙河边吃午饭。"
+            },
+            {
+              "fr": "Alors, [[rendez-vous|rendez-vous]] samedi à dix heures, devant la gare ?",
+              "en": "So, shall we meet on Saturday at ten, in front of the station?",
+              "zh": "那么，周六十点在火车站前见？"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "venir",
+        "pouvoir",
+        "visiter",
+        "arriver",
+        "reflechir"
+      ],
+      "grammar": [
+        "questions",
+        "present-group3",
+        "contractions",
+        "present-group2"
+      ],
+      "packId": "original",
+      "revision": 1
+    },
+    {
+      "id": "original/a2-02",
+      "level": "A2",
+      "number": 2,
+      "title": "Un week-end à la montagne",
+      "topic": {
+        "en": "A weekend in the mountains",
+        "zh": "山中周末"
+      },
+      "practises": {
+        "en": "Talking about a weekend in the mountains: leaving, hiking, tiredness and the view.",
+        "zh": "谈论山中周末：出发、徒步、疲惫和风景。"
+      },
+      "wordCount": 9,
+      "words": [
+        {
+          "id": "original/a2-02:montagne",
+          "fr": "montagne",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "mountain; the mountains",
+            "zh": "山；山区"
+          },
+          "example": {
+            "fr": "Nous passons nos vacances à la montagne.",
+            "en": "We spend our holidays in the mountains.",
+            "zh": "我们在山区度假。"
+          },
+          "tags": [
+            "place"
+          ]
+        },
+        {
+          "id": "original/a2-02:week-end",
+          "fr": "week-end",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "weekend",
+            "zh": "周末"
+          },
+          "example": {
+            "fr": "Ce week-end, il pleut.",
+            "en": "It’s raining this weekend.",
+            "zh": "这个周末下雨。"
+          }
+        },
+        {
+          "id": "original/a2-02:sac",
+          "fr": "sac",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "bag",
+            "zh": "包"
+          },
+          "example": {
+            "fr": "Mon sac est trop lourd.",
+            "en": "My bag is too heavy.",
+            "zh": "我的包太重了。"
+          }
+        },
+        {
+          "id": "original/a2-02:randonnee",
+          "fr": "randonnée",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "hike",
+            "zh": "徒步旅行"
+          },
+          "example": {
+            "fr": "La randonnée dure trois heures.",
+            "en": "The hike takes three hours.",
+            "zh": "这次徒步要三个小时。"
+          }
+        },
+        {
+          "id": "original/a2-02:partir",
+          "fr": "partir",
+          "pos": "verb",
+          "verb": "partir",
+          "meaning": {
+            "en": "to leave, to set off",
+            "zh": "出发；离开"
+          },
+          "example": {
+            "fr": "Nous partons tôt le matin.",
+            "en": "We leave early in the morning.",
+            "zh": "我们早上很早出发。"
+          },
+          "tags": [
+            "leave"
+          ]
+        },
+        {
+          "id": "original/a2-02:dormir",
+          "fr": "dormir",
+          "pos": "verb",
+          "verb": "dormir",
+          "meaning": {
+            "en": "to sleep",
+            "zh": "睡觉"
+          },
+          "example": {
+            "fr": "Je dors mal quand il fait chaud.",
+            "en": "I sleep badly when it’s hot.",
+            "zh": "天热的时候我睡不好。"
+          },
+          "tags": [
+            "sleep"
+          ]
+        },
+        {
+          "id": "original/a2-02:fatigue",
+          "fr": "fatigué",
+          "pos": "adj",
+          "feminine": "fatiguée",
+          "meaning": {
+            "en": "tired",
+            "zh": "累的"
+          },
+          "example": {
+            "fr": "Après la randonnée, je suis fatigué.",
+            "en": "After the hike, I’m tired.",
+            "zh": "徒步之后我很累。"
+          },
+          "tags": [
+            "person-state"
+          ]
+        },
+        {
+          "id": "original/a2-02:refuge",
+          "fr": "refuge",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "mountain hut",
+            "zh": "山间小屋"
+          },
+          "example": {
+            "fr": "Le refuge est ouvert en été.",
+            "en": "The mountain hut is open in summer.",
+            "zh": "山间小屋夏天开放。"
+          },
+          "tags": [
+            "place",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a2-02:vue",
+          "fr": "vue",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "view",
+            "zh": "景色"
+          },
+          "example": {
+            "fr": "Quelle belle vue !",
+            "en": "What a beautiful view!",
+            "zh": "多美的景色啊！"
+          }
+        }
+      ],
+      "text": {
+        "title": "Un week-end à la montagne",
+        "paragraphs": [
+          [
+            {
+              "fr": "Le [[week-end|week-end]] dernier, Yanis et ses amis sont [[partis|partir]] à la [[montagne|montagne]].",
+              "en": "Last weekend, Yanis and his friends went off to the mountains.",
+              "zh": "上周末，亚尼斯和朋友们去了山里。"
+            },
+            {
+              "fr": "Ils ont pris le train vendredi soir et ils ont [[dormi|dormir]] dans un petit [[refuge|refuge]].",
+              "en": "They took the train on Friday evening and slept in a small mountain hut.",
+              "zh": "他们周五晚上坐火车出发，在一间小山屋里过夜。"
+            }
+          ],
+          [
+            {
+              "fr": "Samedi, ils ont fait une longue [[randonnée|randonnee]] de cinq heures.",
+              "en": "On Saturday, they went on a long five-hour hike.",
+              "zh": "周六，他们进行了五个小时的长途徒步。"
+            },
+            {
+              "fr": "Le [[sac|sac]] de Yanis était lourd, mais la [[vue|vue]] au sommet était magnifique !",
+              "en": "Yanis’s bag was heavy, but the view from the top was magnificent!",
+              "zh": "亚尼斯的包很重，但山顶的景色美极了！"
+            },
+            {
+              "fr": "Le soir, tout le monde était [[fatigué|fatigue]] mais content.",
+              "en": "In the evening, everyone was tired but happy.",
+              "zh": "晚上，大家都很累，但很开心。"
+            }
+          ],
+          [
+            {
+              "fr": "Ils ont mangé une soupe chaude et ils ont joué aux cartes.",
+              "en": "They ate a hot soup and played cards.",
+              "zh": "他们喝了热汤，还打了牌。"
+            },
+            {
+              "fr": "Dimanche, ils sont rentrés en ville.",
+              "en": "On Sunday, they went back to town.",
+              "zh": "周日，他们回到了城里。"
+            },
+            {
+              "fr": "Yanis veut déjà repartir le mois prochain.",
+              "en": "Yanis already wants to go again next month.",
+              "zh": "亚尼斯已经想下个月再去了。"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "partir",
+        "dormir",
+        "marcher",
+        "reussir",
+        "faire"
+      ],
+      "grammar": [
+        "passe-compose",
+        "etre-avoir",
+        "adjective-agreement",
+        "present-group3"
+      ],
+      "packId": "original",
+      "revision": 1
+    },
+    {
+      "id": "original/a2-03",
+      "level": "A2",
+      "number": 3,
+      "title": "Chercher un appartement",
+      "topic": {
+        "en": "Looking for an apartment",
+        "zh": "找公寓"
+      },
+      "practises": {
+        "en": "Looking for a flat: the rent, the neighbourhood and what a place is like.",
+        "zh": "找公寓：房租、街区以及房子的情况。"
+      },
+      "wordCount": 10,
+      "words": [
+        {
+          "id": "original/a2-03:appartement",
+          "fr": "appartement",
+          "pos": "noun",
+          "article": "l'",
+          "gender": "m",
+          "meaning": {
+            "en": "apartment, flat",
+            "zh": "公寓"
+          },
+          "example": {
+            "fr": "Je cherche un appartement près du centre.",
+            "en": "I’m looking for an apartment near the centre.",
+            "zh": "我在找市中心附近的公寓。"
+          },
+          "tags": [
+            "place",
+            "meeting-point"
+          ]
+        },
+        {
+          "id": "original/a2-03:loyer",
+          "fr": "loyer",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "rent",
+            "zh": "房租"
+          },
+          "example": {
+            "fr": "Le loyer est de 650 euros par mois.",
+            "en": "The rent is 650 euros a month.",
+            "zh": "房租每月 650 欧元。"
+          }
+        },
+        {
+          "id": "original/a2-03:quartier",
+          "fr": "quartier",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "neighbourhood, district",
+            "zh": "街区"
+          },
+          "example": {
+            "fr": "C’est un quartier calme et vert.",
+            "en": "It’s a quiet, green neighbourhood.",
+            "zh": "这是一个安静、绿树成荫的街区。"
+          },
+          "tags": [
+            "place",
+            "visit-place"
+          ]
+        },
+        {
+          "id": "original/a2-03:chercher",
+          "fr": "chercher",
+          "pos": "verb",
+          "verb": "chercher",
+          "meaning": {
+            "en": "to look for",
+            "zh": "寻找"
+          },
+          "example": {
+            "fr": "Nous cherchons une colocation.",
+            "en": "We’re looking for a flatshare.",
+            "zh": "我们在找合租房。"
+          }
+        },
+        {
+          "id": "original/a2-03:louer",
+          "fr": "louer",
+          "pos": "verb",
+          "verb": "louer",
+          "meaning": {
+            "en": "to rent",
+            "zh": "租"
+          },
+          "example": {
+            "fr": "Ils louent un studio meublé.",
+            "en": "They rent a furnished studio.",
+            "zh": "他们租了一间带家具的单间公寓。"
+          }
+        },
+        {
+          "id": "original/a2-03:calme",
+          "fr": "calme",
+          "pos": "adj",
+          "feminine": "calme",
+          "meaning": {
+            "en": "quiet, calm",
+            "zh": "安静的"
+          },
+          "example": {
+            "fr": "La rue est très calme le soir.",
+            "en": "The street is very quiet in the evening.",
+            "zh": "晚上这条街很安静。"
+          },
+          "tags": [
+            "thing-quality"
+          ]
+        },
+        {
+          "id": "original/a2-03:lumineux",
+          "fr": "lumineux",
+          "pos": "adj",
+          "feminine": "lumineuse",
+          "meaning": {
+            "en": "bright, full of light",
+            "zh": "明亮的"
+          },
+          "example": {
+            "fr": "Le salon est grand et lumineux.",
+            "en": "The living room is big and bright.",
+            "zh": "客厅又大又明亮。"
+          },
+          "tags": [
+            "thing-quality"
+          ]
+        },
+        {
+          "id": "original/a2-03:cle",
+          "fr": "clé",
+          "pos": "noun",
+          "article": "la",
+          "gender": "f",
+          "meaning": {
+            "en": "key",
+            "zh": "钥匙"
+          },
+          "example": {
+            "fr": "Voici les clés de l’appartement.",
+            "en": "Here are the keys to the apartment.",
+            "zh": "这是公寓的钥匙。"
+          },
+          "tags": [
+            "carry-object"
+          ]
+        },
+        {
+          "id": "original/a2-03:voisin",
+          "fr": "voisin",
+          "pos": "noun",
+          "article": "le",
+          "gender": "m",
+          "meaning": {
+            "en": "neighbour (male)",
+            "zh": "邻居（男）"
+          },
+          "example": {
+            "fr": "Mon voisin est très sympathique.",
+            "en": "My neighbour is very friendly.",
+            "zh": "我的邻居很友善。"
+          },
+          "tags": [
+            "person-m"
+          ]
+        },
+        {
+          "id": "original/a2-03:remplir",
+          "fr": "remplir",
+          "pos": "verb",
+          "verb": "remplir",
+          "meaning": {
+            "en": "to fill in, to fill",
+            "zh": "填写；装满"
+          },
+          "example": {
+            "fr": "Vous devez remplir ce dossier.",
+            "en": "You need to fill in this application.",
+            "zh": "您需要填写这份申请材料。"
+          }
+        }
+      ],
+      "text": {
+        "title": "Chercher un appartement",
+        "paragraphs": [
+          [
+            {
+              "fr": "Amélie travaille à Lille depuis septembre.",
+              "en": "Amélie has been working in Lille since September.",
+              "zh": "阿梅莉从九月起在里尔工作。"
+            },
+            {
+              "fr": "Elle [[cherche|chercher]] un [[appartement|appartement]], parce que sa chambre en colocation est trop petite.",
+              "en": "She’s looking for an apartment because her room in a flatshare is too small.",
+              "zh": "她在找公寓，因为她合租的房间太小了。"
+            },
+            {
+              "fr": "Samedi, elle visite un deux-pièces dans un [[quartier|quartier]] [[calme|calme]], près d’un parc.",
+              "en": "On Saturday, she views a two-room flat in a quiet neighbourhood, near a park.",
+              "zh": "周六，她去看了一套两居室，在公园附近一个安静的街区。"
+            }
+          ],
+          [
+            {
+              "fr": "Le salon est [[lumineux|lumineux]] et la cuisine est équipée.",
+              "en": "The living room is bright and the kitchen is equipped.",
+              "zh": "客厅很明亮，厨房设备齐全。"
+            },
+            {
+              "fr": "Le [[loyer|loyer]] est un peu cher, mais l’appartement est à dix minutes de son bureau.",
+              "en": "The rent is a little expensive, but the apartment is ten minutes from her office.",
+              "zh": "房租有点贵，但公寓离她的办公室只有十分钟。"
+            },
+            {
+              "fr": "Le [[voisin|voisin]] du dessus est musicien : il joue du piano le soir.",
+              "en": "The upstairs neighbour is a musician: he plays the piano in the evening.",
+              "zh": "楼上的邻居是音乐家，他晚上弹钢琴。"
+            }
+          ],
+          [
+            {
+              "fr": "La propriétaire explique : « Pour [[louer|louer]] cet appartement, vous devez [[remplir|remplir]] ce dossier. »",
+              "en": "The owner explains: “To rent this apartment, you need to fill in this application.”",
+              "zh": "房东解释说：“要租这套公寓，您需要填写这份申请材料。”"
+            },
+            {
+              "fr": "Amélie réfléchit un moment, puis elle remplit le dossier.",
+              "en": "Amélie thinks for a moment, then fills in the application.",
+              "zh": "阿梅莉想了一会儿，然后填好了材料。"
+            },
+            {
+              "fr": "Si tout va bien, elle reçoit les [[clés|cle]] lundi prochain.",
+              "en": "If all goes well, she gets the keys next Monday.",
+              "zh": "如果一切顺利，她下周一就能拿到钥匙。"
+            }
+          ]
+        ]
+      },
+      "verbs": [
+        "chercher",
+        "louer",
+        "remplir",
+        "devoir",
+        "faire"
+      ],
+      "grammar": [
+        "adjective-agreement",
+        "present-group2",
+        "plural",
+        "negation"
+      ],
+      "packId": "original",
+      "revision": 1
+    }
+  ],
+  "paths": [
+    {
+      "id": "b1-starter/b1",
+      "label": {
+        "en": "B1 Starter",
+        "zh": "B1 入门"
+      },
+      "focus": {
+        "en": "General course",
+        "zh": "综合课程"
+      },
+      "summary": {
+        "en": "The two B1 pilot lessons, in order.",
+        "zh": "两课 B1 试点课程，按顺序学习。"
+      },
+      "lessons": [
+        "b1-starter/b1-01",
+        "b1-starter/b1-02"
+      ]
+    },
+    {
+      "id": "b1-starter/a2-to-b1",
+      "label": {
+        "en": "A2 → B1",
+        "zh": "A2 → B1"
+      },
+      "focus": {
+        "en": "General course",
+        "zh": "综合课程"
+      },
+      "summary": {
+        "en": "Continue the starter course: the three A2 lessons, then the two B1 pilot lessons.",
+        "zh": "接着入门课程学习：先学三课 A2，再学两课 B1 试点课程。"
+      },
+      "lessons": [
+        "original/a2-01",
+        "original/a2-02",
+        "original/a2-03",
+        "b1-starter/b1-01",
+        "b1-starter/b1-02"
+      ]
+    },
+    {
+      "id": "original/a1",
+      "label": {
+        "en": "Original course · A1",
+        "zh": "原创课程 · A1"
+      },
+      "focus": {
+        "en": "General course",
+        "zh": "综合课程"
+      },
+      "summary": {
+        "en": "The four A1 starter lessons, in order.",
+        "zh": "四个 A1 入门课程，按顺序学习。"
+      },
+      "lessons": [
+        "original/a1-01",
+        "original/a1-02",
+        "original/a1-03",
+        "original/a1-04"
+      ]
+    },
+    {
+      "id": "original/a2",
+      "label": {
+        "en": "Original course · A2",
+        "zh": "原创课程 · A2"
+      },
+      "focus": {
+        "en": "General course",
+        "zh": "综合课程"
+      },
+      "summary": {
+        "en": "The three A2 lessons, in order.",
+        "zh": "三个 A2 课程，按顺序学习。"
+      },
+      "lessons": [
+        "original/a2-01",
+        "original/a2-02",
+        "original/a2-03"
+      ]
+    },
+    {
+      "id": "original/travel",
+      "label": {
+        "en": "French for travel",
+        "zh": "旅行法语"
+      },
+      "focus": {
+        "en": "Travel",
+        "zh": "旅行"
+      },
+      "summary": {
+        "en": "Getting around on a trip: arranging a visit, cafés, markets and a weekend away. Reuses four lessons from the A1 and A2 course in a new order.",
+        "zh": "旅途中的法语：约见面、咖啡馆、市场和外出度周末。按新的顺序重用 A1 和 A2 课程中的四课。"
+      },
+      "lessons": [
+        "original/a2-01",
+        "original/a1-03",
+        "original/a1-02",
+        "original/a2-02"
+      ]
+    }
+  ],
+  "packs": [
+    {
+      "id": "b1-starter",
+      "title": {
+        "en": "B1 Starter",
+        "zh": "B1 入门"
+      },
+      "author": "Atelier français (original content written for this app)",
+      "summary": {
+        "en": "A two-lesson original pilot that steps up from A2: follow a conversation about a familiar problem, pick out its key points, and explain a choice in connected French. Practice material, not a complete or CEFR-certified B1 course.",
+        "zh": "两课原创试点，从 A2 再进一步：读懂一段关于常见问题的对话，找出要点，并用连贯的法语说明自己的选择。这是练习材料，不是完整的或经 CEFR 认证的 B1 课程。"
+      }
+    },
+    {
+      "id": "original",
+      "title": {
+        "en": "Original course A1–A2",
+        "zh": "原创课程 A1–A2"
+      },
+      "author": "Atelier français (original content written for this app)",
+      "summary": {
+        "en": "Seven original lesson-days for beginners: everyday words, short texts and present-tense verbs. Level-appropriate practice, not a certified or complete course.",
+        "zh": "七个原创课程日，适合初学者：日常词汇、短文和现在时动词。符合级别的练习材料，并非认证课程或完整课程。"
+      }
+    }
+  ],
+  "verbs": [
+    {
+      "id": "parler",
+      "infinitive": "parler",
+      "group": 1,
+      "present": [
+        "parle",
+        "parles",
+        "parle",
+        "parlons",
+        "parlez",
+        "parlent"
+      ],
+      "meaning": {
+        "en": "to speak",
+        "zh": "说（语言）"
+      }
+    },
+    {
+      "id": "habiter",
+      "infinitive": "habiter",
+      "group": 1,
+      "present": [
+        "habite",
+        "habites",
+        "habite",
+        "habitons",
+        "habitez",
+        "habitent"
+      ],
+      "meaning": {
+        "en": "to live (somewhere)",
+        "zh": "居住"
+      },
+      "note": {
+        "en": "Starts with a mute h, so {je} becomes {j’}: {j’habite}.",
+        "zh": "以哑音 h 开头，{je} 要省音为 {j’}：{j’habite}。"
+      }
+    },
+    {
+      "id": "aimer",
+      "infinitive": "aimer",
+      "group": 1,
+      "present": [
+        "aime",
+        "aimes",
+        "aime",
+        "aimons",
+        "aimez",
+        "aiment"
+      ],
+      "meaning": {
+        "en": "to like, to love",
+        "zh": "喜欢；爱"
+      },
+      "note": {
+        "en": "Starts with a vowel, so {je} becomes {j’}: {j’aime}.",
+        "zh": "以元音开头，{je} 要省音为 {j’}：{j’aime}。"
+      }
+    },
+    {
+      "id": "acheter",
+      "infinitive": "acheter",
+      "group": 1,
+      "present": [
+        "achète",
+        "achètes",
+        "achète",
+        "achetons",
+        "achetez",
+        "achètent"
+      ],
+      "meaning": {
+        "en": "to buy",
+        "zh": "买"
+      },
+      "note": {
+        "en": "Regular endings, but the stem {e} becomes {è} before a silent ending: {j’achète}, {nous achetons}.",
+        "zh": "词尾规则，但在不发音的词尾前，词干的 {e} 变为 {è}：{j’achète}，{nous achetons}。"
+      }
+    },
+    {
+      "id": "entrer",
+      "infinitive": "entrer",
+      "group": 1,
+      "present": [
+        "entre",
+        "entres",
+        "entre",
+        "entrons",
+        "entrez",
+        "entrent"
+      ],
+      "meaning": {
+        "en": "to enter, to go in",
+        "zh": "进入"
+      }
+    },
+    {
+      "id": "manger",
+      "infinitive": "manger",
+      "group": 1,
+      "present": [
+        "mange",
+        "manges",
+        "mange",
+        "mangeons",
+        "mangez",
+        "mangent"
+      ],
+      "meaning": {
+        "en": "to eat",
+        "zh": "吃"
+      },
+      "note": {
+        "en": "Keeps the soft {g} sound with an {e} before {-ons}: {nous mangeons}.",
+        "zh": "为保持软音 {g}，在 {-ons} 前加 {e}：{nous mangeons}。"
+      }
+    },
+    {
+      "id": "visiter",
+      "infinitive": "visiter",
+      "group": 1,
+      "present": [
+        "visite",
+        "visites",
+        "visite",
+        "visitons",
+        "visitez",
+        "visitent"
+      ],
+      "meaning": {
+        "en": "to visit (a place)",
+        "zh": "参观"
+      }
+    },
+    {
+      "id": "arriver",
+      "infinitive": "arriver",
+      "group": 1,
+      "present": [
+        "arrive",
+        "arrives",
+        "arrive",
+        "arrivons",
+        "arrivez",
+        "arrivent"
+      ],
+      "meaning": {
+        "en": "to arrive",
+        "zh": "到达"
+      }
+    },
+    {
+      "id": "marcher",
+      "infinitive": "marcher",
+      "group": 1,
+      "present": [
+        "marche",
+        "marches",
+        "marche",
+        "marchons",
+        "marchez",
+        "marchent"
+      ],
+      "meaning": {
+        "en": "to walk",
+        "zh": "走路"
+      }
+    },
+    {
+      "id": "chercher",
+      "infinitive": "chercher",
+      "group": 1,
+      "present": [
+        "cherche",
+        "cherches",
+        "cherche",
+        "cherchons",
+        "cherchez",
+        "cherchent"
+      ],
+      "meaning": {
+        "en": "to look for",
+        "zh": "寻找"
+      }
+    },
+    {
+      "id": "louer",
+      "infinitive": "louer",
+      "group": 1,
+      "present": [
+        "loue",
+        "loues",
+        "loue",
+        "louons",
+        "louez",
+        "louent"
+      ],
+      "meaning": {
+        "en": "to rent",
+        "zh": "租"
+      }
+    },
+    {
+      "id": "jouer",
+      "infinitive": "jouer",
+      "group": 1,
+      "present": [
+        "joue",
+        "joues",
+        "joue",
+        "jouons",
+        "jouez",
+        "jouent"
+      ],
+      "meaning": {
+        "en": "to play",
+        "zh": "玩；演奏"
+      }
+    },
+    {
+      "id": "regarder",
+      "infinitive": "regarder",
+      "group": 1,
+      "present": [
+        "regarde",
+        "regardes",
+        "regarde",
+        "regardons",
+        "regardez",
+        "regardent"
+      ],
+      "meaning": {
+        "en": "to watch, to look at",
+        "zh": "看"
+      }
+    },
+    {
+      "id": "ecouter",
+      "infinitive": "écouter",
+      "group": 1,
+      "present": [
+        "écoute",
+        "écoutes",
+        "écoute",
+        "écoutons",
+        "écoutez",
+        "écoutent"
+      ],
+      "meaning": {
+        "en": "to listen to",
+        "zh": "听"
+      },
+      "note": {
+        "en": "Starts with a vowel: {j’écoute}.",
+        "zh": "以元音开头：{j’écoute}。"
+      }
+    },
+    {
+      "id": "commencer",
+      "infinitive": "commencer",
+      "group": 1,
+      "present": [
+        "commence",
+        "commences",
+        "commence",
+        "commençons",
+        "commencez",
+        "commencent"
+      ],
+      "meaning": {
+        "en": "to begin",
+        "zh": "开始"
+      },
+      "note": {
+        "en": "{c} becomes {ç} before {-ons} to keep the s sound: {nous commençons}.",
+        "zh": "为保持 s 音，在 {-ons} 前 {c} 变为 {ç}：{nous commençons}。"
+      }
+    },
+    {
+      "id": "finir",
+      "infinitive": "finir",
+      "group": 2,
+      "present": [
+        "finis",
+        "finis",
+        "finit",
+        "finissons",
+        "finissez",
+        "finissent"
+      ],
+      "meaning": {
+        "en": "to finish",
+        "zh": "完成；结束"
+      }
+    },
+    {
+      "id": "choisir",
+      "infinitive": "choisir",
+      "group": 2,
+      "present": [
+        "choisis",
+        "choisis",
+        "choisit",
+        "choisissons",
+        "choisissez",
+        "choisissent"
+      ],
+      "meaning": {
+        "en": "to choose",
+        "zh": "选择"
+      }
+    },
+    {
+      "id": "reflechir",
+      "infinitive": "réfléchir",
+      "group": 2,
+      "present": [
+        "réfléchis",
+        "réfléchis",
+        "réfléchit",
+        "réfléchissons",
+        "réfléchissez",
+        "réfléchissent"
+      ],
+      "meaning": {
+        "en": "to think (it over)",
+        "zh": "思考"
+      }
+    },
+    {
+      "id": "reussir",
+      "infinitive": "réussir",
+      "group": 2,
+      "present": [
+        "réussis",
+        "réussis",
+        "réussit",
+        "réussissons",
+        "réussissez",
+        "réussissent"
+      ],
+      "meaning": {
+        "en": "to succeed",
+        "zh": "成功"
+      }
+    },
+    {
+      "id": "remplir",
+      "infinitive": "remplir",
+      "group": 2,
+      "present": [
+        "remplis",
+        "remplis",
+        "remplit",
+        "remplissons",
+        "remplissez",
+        "remplissent"
+      ],
+      "meaning": {
+        "en": "to fill (in)",
+        "zh": "填写；装满"
+      }
+    },
+    {
+      "id": "grandir",
+      "infinitive": "grandir",
+      "group": 2,
+      "present": [
+        "grandis",
+        "grandis",
+        "grandit",
+        "grandissons",
+        "grandissez",
+        "grandissent"
+      ],
+      "meaning": {
+        "en": "to grow up",
+        "zh": "长大"
+      }
+    },
+    {
+      "id": "etre",
+      "infinitive": "être",
+      "group": 3,
+      "present": [
+        "suis",
+        "es",
+        "est",
+        "sommes",
+        "êtes",
+        "sont"
+      ],
+      "meaning": {
+        "en": "to be",
+        "zh": "是；在"
+      },
+      "note": {
+        "en": "Auxiliary verb, fully irregular. Some grammars list {être} and {avoir} apart from the three groups.",
+        "zh": "助动词，完全不规则。有些语法书把 {être} 和 {avoir} 单独列出，不归入三组。"
+      }
+    },
+    {
+      "id": "avoir",
+      "infinitive": "avoir",
+      "group": 3,
+      "present": [
+        "ai",
+        "as",
+        "a",
+        "avons",
+        "avez",
+        "ont"
+      ],
+      "meaning": {
+        "en": "to have",
+        "zh": "有"
+      },
+      "note": {
+        "en": "Auxiliary verb, fully irregular: {j’ai, tu as, il a…} Some grammars list it apart from the groups.",
+        "zh": "助动词，完全不规则：{j’ai, tu as, il a…}…有些语法书将其单独列出。"
+      }
+    },
+    {
+      "id": "aller",
+      "infinitive": "aller",
+      "group": 3,
+      "present": [
+        "vais",
+        "vas",
+        "va",
+        "allons",
+        "allez",
+        "vont"
+      ],
+      "meaning": {
+        "en": "to go",
+        "zh": "去"
+      },
+      "note": {
+        "en": "Ends in {-er} but is irregular, so it belongs to group 3.",
+        "zh": "虽然以 {-er} 结尾，但不规则，属于第三组。"
+      }
+    },
+    {
+      "id": "faire",
+      "infinitive": "faire",
+      "group": 3,
+      "present": [
+        "fais",
+        "fais",
+        "fait",
+        "faisons",
+        "faites",
+        "font"
+      ],
+      "meaning": {
+        "en": "to do, to make",
+        "zh": "做"
+      },
+      "note": {
+        "en": "Note {vous faites} and {ils font}.",
+        "zh": "注意 {vous faites} 和 {ils font}。"
+      }
+    },
+    {
+      "id": "prendre",
+      "infinitive": "prendre",
+      "group": 3,
+      "present": [
+        "prends",
+        "prends",
+        "prend",
+        "prenons",
+        "prenez",
+        "prennent"
+      ],
+      "meaning": {
+        "en": "to take; to have (food or drink)",
+        "zh": "拿；（点）吃喝"
+      },
+      "note": {
+        "en": "The {prendre} family ({apprendre}, {comprendre}) doubles the {n} in {ils prennent}.",
+        "zh": "{prendre} 一族（{apprendre}, {comprendre}）在 {ils prennent} 中双写 {n}。"
+      }
+    },
+    {
+      "id": "vouloir",
+      "infinitive": "vouloir",
+      "group": 3,
+      "present": [
+        "veux",
+        "veux",
+        "veut",
+        "voulons",
+        "voulez",
+        "veulent"
+      ],
+      "meaning": {
+        "en": "to want",
+        "zh": "想要"
+      }
+    },
+    {
+      "id": "pouvoir",
+      "infinitive": "pouvoir",
+      "group": 3,
+      "present": [
+        "peux",
+        "peux",
+        "peut",
+        "pouvons",
+        "pouvez",
+        "peuvent"
+      ],
+      "meaning": {
+        "en": "can, to be able to",
+        "zh": "能够"
+      }
+    },
+    {
+      "id": "devoir",
+      "infinitive": "devoir",
+      "group": 3,
+      "present": [
+        "dois",
+        "dois",
+        "doit",
+        "devons",
+        "devez",
+        "doivent"
+      ],
+      "meaning": {
+        "en": "must, to have to",
+        "zh": "必须"
+      }
+    },
+    {
+      "id": "venir",
+      "infinitive": "venir",
+      "group": 3,
+      "present": [
+        "viens",
+        "viens",
+        "vient",
+        "venons",
+        "venez",
+        "viennent"
+      ],
+      "meaning": {
+        "en": "to come",
+        "zh": "来"
+      },
+      "note": {
+        "en": "The {venir} family ({revenir}, {devenir}) changes its stem: {je viens}, {nous venons}, {ils viennent}.",
+        "zh": "{venir} 一族（{revenir}, {devenir}）词干会变化：{je viens}, {nous venons}, {ils viennent}。"
+      }
+    },
+    {
+      "id": "partir",
+      "infinitive": "partir",
+      "group": 3,
+      "present": [
+        "pars",
+        "pars",
+        "part",
+        "partons",
+        "partez",
+        "partent"
+      ],
+      "meaning": {
+        "en": "to leave",
+        "zh": "出发；离开"
+      },
+      "note": {
+        "en": "An {-ir} verb without {-issant}: {nous partons}, not “{partissons}”. That is why it is group 3.",
+        "zh": "不带 {-issant} 的 {-ir} 动词：{nous partons}，而不是 “{partissons}”，因此属于第三组。"
+      }
+    },
+    {
+      "id": "dormir",
+      "infinitive": "dormir",
+      "group": 3,
+      "present": [
+        "dors",
+        "dors",
+        "dort",
+        "dormons",
+        "dormez",
+        "dorment"
+      ],
+      "meaning": {
+        "en": "to sleep",
+        "zh": "睡觉"
+      },
+      "note": {
+        "en": "Like {partir}: drops the {m} in the singular ({je dors}) and has no {-issant}.",
+        "zh": "与 {partir} 相同：单数去掉 {m}（{je dors}），没有 {-issant}。"
+      }
+    },
+    {
+      "id": "lire",
+      "infinitive": "lire",
+      "group": 3,
+      "present": [
+        "lis",
+        "lis",
+        "lit",
+        "lisons",
+        "lisez",
+        "lisent"
+      ],
+      "meaning": {
+        "en": "to read",
+        "zh": "阅读"
+      }
+    },
+    {
+      "id": "mettre",
+      "infinitive": "mettre",
+      "group": 3,
+      "present": [
+        "mets",
+        "mets",
+        "met",
+        "mettons",
+        "mettez",
+        "mettent"
+      ],
+      "meaning": {
+        "en": "to put",
+        "zh": "放"
+      }
+    }
+  ],
+  "grammar": [
+    {
+      "id": "present-group1",
+      "group": "verbs",
+      "level": "A1",
+      "title": {
+        "en": "Present tense: group 1 ({-er} verbs)",
+        "zh": "现在时：第一组动词（{-er}）"
+      },
+      "summary": {
+        "en": "Most French verbs end in {-er} and follow one regular pattern.",
+        "zh": "大多数法语动词以 {-er} 结尾，变位规则统一。"
+      },
+      "body": [
+        {
+          "en": "Remove {-er} from the infinitive to get the stem, then add {-e, -es, -e, -ons, -ez, -ent}.",
+          "zh": "去掉不定式的 {-er} 得到词干，再加上 {-e, -es, -e, -ons, -ez, -ent}。"
+        },
+        {
+          "en": "The endings {-e}, {-es} and {-ent} are silent, so {je parle}, {tu parles}, {il parle} and {ils parlent} sound the same.",
+          "zh": "词尾 {-e}、{-es}、{-ent} 不发音，所以 {je parle}、{tu parles}、{il parle}、{ils parlent} 读音相同。"
+        },
+        {
+          "en": "Before a vowel or mute h, {je} becomes {j’}: {j’aime}, {j’habite}. Watch small spelling changes: {nous mangeons}, {nous commençons}, {j’achète}.",
+          "zh": "在元音或哑音 h 前，{je} 省音为 {j’}：{j’aime}、{j’habite}。注意拼写小变化：{nous mangeons}、{nous commençons}、{j’achète}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Je parle un peu français.",
+          "en": "I speak a little French.",
+          "zh": "我会说一点法语。"
+        },
+        {
+          "fr": "Nous habitons à Lyon.",
+          "en": "We live in Lyon.",
+          "zh": "我们住在里昂。"
+        },
+        {
+          "fr": "Ils achètent des pommes.",
+          "en": "They buy apples.",
+          "zh": "他们买苹果。"
+        }
+      ],
+      "related": [
+        "present-group2",
+        "present-group3",
+        "negation"
+      ],
+      "practice": {
+        "href": "#/verbs/1",
+        "label": {
+          "en": "Practise group 1 verbs",
+          "zh": "练习第一组动词"
+        }
+      },
+      "lessons": [
+        "a1-01"
+      ]
+    },
+    {
+      "id": "present-group2",
+      "group": "verbs",
+      "level": "A1",
+      "title": {
+        "en": "Present tense: group 2 ({-ir} verbs with {-issant})",
+        "zh": "现在时：第二组动词（带 {-issant} 的 {-ir} 动词）"
+      },
+      "summary": {
+        "en": "Regular {-ir} verbs add {-iss-} in the plural: {nous finissons}.",
+        "zh": "规则的 {-ir} 动词在复数形式中加 {-iss-}：{nous finissons}。"
+      },
+      "body": [
+        {
+          "en": "A verb is in group 2 when it ends in {-ir} and its present participle ends in {-issant} ({finir} → {finissant}).",
+          "zh": "以 {-ir} 结尾、现在分词以 {-issant} 结尾的动词属于第二组（{finir} → {finissant}）。"
+        },
+        {
+          "en": "Remove {-ir}, then add {-is, -is, -it, -issons, -issez, -issent}.",
+          "zh": "去掉 {-ir}，加 {-is, -is, -it, -issons, -issez, -issent}。"
+        },
+        {
+          "en": "Not every {-ir} verb is regular: {partir} and {dormir} have no {-issant} and belong to group 3.",
+          "zh": "并非所有 {-ir} 动词都规则：{partir} 和 {dormir} 没有 {-issant}，属于第三组。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Je finis mes devoirs.",
+          "en": "I’m finishing my homework.",
+          "zh": "我在把作业做完。"
+        },
+        {
+          "fr": "Vous choisissez une table ?",
+          "en": "Are you choosing a table?",
+          "zh": "你们选一张桌子吗？"
+        },
+        {
+          "fr": "Elles remplissent le dossier.",
+          "en": "They fill in the application.",
+          "zh": "她们填写申请材料。"
+        }
+      ],
+      "related": [
+        "present-group1",
+        "present-group3"
+      ],
+      "practice": {
+        "href": "#/verbs/2",
+        "label": {
+          "en": "Practise group 2 verbs",
+          "zh": "练习第二组动词"
+        }
+      },
+      "lessons": [
+        "a1-02",
+        "a2-01",
+        "a2-03"
+      ]
+    },
+    {
+      "id": "present-group3",
+      "group": "verbs",
+      "level": "A1",
+      "title": {
+        "en": "Present tense: group 3 (irregular verbs)",
+        "zh": "现在时：第三组动词（不规则动词）"
+      },
+      "summary": {
+        "en": "Group 3 collects irregular verbs: {aller}, {-ir} verbs without {-issant}, {-re} and {-oir} verbs.",
+        "zh": "第三组包括不规则动词：{aller}、不带 {-issant} 的 {-ir} 动词、{-re} 和 {-oir} 动词。"
+      },
+      "body": [
+        {
+          "en": "Learn these verbs in families that share a pattern: {prendre, apprendre, comprendre}; {venir, revenir, devenir}; {partir, sortir, dormir}.",
+          "zh": "按词族记忆这些动词：{prendre、apprendre、comprendre}；{venir、revenir、devenir}；{partir、sortir、dormir}。"
+        },
+        {
+          "en": "Many group 3 verbs end in {-s, -s, -t} in the singular: {je pars}, {tu pars}, {il part}.",
+          "zh": "很多第三组动词的单数词尾是 {-s, -s, -t}：{je pars}、{tu pars}、{il part}。"
+        },
+        {
+          "en": "{aller} ends in {-er} but is irregular: {je vais, tu vas, il va, nous allons, vous allez, ils vont}.",
+          "zh": "{aller} 虽然以 {-er} 结尾，却是不规则动词：{je vais, tu vas, il va, nous allons, vous allez, ils vont}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Je vais au marché.",
+          "en": "I’m going to the market.",
+          "zh": "我去市场。"
+        },
+        {
+          "fr": "Qu’est-ce que vous prenez ?",
+          "en": "What will you have?",
+          "zh": "你们要点什么？"
+        },
+        {
+          "fr": "Nous partons tôt.",
+          "en": "We’re leaving early.",
+          "zh": "我们很早出发。"
+        }
+      ],
+      "related": [
+        "etre-avoir",
+        "present-group2"
+      ],
+      "practice": {
+        "href": "#/verbs/3",
+        "label": {
+          "en": "Practise group 3 verbs",
+          "zh": "练习第三组动词"
+        }
+      },
+      "lessons": [
+        "a1-03",
+        "a2-01",
+        "a2-02"
+      ]
+    },
+    {
+      "id": "etre-avoir",
+      "group": "verbs",
+      "level": "A1",
+      "title": {
+        "en": "{être} and {avoir}",
+        "zh": "{être} 和 {avoir}"
+      },
+      "summary": {
+        "en": "The two most frequent verbs, also used to build past tenses.",
+        "zh": "最常用的两个动词，也用来构成复合过去时。"
+      },
+      "body": [
+        {
+          "en": "{être} (to be): {je suis, tu es, il est, nous sommes, vous êtes, ils sont}.",
+          "zh": "{être}（是）：{je suis, tu es, il est, nous sommes, vous êtes, ils sont}。"
+        },
+        {
+          "en": "{avoir} (to have): {j’ai, tu as, il a, nous avons, vous avez, ils ont}.",
+          "zh": "{avoir}（有）：{j’ai, tu as, il a, nous avons, vous avez, ils ont}。"
+        },
+        {
+          "en": "French uses {avoir} for age: {j’ai vingt ans} means “I am twenty”.",
+          "zh": "法语用 {avoir} 表示年龄：{j’ai vingt ans} 意思是“我二十岁”。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Je suis étudiante.",
+          "en": "I’m a student.",
+          "zh": "我是大学生。"
+        },
+        {
+          "fr": "Mon frère a douze ans.",
+          "en": "My brother is twelve.",
+          "zh": "我弟弟十二岁。"
+        }
+      ],
+      "related": [
+        "present-group3",
+        "passe-compose"
+      ],
+      "practice": {
+        "href": "#/verbs/3",
+        "label": {
+          "en": "Practise group 3 verbs",
+          "zh": "练习第三组动词"
+        }
+      },
+      "lessons": [
+        "a1-01",
+        "a2-02"
+      ]
+    },
+    {
+      "id": "negation",
+      "group": "verbs",
+      "level": "A1",
+      "title": {
+        "en": "Negation: {ne … pas}",
+        "zh": "否定：{ne … pas}"
+      },
+      "summary": {
+        "en": "Put {ne} before the verb and {pas} after it.",
+        "zh": "把 {ne} 放在动词前，{pas} 放在动词后。"
+      },
+      "body": [
+        {
+          "en": "{ne} becomes {n’} before a vowel or mute h: {elle n’est pas}, {je n’habite pas}.",
+          "zh": "在元音或哑音 h 前，{ne} 省音为 {n’}：{elle n’est pas}、{je n’habite pas}。"
+        },
+        {
+          "en": "After a negation, {un}, {une} and the partitive usually become {de} ({d’}): {je n’ai pas de voiture}.",
+          "zh": "否定句中，{un}、{une} 和部分冠词通常变成 {de}（{d’}）：{je n’ai pas de voiture}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "La maison n’est pas très grande.",
+          "en": "The house isn’t very big.",
+          "zh": "房子不太大。"
+        },
+        {
+          "fr": "Je ne parle pas anglais.",
+          "en": "I don’t speak English.",
+          "zh": "我不会说英语。"
+        },
+        {
+          "fr": "Il n’y a pas de pain.",
+          "en": "There’s no bread.",
+          "zh": "没有面包了。"
+        }
+      ],
+      "related": [
+        "partitive",
+        "present-group1"
+      ],
+      "lessons": [
+        "a1-04",
+        "a2-03"
+      ]
+    },
+    {
+      "id": "passe-compose",
+      "group": "verbs",
+      "level": "A2",
+      "title": {
+        "en": "Talking about the past: {passé composé}",
+        "zh": "谈论过去：复合过去时（{passé composé}）"
+      },
+      "summary": {
+        "en": "Present of {avoir} or {être} + past participle.",
+        "zh": "{avoir} 或 {être} 的现在时 + 过去分词。"
+      },
+      "body": [
+        {
+          "en": "Most verbs use {avoir}: {ils ont dormi}, {nous avons mangé}.",
+          "zh": "大多数动词用 {avoir}：{ils ont dormi}、{nous avons mangé}。"
+        },
+        {
+          "en": "Verbs of movement such as {partir}, {arriver}, {rentrer} use {être}, and the participle agrees with the subject: {ils sont partis}, {elle est rentrée}.",
+          "zh": "{partir}、{arriver}、{rentrer} 等表示移动的动词用 {être}，过去分词与主语配合：{ils sont partis}、{elle est rentrée}。"
+        },
+        {
+          "en": "Conjugation practice in this app covers the present tense; use this note when you meet the past tense in texts.",
+          "zh": "本应用的变位练习只涉及现在时；在课文中遇到过去时，可以参考这条笔记。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Ils ont pris le train vendredi soir.",
+          "en": "They took the train on Friday evening.",
+          "zh": "他们周五晚上坐了火车。"
+        },
+        {
+          "fr": "Dimanche, ils sont rentrés en ville.",
+          "en": "On Sunday, they went back to town.",
+          "zh": "周日，他们回到了城里。"
+        }
+      ],
+      "related": [
+        "etre-avoir",
+        "adjective-agreement"
+      ],
+      "lessons": [
+        "a2-02"
+      ]
+    },
+    {
+      "id": "gender",
+      "group": "nouns",
+      "level": "A1",
+      "title": {
+        "en": "Masculine and feminine nouns",
+        "zh": "阳性名词和阴性名词"
+      },
+      "summary": {
+        "en": "Every noun is masculine or feminine; learn it with its article.",
+        "zh": "每个名词都有阴阳性，最好连同冠词一起记。"
+      },
+      "body": [
+        {
+          "en": "The gender is often not predictable from meaning: {le fromage}, {la pomme}. Learn {la pomme}, not just {pomme}.",
+          "zh": "阴阳性常常无法从意思推断：{le fromage}、{la pomme}。要记 {la pomme}，而不只是 {pomme}。"
+        },
+        {
+          "en": "Some endings help: {-tion} and {-té} are usually feminine ({l’addition}), {-ment} and {-age} are usually masculine ({l’appartement}, {le fromage}).",
+          "zh": "有些词尾可以帮助判断：{-tion}、{-té} 通常是阴性（{l’addition}），{-ment}、{-age} 通常是阳性（{l’appartement}、{le fromage}）。"
+        },
+        {
+          "en": "With {l’} you cannot hear the gender, so check it: {l’eau} is feminine, {l’ami} is masculine.",
+          "zh": "用 {l’} 时听不出阴阳性，需要查清：{l’eau} 是阴性，{l’ami} 是阳性。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "le marché, la gare",
+          "en": "the market, the station",
+          "zh": "市场（阳），火车站（阴）"
+        },
+        {
+          "fr": "un ami, une amie",
+          "en": "a friend (m), a friend (f)",
+          "zh": "一个朋友（男），一个朋友（女）"
+        }
+      ],
+      "related": [
+        "definite",
+        "indefinite",
+        "adjective-agreement"
+      ],
+      "practice": {
+        "href": "#/vocab/dictation",
+        "label": {
+          "en": "Practise articles in dictation",
+          "zh": "在听写中练习冠词"
+        }
+      },
+      "lessons": [
+        "a1-01"
+      ]
+    },
+    {
+      "id": "plural",
+      "group": "nouns",
+      "level": "A1",
+      "title": {
+        "en": "Plural nouns",
+        "zh": "名词复数"
+      },
+      "summary": {
+        "en": "Usually add a silent {-s}; listen to the article to hear the plural.",
+        "zh": "通常加一个不发音的 {-s}；听冠词就能听出复数。"
+      },
+      "body": [
+        {
+          "en": "Most nouns add {-s}: {une clé} → {des clés}. Nouns ending in {-s}, {-x} or {-z} do not change: {le pays} → {les pays}.",
+          "zh": "大多数名词加 {-s}：{une clé} → {des clés}。以 {-s}、{-x}、{-z} 结尾的名词不变：{le pays} → {les pays}。"
+        },
+        {
+          "en": "Nouns ending in {-eau} or {-eu} usually add {-x}: {le bateau} → {les bateaux}. Most nouns in {-al} become {-aux}: {le journal} → {les journaux}.",
+          "zh": "以 {-eau}、{-eu} 结尾的名词通常加 {-x}：{le bateau} → {les bateaux}。大多数以 {-al} 结尾的名词变为 {-aux}：{le journal} → {les journaux}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Voici les clés de l’appartement.",
+          "en": "Here are the keys to the apartment.",
+          "zh": "这是公寓的钥匙。"
+        },
+        {
+          "fr": "Les tomates sont rouges.",
+          "en": "The tomatoes are red.",
+          "zh": "西红柿是红的。"
+        }
+      ],
+      "related": [
+        "gender",
+        "adjective-agreement"
+      ],
+      "lessons": [
+        "a2-03"
+      ]
+    },
+    {
+      "id": "definite",
+      "group": "articles",
+      "level": "A1",
+      "title": {
+        "en": "Definite articles: {le, la, l’, les}",
+        "zh": "定冠词：{le, la, l’, les}"
+      },
+      "summary": {
+        "en": "“The”, and also for general likes and dislikes.",
+        "zh": "相当于“这个/那个”，也用于表达一般的喜好。"
+      },
+      "body": [
+        {
+          "en": "{le} before a masculine noun, {la} before a feminine noun, {l’} before a vowel or mute h, {les} in the plural.",
+          "zh": "阳性名词前用 {le}，阴性名词前用 {la}，元音或哑音 h 前用 {l’}，复数用 {les}。"
+        },
+        {
+          "en": "After verbs of liking ({aimer}, {préférer}, {adorer}), French uses the definite article: {je préfère le thé}.",
+          "zh": "在表示喜好的动词（{aimer}、{préférer}、{adorer}）后，法语用定冠词：{je préfère le thé}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Le serveur arrive.",
+          "en": "The waiter arrives.",
+          "zh": "服务员来了。"
+        },
+        {
+          "fr": "Tu préfères le thé ou le café ?",
+          "en": "Do you prefer tea or coffee?",
+          "zh": "你更喜欢茶还是咖啡？"
+        }
+      ],
+      "related": [
+        "indefinite",
+        "partitive",
+        "contractions"
+      ],
+      "practice": {
+        "href": "#/vocab/dictation",
+        "label": {
+          "en": "Practise articles in dictation",
+          "zh": "在听写中练习冠词"
+        }
+      },
+      "lessons": [
+        "a1-04"
+      ]
+    },
+    {
+      "id": "indefinite",
+      "group": "articles",
+      "level": "A1",
+      "title": {
+        "en": "Indefinite articles: {un, une, des}",
+        "zh": "不定冠词：{un, une, des}"
+      },
+      "summary": {
+        "en": "“A”, “an”, “some” for things you can count.",
+        "zh": "用于可数的事物，相当于“一个”“一些”。"
+      },
+      "body": [
+        {
+          "en": "{un} before a masculine noun, {une} before a feminine noun, {des} in the plural.",
+          "zh": "阳性名词前用 {un}，阴性名词前用 {une}，复数用 {des}。"
+        },
+        {
+          "en": "In a negative sentence, {un}, {une} and {des} usually become {de}: {je n’ai pas de billet}.",
+          "zh": "在否定句中，{un}、{une}、{des} 通常变成 {de}：{je n’ai pas de billet}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Un thé et un croissant, s’il vous plaît.",
+          "en": "A tea and a croissant, please.",
+          "zh": "请来一杯茶和一个羊角面包。"
+        },
+        {
+          "fr": "Elle visite un deux-pièces.",
+          "en": "She views a two-room flat.",
+          "zh": "她去看一套两居室。"
+        }
+      ],
+      "related": [
+        "definite",
+        "partitive",
+        "negation"
+      ],
+      "lessons": [
+        "a1-03"
+      ]
+    },
+    {
+      "id": "partitive",
+      "group": "articles",
+      "level": "A1",
+      "title": {
+        "en": "Partitive articles: {du, de la, de l’}",
+        "zh": "部分冠词：{du, de la, de l’}"
+      },
+      "summary": {
+        "en": "“Some” for an amount of something you do not count: bread, water, cheese.",
+        "zh": "用于不可数的东西，表示“一些”：面包、水、奶酪。"
+      },
+      "body": [
+        {
+          "en": "{du} before a masculine noun, {de la} before a feminine noun, {de l’} before a vowel.",
+          "zh": "阳性名词前用 {du}，阴性名词前用 {de la}，元音前用 {de l’}。"
+        },
+        {
+          "en": "Use it with food and drink in general: {je prends du pain}, {tu veux de l’eau ?}",
+          "zh": "泛指食物和饮料时使用：{je prends du pain}、{tu veux de l’eau ?}"
+        },
+        {
+          "en": "After a quantity or a negation, use {de} alone: {un kilo de pommes}, {pas de fromage}.",
+          "zh": "在数量词或否定之后，只用 {de}：{un kilo de pommes}、{pas de fromage}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "J’achète du pain le matin.",
+          "en": "I buy bread in the morning.",
+          "zh": "我早上买面包。"
+        },
+        {
+          "fr": "Vous voulez du sucre ?",
+          "en": "Would you like sugar?",
+          "zh": "您要糖吗？"
+        }
+      ],
+      "related": [
+        "indefinite",
+        "contractions",
+        "negation"
+      ],
+      "lessons": [
+        "a1-02",
+        "a1-03"
+      ]
+    },
+    {
+      "id": "contractions",
+      "group": "articles",
+      "level": "A1",
+      "title": {
+        "en": "{à} and {de} with the article: {au, aux, du, des}",
+        "zh": "{à} 和 {de} 与冠词的缩合：{au, aux, du, des}"
+      },
+      "summary": {
+        "en": "{à + le} becomes {au}, {de + le} becomes {du}.",
+        "zh": "{à + le} 变成 {au}，{de + le} 变成 {du}。"
+      },
+      "body": [
+        {
+          "en": "{à + le = au}, {à + les = aux}; {à la} and {à l’} do not change.",
+          "zh": "{à + le = au}，{à + les = aux}；{à la} 和 {à l’} 不变。"
+        },
+        {
+          "en": "{de + le = du}, {de + les = des}; {de la} and {de l’} do not change.",
+          "zh": "{de + le = du}，{de + les = des}；{de la} 和 {de l’} 不变。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Hugo va au marché.",
+          "en": "Hugo goes to the market.",
+          "zh": "于戈去市场。"
+        },
+        {
+          "fr": "Le musée est près du centre.",
+          "en": "The museum is near the centre.",
+          "zh": "博物馆在市中心附近。"
+        }
+      ],
+      "related": [
+        "definite",
+        "partitive"
+      ],
+      "lessons": [
+        "a1-02",
+        "a2-01"
+      ]
+    },
+    {
+      "id": "adjective-agreement",
+      "group": "agreement",
+      "level": "A1",
+      "title": {
+        "en": "Adjective agreement",
+        "zh": "形容词的性数配合"
+      },
+      "summary": {
+        "en": "Adjectives match the noun in gender and number.",
+        "zh": "形容词与名词的阴阳性和单复数保持一致。"
+      },
+      "body": [
+        {
+          "en": "Add {-e} for the feminine and {-s} for the plural: {petit, petite, petits, petites}. Adjectives already ending in {-e} do not change in the feminine: {calme}.",
+          "zh": "阴性加 {-e}，复数加 {-s}：{petit、petite、petits、petites}。本身以 {-e} 结尾的形容词阴性不变：{calme}。"
+        },
+        {
+          "en": "Some change more: {frais} → {fraîche}, {lumineux} → {lumineuse}.",
+          "zh": "有些变化更大：{frais} → {fraîche}，{lumineux} → {lumineuse}。"
+        },
+        {
+          "en": "Most adjectives come after the noun ({un quartier calme}); a few short ones come before ({une petite chambre}).",
+          "zh": "大多数形容词放在名词后（{un quartier calme}）；少数短形容词放在名词前（{une petite chambre}）。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Les pommes sont fraîches.",
+          "en": "The apples are fresh.",
+          "zh": "苹果很新鲜。"
+        },
+        {
+          "fr": "Le salon est lumineux, la cuisine est lumineuse.",
+          "en": "The living room is bright, the kitchen is bright.",
+          "zh": "客厅很明亮，厨房也很明亮。"
+        }
+      ],
+      "related": [
+        "gender",
+        "plural"
+      ],
+      "lessons": [
+        "a1-02",
+        "a1-04",
+        "a2-02",
+        "a2-03"
+      ]
+    },
+    {
+      "id": "possessives",
+      "group": "agreement",
+      "level": "A1",
+      "title": {
+        "en": "Possessives: {mon, ma, mes…}",
+        "zh": "主有形容词：{mon, ma, mes…}"
+      },
+      "summary": {
+        "en": "The possessive agrees with the thing owned, not the owner.",
+        "zh": "主有形容词与被拥有的事物配合，而不是与拥有者配合。"
+      },
+      "body": [
+        {
+          "en": "{mon / ma / mes} (my), {ton / ta / tes} (your), {son / sa / ses} (his, her), {notre / nos}, {votre / vos}, {leur / leurs}.",
+          "zh": "{mon / ma / mes}（我的），{ton / ta / tes}（你的），{son / sa / ses}（他的、她的），{notre / nos}，{votre / vos}，{leur / leurs}。"
+        },
+        {
+          "en": "{sa sœur} can mean “his sister” or “her sister”: {sœur} is feminine.",
+          "zh": "{sa sœur} 可以是“他的姐妹”也可以是“她的姐妹”，因为 {sœur} 是阴性。"
+        },
+        {
+          "en": "Before a feminine noun starting with a vowel, use {mon}, {ton}, {son}: {mon amie}.",
+          "zh": "在以元音开头的阴性名词前，用 {mon}、{ton}、{son}：{mon amie}。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "Son frère a douze ans.",
+          "en": "Her brother is twelve.",
+          "zh": "她的弟弟十二岁。"
+        },
+        {
+          "fr": "Sa sœur finit ses devoirs.",
+          "en": "Her sister is finishing her homework.",
+          "zh": "她的姐姐在把作业做完。"
+        }
+      ],
+      "related": [
+        "gender",
+        "adjective-agreement"
+      ],
+      "lessons": [
+        "a1-04"
+      ]
+    },
+    {
+      "id": "questions",
+      "group": "questions",
+      "level": "A1",
+      "title": {
+        "en": "Asking questions",
+        "zh": "提问"
+      },
+      "summary": {
+        "en": "Raise your voice, use {est-ce que}, or start with a question word.",
+        "zh": "可以升调、使用 {est-ce que}，或以疑问词开头。"
+      },
+      "body": [
+        {
+          "en": "Everyday speech often keeps statement order and rises at the end: {Tu habites à Lyon ?}",
+          "zh": "日常口语常保持陈述语序，句末升调：{Tu habites à Lyon ?}"
+        },
+        {
+          "en": "{est-ce que} turns a statement into a question: {Est-ce que tu es disponible samedi ?}",
+          "zh": "{est-ce que} 可以把陈述句变成疑问句：{Est-ce que tu es disponible samedi ?}"
+        },
+        {
+          "en": "Question words: {combien} (how much), {quel / quelle} (which, what), {à quelle heure} (at what time), {qu’est-ce que} (what).",
+          "zh": "疑问词：{combien}（多少）、{quel / quelle}（哪个、什么）、{à quelle heure}（几点）、{qu’est-ce que}（什么）。"
+        }
+      ],
+      "examples": [
+        {
+          "fr": "C’est combien, le kilo ?",
+          "en": "How much is it per kilo?",
+          "zh": "一公斤多少钱？"
+        },
+        {
+          "fr": "À quelle heure part le train ?",
+          "en": "What time does the train leave?",
+          "zh": "火车几点出发？"
+        },
+        {
+          "fr": "Qu’est-ce que vous prenez ?",
+          "en": "What will you have?",
+          "zh": "你们要点什么？"
+        }
+      ],
+      "related": [
+        "present-group1",
+        "present-group3"
+      ],
+      "lessons": [
+        "a1-01",
+        "a1-03",
+        "a2-01"
+      ]
+    }
+  ],
+  "grammarGroups": [
+    {
+      "id": "verbs",
+      "title": {
+        "en": "Verbs",
+        "zh": "动词"
+      }
+    },
+    {
+      "id": "nouns",
+      "title": {
+        "en": "Nouns and gender",
+        "zh": "名词与阴阳性"
+      }
+    },
+    {
+      "id": "articles",
+      "title": {
+        "en": "Articles",
+        "zh": "冠词"
+      }
+    },
+    {
+      "id": "agreement",
+      "title": {
+        "en": "Agreement",
+        "zh": "配合"
+      }
+    },
+    {
+      "id": "questions",
+      "title": {
+        "en": "Questions",
+        "zh": "疑问句"
+      }
+    }
+  ],
+  "scenes": [
+    {
+      "id": "petit-dejeuner",
+      "level": "A1",
+      "title": "Le petit-déjeuner de Marie",
+      "slots": [
+        {
+          "id": "D1",
+          "pos": "noun",
+          "tags": [
+            "hot-drink"
+          ],
+          "fallback": "a1-03:cafe"
+        },
+        {
+          "id": "F1",
+          "pos": "noun",
+          "tags": [
+            "food-count"
+          ],
+          "fallback": "a1-03:croissant"
+        },
+        {
+          "id": "Q1",
+          "pos": "adj",
+          "tags": [
+            "drink-quality"
+          ],
+          "fallback": "a1-03:chaud",
+          "agree": "D1"
+        },
+        {
+          "id": "D2",
+          "pos": "noun",
+          "tags": [
+            "drink"
+          ],
+          "fallback": "a1-03:the"
+        },
+        {
+          "id": "F2",
+          "pos": "noun",
+          "tags": [
+            "food-mass"
+          ],
+          "fallback": "a1-02:pain"
+        }
+      ],
+      "sentences": [
+        "Ce matin, Marie se lève tôt.",
+        "Dans la cuisine, elle prépare {D1.part} et elle mange {F1.indef}.",
+        "{^D1.def} est {Q1}.",
+        "Son ami Ben arrive.",
+        "« Tu veux {D1.part} aussi ? » demande Marie.",
+        "« Non merci, je préfère {D2.def}. »",
+        "Ils parlent de leur journée.",
+        "Marie travaille à neuf heures et Ben a un cours de français.",
+        "Avant de partir, Ben achète {F2.part} pour midi."
+      ]
+    },
+    {
+      "id": "en-ville",
+      "level": "A1",
+      "title": "Une journée en ville",
+      "slots": [
+        {
+          "id": "PM",
+          "pos": "noun",
+          "tags": [
+            "person-m"
+          ],
+          "fallback": "a1-01:ami"
+        },
+        {
+          "id": "P1",
+          "pos": "noun",
+          "tags": [
+            "visit-place"
+          ],
+          "fallback": "a1-02:marche"
+        },
+        {
+          "id": "Q1",
+          "pos": "adj",
+          "tags": [
+            "thing-quality"
+          ],
+          "fallback": "a1-04:grand",
+          "agree": "P1"
+        },
+        {
+          "id": "F1",
+          "pos": "noun",
+          "tags": [
+            "food-count"
+          ],
+          "fallback": "a1-02:pomme"
+        }
+      ],
+      "sentences": [
+        "Samedi, Paul retrouve {PM.indef} de Léa en ville.",
+        "Ensemble, ils visitent {P1.def}.",
+        "{^P1.def} est {Q1}, et il y a beaucoup de monde.",
+        "Paul parle un peu français, alors il pose des questions simples.",
+        "Il achète {F1.indef} et une carte postale.",
+        "À midi, ils mangent dans un petit restaurant.",
+        "Le soir, Paul est content : sa journée est très belle."
+      ]
+    },
+    {
+      "id": "a-la-maison",
+      "level": "A1",
+      "title": "Dimanche à la maison",
+      "slots": [
+        {
+          "id": "R1",
+          "pos": "noun",
+          "tags": [
+            "room"
+          ],
+          "fallback": "a1-04:chambre"
+        },
+        {
+          "id": "Q1",
+          "pos": "adj",
+          "tags": [
+            "thing-quality"
+          ],
+          "fallback": "a1-04:petit",
+          "agree": "R1"
+        },
+        {
+          "id": "S1",
+          "pos": "noun",
+          "tags": [
+            "salad-item"
+          ],
+          "fallback": "a1-02:tomate"
+        },
+        {
+          "id": "V1",
+          "pos": "verb",
+          "tags": [
+            "sleep"
+          ],
+          "fallback": "a2-02:dormir",
+          "person": 2
+        }
+      ],
+      "sentences": [
+        "Le dimanche, la maison de Karim est calme.",
+        "Il fait beau, mais personne ne veut sortir.",
+        "Karim lit dans {R1.def}.",
+        "{^R1.def} est {Q1} et agréable.",
+        "Son père prépare une salade avec {S1.indef} et du fromage.",
+        "L’après-midi, le petit frère de Karim {V1} sur le canapé.",
+        "Le soir, toute la famille regarde un film ensemble."
+      ]
+    },
+    {
+      "id": "rendez-vous",
+      "level": "A2",
+      "title": "Un rendez-vous en ville",
+      "slots": [
+        {
+          "id": "P1",
+          "pos": "noun",
+          "tags": [
+            "visit-place"
+          ],
+          "fallback": "a2-01:musee"
+        },
+        {
+          "id": "M1",
+          "pos": "noun",
+          "tags": [
+            "meeting-point"
+          ],
+          "fallback": "a2-01:gare"
+        },
+        {
+          "id": "O1",
+          "pos": "noun",
+          "tags": [
+            "carry-object"
+          ],
+          "fallback": "a2-01:billet"
+        },
+        {
+          "id": "Q1",
+          "pos": "adj",
+          "tags": [
+            "thing-quality"
+          ],
+          "fallback": "a1-04:grand",
+          "agree": "P1"
+        }
+      ],
+      "sentences": [
+        "Jeudi soir, Inès écrit un message à son ami Hugo.",
+        "Elle veut visiter {P1.def} samedi matin, parce qu’il y a une fête ce week-end.",
+        "Hugo répond tout de suite : « Bonne idée ! On se retrouve devant {M1.def} à dix heures ? »",
+        "Samedi, Inès arrive en avance.",
+        "Elle cherche {O1.poss3} dans son sac pendant cinq minutes.",
+        "Heureusement, Hugo arrive avec un grand sourire.",
+        "{^P1.def} est {Q1} et très {P1?intéressant|intéressante}.",
+        "Après la visite, ils déjeunent dans un café et ils parlent de leurs projets pour l’été."
+      ]
+    },
+    {
+      "id": "semaine-chargee",
+      "level": "A2",
+      "title": "Une semaine chargée",
+      "slots": [
+        {
+          "id": "V1",
+          "pos": "verb",
+          "tags": [
+            "leave"
+          ],
+          "fallback": "a2-02:partir",
+          "person": 2
+        },
+        {
+          "id": "PS",
+          "pos": "adj",
+          "tags": [
+            "person-state"
+          ],
+          "fallback": "a2-02:fatigue",
+          "agree": "m"
+        },
+        {
+          "id": "V2",
+          "pos": "verb",
+          "tags": [
+            "sleep"
+          ],
+          "fallback": "a2-02:dormir",
+          "person": 2
+        },
+        {
+          "id": "PM",
+          "pos": "noun",
+          "tags": [
+            "person-m"
+          ],
+          "fallback": "a2-03:voisin"
+        },
+        {
+          "id": "D1",
+          "pos": "noun",
+          "tags": [
+            "hot-drink"
+          ],
+          "fallback": "a1-03:the"
+        },
+        {
+          "id": "R1",
+          "pos": "noun",
+          "tags": [
+            "room"
+          ],
+          "fallback": "a1-04:cuisine"
+        }
+      ],
+      "sentences": [
+        "Cette semaine, Lucas travaille beaucoup.",
+        "Le matin, il {V1} de chez lui à sept heures et il rentre tard.",
+        "Le soir, il est souvent {PS}.",
+        "Mercredi, il {V2} mal parce que {PM.poss3} écoute de la musique très fort.",
+        "Jeudi, il décide de faire une pause.",
+        "Il prépare {D1.part} dans {R1.def} et il appelle sa mère.",
+        "Elle lui donne un conseil : « Prends ton temps et repose-toi ce week-end ! »",
+        "Samedi, Lucas reste à la maison et il lit un bon livre."
+      ]
+    },
+    {
+      "id": "marche-dimanche",
+      "level": "A2",
+      "title": "Le marché du dimanche",
+      "slots": [
+        {
+          "id": "F1",
+          "pos": "noun",
+          "tags": [
+            "food-count"
+          ],
+          "fallback": "a1-02:pomme"
+        },
+        {
+          "id": "F2",
+          "pos": "noun",
+          "tags": [
+            "food-mass"
+          ],
+          "fallback": "a1-02:fromage"
+        },
+        {
+          "id": "Q1",
+          "pos": "adj",
+          "tags": [
+            "food-quality"
+          ],
+          "fallback": "a1-02:frais",
+          "agree": "F1"
+        },
+        {
+          "id": "D1",
+          "pos": "noun",
+          "tags": [
+            "hot-drink"
+          ],
+          "fallback": "a1-03:cafe"
+        },
+        {
+          "id": "PM",
+          "pos": "noun",
+          "tags": [
+            "person-m"
+          ],
+          "fallback": "a2-03:voisin"
+        }
+      ],
+      "sentences": [
+        "Le dimanche, Chloé fait ses courses au marché de son quartier.",
+        "Elle aime l’ambiance : les vendeurs parlent fort et les clients prennent leur temps.",
+        "D’abord, elle achète {F1.indef} et {F2.part} pour le déjeuner.",
+        "Le vendeur explique que {F1.def} est très {Q1} ce matin.",
+        "Ensuite, elle s’arrête devant un stand de boissons et elle commande {D1.indef}.",
+        "Là, elle rencontre {PM.poss3}, qui habite dans la même rue.",
+        "Ils discutent de la semaine et des vacances qui arrivent.",
+        "Avant de partir, Chloé prend encore un bouquet de fleurs pour sa grand-mère."
+      ]
+    }
+  ]
+}

@@ -1,0 +1,173 @@
+import Foundation
+
+// The wire record is a deliberate allowlist, not the device-local replica.
+// Course text, personal material, answer strings and generated readings never cross it.
+struct CloudPlan: Codable {
+    var id: String
+    var date: String
+    var pathID: String
+    var lessonID: String
+    var revision: Int
+    var wordIDs: [String]
+    var prompts: [VerbPrompt]
+    var vocabGoal: Int
+    var verbGoal: Int
+}
+struct CheckedOutcome: Codable { var correct: Bool }
+enum CloudProjection {
+    static let schema = 2
+    static let preferences = Set(["pref/language", "pref/theme", "pref/vocabGoal", "pref/verbGoal", "pref/path", "pref/rate", "progress/epoch"])
+    static func export(_ local: Replica, curriculum: Curriculum) throws -> Replica {
+        var wire = Replica()
+        let builtins = Set(curriculum.lessons.map(\.id))
+        let paths = Set(curriculum.paths.map(\.id))
+        let words = Dictionary(uniqueKeysWithValues: curriculum.words.map { ($0.id, $0) })
+        var approvedPlans = Set<String>()
+        for entry in local.entries.values where entry.key.contains("/plan/") {
+            guard let plan: DayPlan = try local.get(entry.key), builtins.contains(plan.lesson.id), paths.contains(plan.pathID) else { continue }
+            let descriptor = CloudPlan(id: plan.id, date: plan.date, pathID: plan.pathID, lessonID: plan.lesson.id,
+                revision: plan.lesson.revision, wordIDs: plan.words.map(\.id), prompts: plan.prompts,
+                vocabGoal: plan.vocabGoal, verbGoal: plan.verbGoal)
+            wire.entries[entry.key] = try replacing(entry, with: descriptor)
+            approvedPlans.insert(plan.id)
+        }
+        for entry in local.entries.values {
+            let key = entry.key
+            if preferences.contains(key) {
+                try validatePreference(key, in: local)
+                if key == "pref/path", let path: String = try local.get(key), !paths.contains(path) { continue }
+                wire.entries[key] = entry
+            } else if key.hasPrefix("saved/") {
+                let id = String(key.dropFirst(6))
+                guard words[id] != nil else { continue }
+                wire.entries[key] = entry.value == nil ? entry : try replacing(entry, with: id)
+            } else if key.hasPrefix("study/") {
+                let components = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                guard components.count >= 4 else { continue }
+                let category = components[2]
+                if category == "position" {
+                    let pathID = components.dropFirst(3).joined(separator: "/")
+                    guard paths.contains(pathID) else { continue }
+                    wire.entries[key] = entry
+                } else if category == "selected" {
+                    guard let id: String = try local.get(key), approvedPlans.contains(id) else { continue }
+                    wire.entries[key] = entry
+                } else if ["last", "touched"].contains(category), approvedPlans.contains(components[3]) {
+                    wire.entries[key] = entry
+                } else if category == "work", components.count >= 6, approvedPlans.contains(components[3]) {
+                    if components[4] == "verbs" {
+                        guard !components.dropFirst(5).joined(separator: "/").hasPrefix("draft/") else { continue }
+                        if entry.value == nil { wire.entries[key] = entry }
+                        else if let answer: DrillAnswer = try local.get(key) {
+                            wire.entries[key] = try replacing(entry, with: CheckedOutcome(correct: answer.correct))
+                        }
+                    } else if ["vocab", "text", "reading"].contains(components[4]) {
+                        wire.entries[key] = entry
+                    }
+                }
+            }
+        }
+        return wire
+    }
+    static func receive(_ wire: Replica, curriculum: Curriculum, local: Replica) throws -> Replica {
+        guard wire.entries.count <= 20_000, wire.entries.allSatisfy({ $0.key == $0.value.key }) else { throw ContentError.invalid }
+        var received = Replica()
+        let paths = Set(curriculum.paths.map(\.id))
+        let glossary = Dictionary(uniqueKeysWithValues: curriculum.words.map { ($0.id, $0) })
+        var plans: [String: DayPlan] = [:]
+        for entry in wire.entries.values where entry.key.contains("/plan/") {
+            guard let descriptor: CloudPlan = try wire.get(entry.key),
+                  let lesson = curriculum.lessons.first(where: { $0.id == descriptor.lessonID && $0.revision == descriptor.revision }),
+                  let path = curriculum.paths.first(where: { $0.id == descriptor.pathID }),
+                  path.lessons.contains(lesson.id), descriptor.id == entry.key.split(separator: "/").last.map(String.init),
+                  descriptor.date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
+                  (1...20).contains(descriptor.vocabGoal), (1...20).contains(descriptor.verbGoal),
+                  descriptor.wordIDs == Array(lesson.words.prefix(descriptor.vocabGoal)).map(\.id),
+                  descriptor.prompts == StudyPlanner.prompts(lesson, count: descriptor.verbGoal) else { throw ContentError.invalid }
+            // Keep the current device's passage and private snapshot when this exact plan is known.
+            let existing: DayPlan? = try local.get(entry.key)
+            let reading = try existing?.reading ?? ReadingEngine.generate(curriculum: curriculum, level: lesson.level, candidates: [], seed: 0)
+            let plan = DayPlan(id: descriptor.id, date: descriptor.date, pathID: descriptor.pathID, lesson: lesson,
+                words: try descriptor.wordIDs.map { id in guard let word = glossary[id] else { throw ContentError.invalid }; return word },
+                prompts: descriptor.prompts, vocabGoal: descriptor.vocabGoal, verbGoal: descriptor.verbGoal, reading: reading)
+            plans[plan.id] = plan
+            received.entries[entry.key] = try replacing(entry, with: existing ?? plan)
+        }
+        for entry in wire.entries.values {
+            let key = entry.key
+            guard entry.stamp.counter >= 0, entry.stamp.millis >= 0 else { throw ContentError.invalid }
+            if preferences.contains(key) {
+                try validatePreference(key, in: wire)
+                if key == "pref/path", let path: String = try wire.get(key), !paths.contains(path) { throw ContentError.invalid }
+                received.entries[key] = entry
+            } else if key.hasPrefix("saved/") {
+                let id = String(key.dropFirst(6))
+                guard let word = glossary[id] else { throw ContentError.invalid }
+                if entry.value != nil {
+                    let payload: String? = try wire.get(key)
+                    guard payload == id else { throw ContentError.invalid }
+                }
+                received.entries[key] = entry.value == nil ? entry : try replacing(entry, with: word)
+            } else if key.hasPrefix("study/") {
+                let components = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                guard components.count >= 4 else { throw ContentError.invalid }
+                switch components[2] {
+                case "plan": continue
+                case "position":
+                    guard paths.contains(components.dropFirst(3).joined(separator: "/")) else { throw ContentError.invalid }
+                    if let position: PathPosition = try wire.get(key), !curriculum.lessons.contains(where: { $0.id == position.lessonID }) { throw ContentError.invalid }
+                    received.entries[key] = entry
+                case "selected":
+                    if let id: String = try wire.get(key), plans[id] == nil { throw ContentError.invalid }
+                    received.entries[key] = entry
+                case "last":
+                    guard plans[components[3]] != nil else { throw ContentError.invalid }
+                    let _: Activity? = try wire.get(key)
+                    received.entries[key] = entry
+                case "touched":
+                    guard plans[components[3]] != nil else { throw ContentError.invalid }
+                    let _: Bool? = try wire.get(key)
+                    received.entries[key] = entry
+                case "work":
+                    guard components.count >= 6, let plan = plans[components[3]] else { throw ContentError.invalid }
+                    let itemID = components.dropFirst(5).joined(separator: "/")
+                    if components[4] == "verbs" {
+                        guard let prompt = plan.prompts.first(where: { $0.id == itemID }),
+                              let verb = curriculum.verbs.first(where: { $0.id == prompt.verbID }) else { throw ContentError.invalid }
+                        if let outcome: CheckedOutcome = try wire.get(key) {
+                            // New remote outcome supplies no learner answer, only whether it was correct.
+                            received.entries[key] = try replacing(entry, with: DrillAnswer(given: "", expected: verb.spoken(prompt.person), correct: outcome.correct, word: nil))
+                        } else { received.entries[key] = entry }
+                    } else {
+                        guard (components[4] == "vocab" && plan.words.contains { $0.id == itemID }) ||
+                              (["text", "reading"].contains(components[4]) && itemID.isEmpty) else { throw ContentError.invalid }
+                        let _: Bool? = try wire.get(key)
+                        received.entries[key] = entry
+                    }
+                default: throw ContentError.invalid
+                }
+            } else { throw ContentError.invalid }
+        }
+        return received
+    }
+    private static func validatePreference(_ key: String, in replica: Replica) throws {
+        guard replica.entries[key]?.value != nil else { return }
+        switch key {
+        case "pref/language":
+            guard let value: String = try replica.get(key), ["system", "en", "zh"].contains(value) else { throw ContentError.invalid }
+        case "pref/theme":
+            guard let value: String = try replica.get(key), ["system", "light", "dark"].contains(value) else { throw ContentError.invalid }
+        case "pref/vocabGoal", "pref/verbGoal":
+            guard let value: Int = try replica.get(key), (1...20).contains(value) else { throw ContentError.invalid }
+        case "pref/rate":
+            guard let value: Double = try replica.get(key), [0.5, 0.75, 1, 1.25, 1.5, 2].contains(value) else { throw ContentError.invalid }
+        default:
+            guard let value: String = try replica.get(key), !value.isEmpty, value.utf8.count < 512 else { throw ContentError.invalid }
+        }
+    }
+    private static func replacing<T: Encodable>(_ entry: Entry, with value: T) throws -> Entry {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        return Entry(key: entry.key, stamp: entry.stamp, value: try encoder.encode(value))
+    }
+}

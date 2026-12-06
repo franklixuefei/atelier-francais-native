@@ -1,0 +1,200 @@
+import Foundation
+
+struct Translation: Codable, Hashable {
+    var en: String
+    var zh: String
+    func text(_ language: String) -> String {
+        (language == "zh" ? zh : en).replacingOccurrences(of: "{", with: "").replacingOccurrences(of: "}", with: "")
+    }
+}
+struct Example: Codable, Hashable {
+    var fr: String
+    var en: String
+    var zh: String
+    func translation(_ language: String) -> String { language == "zh" ? zh : en }
+    var plain: String {
+        fr.replacingOccurrences(of: #"\[\[([^|]+)\|[^\]]+\]\]"#, with: "$1", options: .regularExpression)
+    }
+}
+struct Word: Codable, Identifiable, Hashable {
+    var id: String
+    var fr: String
+    var pos: String
+    var article: String?
+    var gender: String?
+    var feminine: String?
+    var verb: String?
+    var meaning: Translation
+    var example: Example
+    var tags: [String]?
+    var prompt: String {
+        guard let article else { return fr }
+        return article + (article.hasSuffix("'") ? "" : " ") + fr
+    }
+}
+struct LessonText: Codable, Hashable {
+    var title: String
+    var paragraphs: [[Example]]
+    var plain: String { paragraphs.map { $0.map(\.plain).joined(separator: " ") }.joined(separator: "\n\n") }
+}
+struct SelfCheck: Codable, Identifiable, Hashable {
+    var id: String
+    var prompt: Translation
+    var model: Example
+}
+struct Lesson: Codable, Identifiable, Hashable {
+    var id: String
+    var packId: String
+    var revision: Int
+    var level: String
+    var number: Int
+    var title: String
+    var topic: Translation
+    var practises: Translation?
+    var words: [Word]
+    var text: LessonText
+    var verbs: [String]
+    var grammar: [String]
+    var selfCheck: [SelfCheck]?
+}
+struct LearningPath: Codable, Identifiable {
+    var id: String
+    var label: Translation
+    var summary: Translation?
+    var focus: Translation?
+    var lessons: [String]
+}
+struct PackCredit: Codable, Identifiable {
+    var id: String
+    var title: Translation
+    var author: String
+    var summary: Translation
+}
+struct Verb: Codable, Identifiable {
+    var id: String
+    var infinitive: String
+    var group: Int
+    var present: [String]
+    var meaning: Translation
+    var note: Translation?
+    func subject(_ person: Int) -> String {
+        if person == 0, let first = present[person].lowercased().first,
+           "aeiouyhàâäéèêëîïôöûùüœæ".contains(first) { return "j’" }
+        return ["je", "tu", "il", "nous", "vous", "ils"][person]
+    }
+    func spoken(_ person: Int) -> String {
+        let prefix = subject(person)
+        return prefix + (prefix == "j’" ? "" : " ") + present[person]
+    }
+    func accepts(_ answer: String, person: Int) -> Bool {
+        let normalized = French.normalize(answer)
+        let options: [String]
+        switch person {
+        case 0: options = [subject(person)]
+        case 2: options = ["il", "elle", "on"]
+        case 5: options = ["ils", "elles"]
+        default: options = [subject(person)]
+        }
+        if normalized == French.normalize(present[person]) { return true }
+        return options.contains { subject in
+            French.normalize(subject + (subject == "j’" ? "" : " ") + present[person]) == normalized
+        }
+    }
+}
+struct GrammarNote: Codable, Identifiable {
+    var id: String
+    var group: String
+    var level: String
+    var title: Translation
+    var summary: Translation
+    var body: [Translation]
+    var examples: [Example]
+    var related: [String]
+    var lessons: [String]
+}
+struct GrammarGroup: Codable, Identifiable {
+    var id: String
+    var title: Translation
+}
+struct SceneSlot: Codable {
+    var id: String
+    var pos: String
+    var tags: [String]
+    var fallback: String
+    var agree: String?
+    var person: Int?
+}
+struct Scene: Codable, Identifiable {
+    var id: String
+    var level: String
+    var title: String
+    var slots: [SceneSlot]
+    var sentences: [String]
+}
+struct Curriculum: Codable {
+    var lessons: [Lesson]
+    var paths: [LearningPath]
+    var packs: [PackCredit]
+    var verbs: [Verb]
+    var grammar: [GrammarNote]
+    var grammarGroups: [GrammarGroup]
+    var scenes: [Scene]
+    static func load() throws -> Curriculum {
+        #if SWIFT_PACKAGE
+        let bundle = Bundle.module
+        #else
+        let bundle = Bundle.main
+        #endif
+        guard let url = bundle.url(forResource: "course", withExtension: "json") else {
+            throw CocoaError(.fileNoSuchFile)
+        }
+        let result = try JSONDecoder().decode(Curriculum.self, from: Data(contentsOf: url))
+        try result.validate()
+        return result
+    }
+    func validate() throws {
+        let ids = Set(lessons.map(\.id))
+        guard ids.count == lessons.count, Set(paths.map(\.id)).count == paths.count,
+              paths.allSatisfy({ !$0.lessons.isEmpty && $0.lessons.allSatisfy(ids.contains) }),
+              lessons.allSatisfy({ !$0.words.isEmpty && !$0.text.paragraphs.isEmpty }),
+              verbs.allSatisfy({ $0.present.count == 6 }) else {
+            throw ContentError.invalid
+        }
+    }
+    var words: [Word] { lessons.flatMap(\.words) }
+}
+enum ContentError: LocalizedError {
+    case invalid
+    var errorDescription: String? { "The course data is invalid or incomplete. Restore the bundled course and try again." }
+}
+enum InterfaceLanguage {
+    static func resolve(preference: String, preferredLanguages: [String]) -> String {
+        if preference == "en" || preference == "zh" { return preference }
+        let matched = Bundle.preferredLocalizations(from: ["en", "zh-Hans"], forPreferences: preferredLanguages).first ?? "en"
+        return matched.hasPrefix("zh") ? "zh" : "en"
+    }
+}
+enum French {
+    static func normalize(_ value: String) -> String {
+        value.precomposedStringWithCanonicalMapping
+            .replacingOccurrences(of: "[‘’ʼ`´]", with: "'", options: .regularExpression)
+            .replacingOccurrences(of: "[‐‑–—−]", with: "-", options: .regularExpression)
+            .replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: #"[.!?。！？,;:，；：]+$"#, with: "", options: .regularExpression)
+            .trimmingCharacters(in: .whitespaces)
+            .replacingOccurrences(of: " ?' ?", with: "'", options: .regularExpression)
+            .lowercased(with: Locale(identifier: "fr"))
+    }
+    static func fold(_ value: String) -> String {
+        normalize(value).folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "fr"))
+            .replacingOccurrences(of: "œ", with: "oe").replacingOccurrences(of: "æ", with: "ae")
+    }
+    static func feedback(expected: String, given: String, language: String) -> String {
+        if normalize(expected) == normalize(given) { return language == "zh" ? "正确。" : "Correct." }
+        if fold(expected) == fold(given) {
+            return language == "zh" ? "请注意重音符号。" : "Check the accents."
+        }
+        return language == "zh" ? "请比较拼写、冠词和省音。" : "Compare the spelling, required article and apostrophes."
+    }
+}

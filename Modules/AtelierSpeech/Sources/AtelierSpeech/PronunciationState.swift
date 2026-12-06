@@ -1,0 +1,43 @@
+import Foundation
+
+public enum PronunciationSpeed: Double, CaseIterable, Sendable {
+    case verySlow = 0.5
+    case slow = 0.75
+    case normal = 1
+    case moderatelyFast = 1.25
+    case fast = 1.5
+    case veryFast = 2
+}
+
+public enum PronunciationState: Equatable, Sendable {
+    case idle
+    case preparing
+    case speaking
+    case failed(PronunciationError)
+}
+
+public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
+    case missingFrenchVoices
+    case voiceUnavailable(identifier: String)
+    case invalidFrenchLocale(String)
+    case emptyText
+    case nothingToReplay
+    case interrupted
+
+    public var errorDescription: String? {
+        switch self {
+        case .missingFrenchVoices:
+            "Aucune voix française n'est installée. Ajoutez une voix française dans les réglages de votre appareil."
+        case .voiceUnavailable:
+            "La voix française choisie n'est plus disponible. Installez-la ou choisissez une autre voix."
+        case .invalidFrenchLocale:
+            "Choisissez une variante de langue française, par exemple fr-FR ou fr-CA."
+        case .emptyText:
+            "Aucun texte à prononcer."
+        case .nothingToReplay:
+            "Aucune prononciation à réécouter."
+        case .interrupted:
+            "La prononciation a été interrompue. Réessayez."
+        }
+    }
+}

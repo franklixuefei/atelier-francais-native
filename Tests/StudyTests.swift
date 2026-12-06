@@ -1,0 +1,112 @@
+import XCTest
+@testable import AtelierCore
+
+final class StudyTests: XCTestCase {
+    func testResumeUsesLastUnfinishedActivityAndExactQueue() throws {
+        let course = try Curriculum.load()
+        let lesson = course.lessons.first { $0.id == "original/a1-01" }!
+        let reading = try ReadingEngine.generate(curriculum: course, level: "A1", candidates: [], seed: 0)
+        let plan = DayPlan(id: "day", date: "2026-12-06", pathID: "original/a1", lesson: lesson,
+                           words: Array(lesson.words.prefix(2)), prompts: StudyPlanner.prompts(lesson, count: 3),
+                           vocabGoal: 2, verbGoal: 3, reading: reading)
+        XCTAssertEqual(StudyPlanner.resume(plan: plan, reviewed: [plan.words[0].id], answered: [],
+                                          textDone: false, readingDone: false, last: .reading), .reading)
+        XCTAssertEqual(StudyPlanner.resume(plan: plan, reviewed: Set(plan.words.map(\.id)),
+                                          answered: Set(plan.prompts.map(\.id)), textDone: true, readingDone: true, last: .verbs), nil)
+        XCTAssertEqual(plan.words.first { !Set([plan.words[0].id]).contains($0.id) }?.id, plan.words[1].id)
+    }
+    func testMissedDatesAdvanceOnlyOneLessonAndPathEndDoesNotWrap() throws {
+        let path = LearningPath(id: "a1", label: Translation(en: "", zh: ""), lessons: ["one", "two"])
+        XCTAssertEqual(try StudyPlanner.nextLesson(path: path, position: PathPosition(lessonID: "one", date: "2026-01-01"), date: "2026-12-06"), "two")
+        XCTAssertNil(try StudyPlanner.nextLesson(path: path, position: PathPosition(lessonID: "two", date: "2026-01-01"), date: "2026-12-06"))
+        XCTAssertEqual(try StudyPlanner.nextLesson(path: path, position: PathPosition(lessonID: "two", date: nil), date: "2026-12-06"), "two")
+        XCTAssertThrowsError(try StudyPlanner.nextLesson(path: path, position: PathPosition(lessonID: "removed", date: nil), date: "2026-12-06"))
+    }
+    func testOfflineFieldsMergeCommutativelyAndIdempotently() throws {
+        var a = Replica(), b = Replica()
+        let time = Date(timeIntervalSince1970: 10)
+        try a.set("word/bonjour", true, device: "A", now: time)
+        try b.set("verb/etre:0", "suis", device: "B", now: time)
+        var left = a, right = b
+        left.merge(b); right.merge(a)
+        XCTAssertEqual(left.entries, right.entries)
+        left.merge(left)
+        XCTAssertEqual(left.entries, right.entries)
+        XCTAssertEqual(try left.get("word/bonjour", as: Bool.self), true)
+        XCTAssertEqual(try left.get("verb/etre:0", as: String.self), "suis")
+    }
+    func testUndoAndSavedWordTombstonesSurviveStaleDevice() throws {
+        var a = Replica()
+        try a.set("read/day", true, device: "A", now: Date(timeIntervalSince1970: 10))
+        try a.set("saved/word", "bonjour", device: "A", now: Date(timeIntervalSince1970: 10))
+        let stale = a
+        try a.set("read/day", false, device: "A", now: Date(timeIntervalSince1970: 11))
+        a.delete("saved/word", device: "A", now: Date(timeIntervalSince1970: 11))
+        a.merge(stale)
+        XCTAssertEqual(try a.get("read/day", as: Bool.self), false)
+        XCTAssertNil(try a.get("saved/word", as: String.self))
+        XCTAssertNotNil(a.entries["saved/word"])
+    }
+    func testLogicalClockHandlesRollbackAndObservedRemoteTime() throws {
+        var a = Replica(), remote = Replica()
+        try remote.set("remote", true, device: "B", now: Date(timeIntervalSince1970: 1000))
+        a.merge(remote)
+        try a.set("mine", true, device: "A", now: Date(timeIntervalSince1970: 1))
+        XCTAssertGreaterThan(a.entries["mine"]!.stamp, remote.entries["remote"]!.stamp)
+        try a.set("mine", false, device: "A", now: Date(timeIntervalSince1970: 0))
+        XCTAssertEqual(try a.get("mine", as: Bool.self), false)
+    }
+    func testResetEpochDoesNotResurrectProgressFromOfflineReplica() throws {
+        var state = Replica()
+        try state.set("study/initial/review/bonjour", true, device: "A")
+        let offline = state
+        try state.set("progress/epoch", "new", device: "A")
+        state.merge(offline)
+        let epoch = try XCTUnwrap(state.get("progress/epoch", as: String.self))
+        XCTAssertNil(try state.get("study/\(epoch)/review/bonjour", as: Bool.self))
+        XCTAssertEqual(try state.get("study/initial/review/bonjour", as: Bool.self), true)
+    }
+    func testCheckedDrillSurvivesSerializationWithoutDuplicateMistake() throws {
+        var state = Replica()
+        let result = DrillAnswer(given: "cafe", expected: "le café", correct: false, word: nil)
+        try state.set("drill/answer/0", result, device: "A")
+        try state.set("mistake/attempt-0", result, device: "A")
+        let restored = try JSONDecoder().decode(Replica.self, from: JSONEncoder().encode(state))
+        XCTAssertFalse(try XCTUnwrap(restored.get("drill/answer/0", as: DrillAnswer.self)).correct)
+        var merged = restored
+        merged.merge(state)
+        XCTAssertEqual(merged.entries.keys.filter { $0.hasPrefix("mistake/") }.count, 1)
+    }
+    func testAnswerNormalizationKeepsAccentsAndRequiredElision() throws {
+        XCTAssertEqual(French.normalize(" L ’ ami ! "), French.normalize("l'ami"))
+        XCTAssertNotEqual(French.normalize("le café"), French.normalize("le cafe"))
+        let verbs = try Curriculum.load().verbs
+        let aimer = try XCTUnwrap(verbs.first { $0.id == "aimer" })
+        XCTAssertTrue(aimer.accepts("j'aime", person: 0))
+        XCTAssertTrue(aimer.accepts("aime", person: 0))
+        XCTAssertFalse(aimer.accepts("je aime", person: 0))
+        let etre = try XCTUnwrap(verbs.first { $0.id == "etre" })
+        XCTAssertTrue(etre.accepts("elle est", person: 2))
+        XCTAssertFalse(etre.accepts("etes", person: 4))
+    }
+    func testReadingsAreActualScenesWithNoUnfilledTokensAndDifferentSwitch() throws {
+        let course = try Curriculum.load()
+        for level in ["A1", "A2", "B1"] {
+            let initial = try ReadingEngine.generate(curriculum: course, level: level, candidates: course.words, seed: 0)
+            let next = try ReadingEngine.generate(curriculum: course, level: level, candidates: course.words, seed: 1,
+                                                  excluding: French.normalize(initial.plain))
+            XCTAssertFalse(initial.plain.contains("{"))
+            XCTAssertFalse(next.plain.contains("{"))
+            XCTAssertNotEqual(French.normalize(initial.plain), French.normalize(next.plain))
+            XCTAssertEqual(initial.level, level == "B1" ? "A2" : level)
+        }
+    }
+    func testCurriculumHasResolvableGrammarAndVerbReferences() throws {
+        let course = try Curriculum.load()
+        for lesson in course.lessons {
+            for id in lesson.verbs { XCTAssertTrue(course.verbs.contains { $0.id == id }, id) }
+            for id in lesson.grammar { XCTAssertTrue(course.grammar.contains { $0.id == id }, id) }
+            XCTAssertFalse(lesson.text.plain.contains("[["))
+        }
+    }
+}

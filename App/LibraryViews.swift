@@ -1,0 +1,361 @@
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct LessonsView: View {
+    @EnvironmentObject private var store: StudyStore
+    @State private var level = "All"
+    @State private var importing = false
+    @State private var candidate: CourseImport?
+    var body: some View {
+        List {
+            Section {
+                Picker(store.t("Level", "级别"), selection: $level) {
+                    ForEach(["All", "A1", "A2", "B1"], id: \.self) { Text($0).tag($0) }
+                }
+                Button(store.t("Import text-only course pack", "导入纯文本课程包")) { importing = true }
+            }
+            ForEach(store.availablePaths.filter { path in
+                level == "All" || path.lessons.contains { id in store.availableLessons.first { $0.id == id }?.level == level }
+            }) { path in
+                Section {
+                    NavigationLink { PathView(path: path) } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(path.label.text(store.language)).font(.headline)
+                            if let summary = path.summary { Text(summary.text(store.language)).foregroundStyle(.secondary) }
+                            Text("\(path.lessons.count) " + store.t("lessons", "课"))
+                        }.padding(.vertical, 6)
+                    }
+                }
+            }
+            Section(store.t("Content and rights", "内容与权利")) {
+                Text(store.t("Nine original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course. Native pronunciation uses your device; no website recordings ship here.",
+                             "九课原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。发音使用设备语音，不附带网站录音。"))
+                ForEach(store.curriculum?.packs ?? []) { credit in
+                    VStack(alignment: .leading) { Text(credit.title.text(store.language)); Text(credit.author).font(.footnote).foregroundStyle(.secondary) }
+                }
+            }
+        }
+        .navigationTitle(store.t("Learning paths", "学习路径"))
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+            do {
+                let url = try result.get()
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                candidate = try CourseImport(data: Data(contentsOf: url), store: store)
+            } catch { store.error = error.localizedDescription }
+        }
+        .sheet(item: $candidate) { pack in
+            NavigationStack {
+                List {
+                    Text(pack.title.text(store.language)).font(.title2)
+                    Text(pack.author)
+                    Text("\(pack.lessons.count) lessons · \(pack.paths.count) paths · revision \(pack.revision)")
+                    Text(store.t("Install only material you have rights to use. This native importer accepts new text-only JSON packs; ZIP/audio and replacing installed packs are not supported yet.",
+                                 "仅安装你有权使用的材料。原生导入器支持新的纯文本 JSON 包，尚不支持 ZIP、音频或替换已有课程包。"))
+                    Button(store.t("Install pack", "安装课程包")) {
+                        do { try pack.install(in: store); candidate = nil } catch { store.error = error.localizedDescription }
+                    }.buttonStyle(.borderedProminent)
+                    Button(store.t("Cancel", "取消")) { candidate = nil }
+                }.navigationTitle(store.t("Import preview", "导入预览"))
+            }.frame(minWidth: 340, minHeight: 440)
+        }
+    }
+}
+struct PathView: View {
+    let path: LearningPath
+    @EnvironmentObject private var store: StudyStore
+    var body: some View {
+        List {
+            Section {
+                Text(path.label.text(store.language)).font(.title2)
+                if let summary = path.summary { Text(summary.text(store.language)) }
+                Button(store.t("Use this path from my next study day", "从下个学习日使用此路径")) { store.set("pref/path", path.id) }
+                if store.plan == nil || !store.hasWork && store.dayPlans.allSatisfy({ $0.date == StudyPlanner.dateKey() }) {
+                    Button(store.t("Start this path today", "今天开始此路径")) { store.start(path: path, today: true) }
+                }
+            }
+            Section(store.t("Lessons", "课程")) {
+                ForEach(path.lessons, id: \.self) { id in
+                    if let lesson = store.availableLessons.first(where: { $0.id == id }) {
+                        NavigationLink { LessonPreview(lesson: lesson, path: path) } label: {
+                            HStack {
+                                VStack(alignment: .leading) { Text(lesson.title); Text(lesson.level).foregroundStyle(.secondary) }
+                                Spacer()
+                                if store.dayPlans.contains(where: { $0.pathID == path.id && $0.lesson.id == id }) {
+                                    Text(store.t("Assigned", "已分配")).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }.navigationTitle(path.label.text(store.language))
+    }
+}
+struct LessonPreview: View {
+    let lesson: Lesson
+    let path: LearningPath
+    @EnvironmentObject private var store: StudyStore
+    var body: some View {
+        List {
+            Section {
+                Text(lesson.title).font(.title2)
+                if let practises = lesson.practises { Text(practises.text(store.language)) }
+                Text(store.t("Previewing never changes today's lesson.", "预览不会改变今日课程。")).font(.footnote).foregroundStyle(.secondary)
+                Button(store.t("Start here next study day", "下个学习日从这里开始")) { store.start(path: path, at: lesson.id, today: false) }
+                NavigationLink(store.t("Read lesson text", "阅读课程文本")) { ReaderView(daily: false, preview: lesson) }
+            }
+            Section(store.t("Words", "单词")) {
+                ForEach(lesson.words) { word in NavigationLink(word.prompt) { WordDetail(word: word) } }
+            }
+            Section(store.t("Related grammar", "相关语法")) {
+                ForEach(lesson.grammar, id: \.self) { id in
+                    if let note = store.curriculum?.grammar.first(where: { $0.id == id }) {
+                        NavigationLink(note.title.text(store.language)) { GrammarDetail(note: note) }
+                    }
+                }
+            }
+        }.navigationTitle(lesson.level)
+    }
+}
+struct ConjugationView: View {
+    @EnvironmentObject private var store: StudyStore
+    var body: some View {
+        List {
+            Section { NavigationLink(store.t("Today's mixed practice", "今日混合练习")) { DailyVerbView() } }
+            ForEach(1...3, id: \.self) { group in
+                Section(store.t("Group", "第") + " \(group)") {
+                    ForEach(store.curriculum?.verbs.filter { $0.group == group } ?? []) { verb in
+                        NavigationLink(verb.infinitive) { VerbPractice(verb: verb) }
+                    }
+                }
+            }
+        }.navigationTitle(store.t("Conjugation", "动词变位"))
+    }
+}
+struct DailyVerbView: View {
+    @EnvironmentObject private var store: StudyStore
+    @State private var index: Int?
+    @State private var given = ""
+    var body: some View {
+        if let plan = store.plan, !plan.prompts.isEmpty {
+            let current = min(index ?? plan.prompts.firstIndex(where: { store.verbAnswer($0) == nil }) ?? plan.prompts.count - 1, plan.prompts.count - 1)
+            let prompt = plan.prompts[current]
+            if let verb = store.curriculum?.verbs.first(where: { $0.id == prompt.verbID }) {
+                List {
+                    Section {
+                        Text("\(current + 1) / \(plan.prompts.count)").foregroundStyle(.secondary)
+                        Text(verb.infinitive).font(.largeTitle)
+                        Text(verb.meaning.text(store.language))
+                        Text(verb.subject(prompt.person) + " …").font(.title2)
+                        TextField(store.t("Present tense, with or without subject", "现在时，可带或不带主语"), text: $given)
+                            .autocorrectionDisabled().onSubmit { store.answer(prompt, given: given, verb: verb) }
+                            .onChange(of: given) { _, new in store.set(store.workKey(.verbs, item: "draft/\(prompt.id)"), new) }
+                            .disabled(store.verbAnswer(prompt) != nil)
+                        if let answer = store.verbAnswer(prompt) {
+                            Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
+                            Text(answer.expected).font(.title3)
+                            SpeechButtons(text: answer.expected)
+                            Button(store.t("Next form", "下一个变位")) {
+                                index = min(current + 1, plan.prompts.count - 1)
+                                given = store.read(store.workKey(.verbs, item: "draft/\(plan.prompts[index!].id)"), fallback: "")
+                            }
+                        } else {
+                            Button(store.t("Check", "检查")) { store.answer(prompt, given: given, verb: verb) }
+                                .buttonStyle(.borderedProminent).disabled(given.isEmpty)
+                        }
+                        if store.completed(.verbs) { Label(store.t("Today's conjugation complete", "今日动词练习已完成"), systemImage: "checkmark.circle") }
+                    }
+                }.navigationTitle(store.t("Present tense", "现在时"))
+                    .task(id: prompt.id) { given = store.read(store.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "") }
+            }
+        } else { NoDayView() }
+    }
+}
+struct VerbPractice: View {
+    let verb: Verb
+    @EnvironmentObject private var store: StudyStore
+    @State private var person = 0
+    @State private var given = ""
+    @State private var checked = false
+    var body: some View {
+        List {
+            Section {
+                Text(verb.meaning.text(store.language))
+                if let note = verb.note { Text(note.text(store.language)) }
+                Text(verb.subject(person) + " …").font(.largeTitle)
+                TextField(store.t("Your answer", "你的答案"), text: $given).autocorrectionDisabled()
+                Button(store.t("Check", "检查")) { checked = true }.disabled(given.isEmpty)
+                if checked {
+                    Text(verb.accepts(given, person: person) ? store.t("Correct", "正确") : store.t("Model: ", "参考：") + verb.spoken(person))
+                    SpeechButtons(text: verb.spoken(person))
+                    Button(store.t("Next person", "下一个人称")) { person = (person + 1) % 6; given = ""; checked = false }
+                }
+            }
+            Section(store.t("Present indicative", "直陈式现在时")) {
+                ForEach(0..<6, id: \.self) { person in
+                    VStack(alignment: .leading) { Text(verb.spoken(person)); SpeechButtons(text: verb.spoken(person)) }
+                }
+            }
+            Text(store.t("Independent practice does not change today's progress.", "独立练习不会改变今日进度。")).font(.footnote).foregroundStyle(.secondary)
+        }.navigationTitle(verb.infinitive)
+    }
+}
+struct GrammarView: View {
+    @EnvironmentObject private var store: StudyStore
+    var body: some View {
+        List {
+            ForEach(store.curriculum?.grammarGroups ?? []) { group in
+                Section(group.title.text(store.language)) {
+                    ForEach(store.curriculum?.grammar.filter { $0.group == group.id } ?? []) { note in
+                        NavigationLink(note.title.text(store.language)) { GrammarDetail(note: note) }
+                    }
+                }
+            }
+        }.navigationTitle(store.t("Grammar", "语法"))
+    }
+}
+struct GrammarDetail: View {
+    let note: GrammarNote
+    @EnvironmentObject private var store: StudyStore
+    @State private var reference = ""
+    var body: some View {
+        List {
+            Section {
+                Text(note.title.text(store.language)).font(.title2)
+                Text(note.summary.text(store.language))
+                ForEach(Array(note.body.enumerated()), id: \.offset) { _, paragraph in Text(paragraph.text(store.language)) }
+            }
+            Section(store.t("Examples", "例句")) {
+                ForEach(Array(note.examples.enumerated()), id: \.offset) { _, example in
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(example.plain).font(.title3)
+                        Text(example.translation(store.language)).foregroundStyle(.secondary)
+                        SpeechButtons(text: example.plain)
+                    }
+                }
+            }
+            Section(store.t("Your 你好法语 reference", "你的你好法语参考")) {
+                TextField(store.t("Volume, lesson and pages", "册、课和页码"), text: $reference, axis: .vertical)
+                    .onChange(of: reference) { _, new in store.set("grammarReference/\(note.id)", new) }
+                NavigationLink(store.t("Practise conjugation", "练习动词变位")) { ConjugationView() }
+            }
+            Section(store.t("Related topics", "相关主题")) {
+                ForEach(note.related, id: \.self) { id in
+                    if let related = store.curriculum?.grammar.first(where: { $0.id == id }) {
+                        NavigationLink(related.title.text(store.language)) { GrammarDetail(note: related) }
+                    }
+                }
+            }
+        }.navigationTitle(note.level)
+            .onAppear { reference = store.read("grammarReference/\(note.id)", fallback: "") }
+    }
+}
+struct CompanionView: View {
+    @EnvironmentObject private var store: StudyStore
+    @State private var newRecord = false
+    @State private var importing = false
+    @State private var pending: [CompanionRecord]?
+    @State private var exporting = false
+    var body: some View {
+        List {
+            Section {
+                Text(store.t("Organize your own book references, notes and words. No publisher passages or recordings are bundled.",
+                             "整理你自己的教材参考、笔记和词汇。应用不提供出版社课文或录音。"))
+                Button(store.t("Add lesson record", "添加课程记录")) { newRecord = true }
+                Button(store.t("Import companion JSON", "导入伴学 JSON")) { importing = true }
+                Button(store.t("Export companion JSON", "导出伴学 JSON")) { exporting = true }
+            }
+            ForEach(store.companionRecords) { record in
+                NavigationLink(record.title) { CompanionEditor(record: record) }
+            }
+            if store.availablePaths.contains(where: { $0.id == "companion" }) {
+                Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.set("pref/path", "companion") }
+            }
+        }.navigationTitle("你好法语")
+            .sheet(isPresented: $newRecord) { NavigationStack { CompanionEditor(record: CompanionRecord(volume: 1, lesson: "", title: "", pages: "", notes: "", audioURL: "", words: [])) }.frame(minWidth: 360, minHeight: 520) }
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json]) { result in
+                do {
+                    let url = try result.get()
+                    let access = url.startAccessingSecurityScopedResource()
+                    defer { if access { url.stopAccessingSecurityScopedResource() } }
+                    let data = try Data(contentsOf: url)
+                    guard data.count < 2_000_000 else { throw ContentError.invalid }
+                    let records = try JSONDecoder().decode([CompanionRecord].self, from: data)
+                    guard records.count <= 100, Set(records.map(\.id)).count == records.count,
+                          records.allSatisfy({ !$0.title.isEmpty && [1, 2].contains($0.volume) && $0.words.count <= 60 }) else { throw ContentError.invalid }
+                    pending = records
+                } catch { store.error = error.localizedDescription }
+            }
+            .confirmationDialog(store.t("Import preview", "导入预览") + " · \(pending?.count ?? 0) " + store.t("records; matching IDs replace your existing records", "条记录；相同 ID 将替换已有记录"),
+                                isPresented: Binding(get: { pending != nil }, set: { if !$0 { pending = nil } })) {
+                Button(store.t("Import", "导入")) {
+                    do {
+                        try store.commit { replica in
+                            for record in pending ?? [] { try replica.set("companion/\(record.id)", record, device: store.device) }
+                        }
+                        pending = nil
+                    } catch { store.error = error.localizedDescription }
+                }
+            }
+            .fileExporter(isPresented: $exporting, document: JSONDocument(value: store.companionRecords),
+                          contentType: .json, defaultFilename: "atelier-companion") { result in
+                if case .failure(let error) = result { store.error = error.localizedDescription }
+            }
+    }
+}
+struct CompanionEditor: View {
+    @State var record: CompanionRecord
+    @State private var word = ""
+    @State private var meaning = ""
+    @State private var remove = false
+    @EnvironmentObject private var store: StudyStore
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        Form {
+            Section {
+                Picker(store.t("Volume", "册"), selection: $record.volume) { Text("1").tag(1); Text("2").tag(2) }
+                TextField(store.t("Lesson", "课"), text: $record.lesson)
+                TextField(store.t("Title", "标题"), text: $record.title)
+                TextField(store.t("Pages", "页码"), text: $record.pages)
+                TextField(store.t("Your notes", "你的笔记"), text: $record.notes, axis: .vertical)
+                TextField(store.t("Authorized audio link (https)", "有权使用的音频链接（https）"), text: $record.audioURL)
+                if let url = URL(string: record.audioURL), url.scheme == "https" {
+                    Link(store.t("Open your audio · external", "打开你的音频 · 外部链接"), destination: url)
+                }
+            }
+            Section(store.t("Your words", "你的词汇")) {
+                ForEach(record.words) { item in Text(item.prompt + " · " + item.meaning.text(store.language)) }
+                TextField(store.t("French word (include article)", "法语单词（包含冠词）"), text: $word)
+                TextField(store.t("Meaning", "释义"), text: $meaning)
+                Button(store.t("Add word", "添加单词")) {
+                    record.words.append(Word(id: "companion/\(record.id):\(UUID().uuidString)", fr: word, pos: "expr",
+                                             meaning: Translation(en: meaning, zh: meaning),
+                                             example: Example(fr: word, en: meaning, zh: meaning)))
+                    word = ""; meaning = ""
+                }.disabled(word.isEmpty || meaning.isEmpty || record.words.count >= 60)
+            }
+            Section {
+                Button(store.t("Save record", "保存记录")) {
+                    guard record.audioURL.isEmpty || URL(string: record.audioURL)?.scheme == "https" else { store.error = "Audio links must use https."; return }
+                    store.set("companion/\(record.id)", record)
+                    if store.error == nil { dismiss() }
+                }.disabled(record.title.isEmpty || record.lesson.isEmpty)
+                Button(store.t("Delete record", "删除记录"), role: .destructive) { remove = true }
+            }
+        }.navigationTitle(store.t("Lesson record", "课程记录"))
+            .confirmationDialog(store.t("Delete this record? Existing daily snapshots stay available.", "删除此记录？已有每日快照会保留。"), isPresented: $remove) {
+                Button(store.t("Delete", "删除"), role: .destructive) { store.delete("companion/\(record.id)"); dismiss() }
+            }
+    }
+}
+struct JSONDocument<Value: Codable>: FileDocument {
+    static var readableContentTypes: [UTType] { [.json] }
+    var value: Value
+    init(value: Value) { self.value = value }
+    init(configuration: ReadConfiguration) throws {
+        guard let data = configuration.file.regularFileContents else { throw CocoaError(.fileReadCorruptFile) }
+        value = try JSONDecoder().decode(Value.self, from: data)
+    }
+    func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: try JSONEncoder().encode(value)) }
+}
