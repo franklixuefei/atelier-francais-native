@@ -168,7 +168,7 @@ struct DailyVerbView: View {
     @State private var index: Int?
     @State private var given = ""
     var body: some View {
-        if let plan = store.plan, !plan.prompts.isEmpty {
+        if let plan = store.plan, let assignment = store.assignment, !plan.prompts.isEmpty {
             let current = min(index ?? store.nextVerbIndex(in: plan), plan.prompts.count - 1)
             let prompt = plan.prompts[current]
             if let verb = store.curriculum?.verbs.first(where: { $0.id == prompt.verbID }) {
@@ -179,8 +179,8 @@ struct DailyVerbView: View {
                         Text(verb.meaning.text(store.language))
                         Text(verb.subject(prompt.person) + " …").font(.title2)
                         TextField(store.t("Present tense, with or without subject", "现在时，可带或不带主语"), text: $given)
-                            .autocorrectionDisabled().onSubmit { store.answer(prompt, given: given, verb: verb) }
-                            .onChange(of: given) { _, new in store.set(store.workKey(.verbs, item: "draft/\(prompt.id)"), new) }
+                            .autocorrectionDisabled().onSubmit { store.answer(prompt, given: given, verb: verb, in: assignment) }
+                            .onChange(of: given) { _, new in store.draftVerbAnswer(new, for: prompt, in: assignment) }
                             .disabled(store.verbAnswer(prompt) != nil)
                         if let answer = store.verbAnswer(prompt) {
                             Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
@@ -188,17 +188,19 @@ struct DailyVerbView: View {
                             SpeechButtons(text: answer.expected)
                             Button(store.t("Next form", "下一个变位")) {
                                 index = min(current + 1, plan.prompts.count - 1)
-                                given = store.read(store.workKey(.verbs, item: "draft/\(plan.prompts[index!].id)"), fallback: "")
+                                given = store.read(assignment.workKey(.verbs, item: "draft/\(plan.prompts[index!].id)"), fallback: "")
                             }
                         } else {
-                            Button(store.t("Check", "检查")) { store.answer(prompt, given: given, verb: verb) }
+                            Button(store.t("Check", "检查")) { store.answer(prompt, given: given, verb: verb, in: assignment) }
                                 .buttonStyle(.borderedProminent).disabled(given.isEmpty)
                         }
                         if store.completed(.verbs) { Label(store.t("Today's conjugation complete", "今日动词练习已完成"), systemImage: "checkmark.circle") }
                     }
                 }.navigationTitle(store.t("Present tense", "现在时"))
                     .pronunciationToolbar()
-                    .task(id: prompt.id) { given = store.read(store.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "") }
+                    .task(id: assignment.workKey(.verbs, item: "draft/\(prompt.id)")) {
+                        given = store.read(assignment.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "")
+                    }
             }
         } else { NoDayView() }
     }

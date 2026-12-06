@@ -56,6 +56,22 @@ final class StudyStore: ObservableObject {
             throw ContentError.invalid
         }
         for (key, entry) in replica.entries {
+            if let marker = PlanMarker.parse(key) {
+                guard let plan: DayPlan = try replica.get(marker.planKey) else { throw ContentError.invalid }
+                switch marker.kind {
+                case .moreWords, .retired:
+                    guard try replica.get(key, as: Bool.self) == true else { throw ContentError.invalid }
+                case .replaces:
+                    guard let previous: String = try replica.get(key),
+                          let old: DayPlan = try replica.get("\(marker.study)/plan/\(previous)"),
+                          try replica.get(PlanMarker.retired.key(marker.study, previous), as: Bool.self) == true else {
+                        throw ContentError.invalid
+                    }
+                    try PlanMarker.validateReplacement(old, plan)
+                    _ = try PlanMarker.hasExtraWords(in: replica, study: marker.study, planID: plan.id)
+                }
+                continue
+            }
             guard let data = entry.value else { continue }
             _ = try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed)
             if key == "pref/language" {
@@ -103,16 +119,69 @@ final class StudyStore: ObservableObject {
         return savedGoal == frozenGoal ? nil : savedGoal
     }
 
-    func saveGoals(vocabulary: Int?, conjugation: Int?) throws {
+    enum GoalTiming: Equatable {
+        case today, nextStudyDay, todayWithExtraVocabulary
+    }
+
+    @discardableResult
+    func saveGoals(vocabulary: Int?, conjugation: Int?) throws -> GoalTiming? {
         let currentVocabulary = goal(.vocabulary), currentConjugation = goal(.conjugation)
-        try commit {
-            if let vocabulary, vocabulary != currentVocabulary {
-                try $0.set(DailyGoal.vocabulary.rawValue, vocabulary, device: device)
+        let vocabGoal = vocabulary ?? currentVocabulary, verbGoal = conjugation ?? currentConjugation
+        guard DailyGoal.isValid(vocabGoal), DailyGoal.isValid(verbGoal) else { throw ContentError.invalid }
+        guard vocabGoal != currentVocabulary || verbGoal != currentConjugation else { return nil }
+        let current = plan
+        let appliesToday = current?.date == studyDate && !hasWork
+        try commit { state in
+            if vocabGoal != currentVocabulary {
+                try state.set(DailyGoal.vocabulary.rawValue, vocabGoal, device: device)
             }
-            if let conjugation, conjugation != currentConjugation {
-                try $0.set(DailyGoal.conjugation.rawValue, conjugation, device: device)
+            if verbGoal != currentConjugation {
+                try state.set(DailyGoal.conjugation.rawValue, verbGoal, device: device)
+            }
+            if let current, appliesToday,
+               current.vocabGoal != vocabGoal || current.verbGoal != verbGoal {
+                try replaceUntouchedPlan(current, vocabulary: vocabGoal, conjugation: verbGoal, in: &state)
             }
         }
+        guard appliesToday else { return .nextStudyDay }
+        if vocabGoal != currentVocabulary, let plan,
+           plan.words.count > StudyPlanner.words(plan.lesson, count: vocabGoal).count {
+            return .todayWithExtraVocabulary
+        }
+        return .today
+    }
+
+    private func replaceUntouchedPlan(_ current: DayPlan, vocabulary: Int, conjugation: Int, in state: inout Replica) throws {
+        var replacement = current
+        // Include the previous identity so restoring earlier goals can't recreate a retired queue.
+        replacement.id = DayPlan.replacementID(current.id, vocabulary: vocabulary, conjugation: conjugation)
+        replacement.vocabGoal = vocabulary
+        replacement.verbGoal = conjugation
+        replacement.words = StudyPlanner.words(current.lesson, count: vocabulary)
+        replacement.prompts = StudyPlanner.prompts(current.lesson, count: conjugation)
+        try state.set("\(prefix)/plan/\(replacement.id)", replacement, device: device)
+        try state.set(PlanMarker.retired.key(prefix, current.id), true, device: device)
+        try state.set("\(prefix)/selected/\(current.date)", replacement.id, device: device)
+        try state.set(PlanMarker.replaces.key(prefix, replacement.id), current.id, device: device)
+        // Browsing and choosing a passage carry no answers, so preserve them for the same lesson.
+        for path in ["last", "reading", "readingSeed"] {
+            copyPlanEntry("\(prefix)/\(path)/\(current.id)", to: "\(prefix)/\(path)/\(replacement.id)", in: &state)
+        }
+
+        for activity in [Activity.text, .reading] {
+            copyPlanEntry("\(prefix)/reader/\(current.id)/\(activity.rawValue)",
+                          to: "\(prefix)/reader/\(replacement.id)/\(activity.rawValue)", in: &state)
+        }
+    }
+
+    private func copyPlanEntry(_ source: String, to destination: String, in state: inout Replica) {
+        guard let entry = state.entries[source] else { return }
+        state.entries[destination] = Entry(key: destination, stamp: entry.stamp, value: entry.value)
+    }
+
+    func learnMoreToday(in assignment: StudyAssignment) {
+        guard isCurrent(assignment), plan?.remainingWords.isEmpty == false else { return }
+        set(PlanMarker.moreWords.key(prefix, assignment.planID), true)
     }
     var rate: Double { read("pref/rate", fallback: 1.0) }
     var requestedSpeed: PronunciationSpeed { PronunciationSpeed(rawValue: rate) ?? .normal }
@@ -130,14 +199,8 @@ final class StudyStore: ObservableObject {
         var copy = replica
         try mutate(&copy)
         if let plan {
-            let changed = copy.entries.values.filter { replica.entries[$0.key] != $0 && $0.value != nil }
-            let worked = changed.contains { entry in
-                let key = entry.key
-                if key.hasPrefix("\(prefix)/work/\(plan.id)/") { return true }
-                if key.hasPrefix("\(prefix)/drill/\(plan.id)/") && key.contains("/draft/") {
-                    return (try? JSONDecoder().decode(String.self, from: entry.value ?? Data())).map { !$0.isEmpty } == true
-                }
-                return false
+            let worked = copy.entries.values.contains {
+                replica.entries[$0.key] != $0 && recordsWork($0, in: plan, study: prefix)
             }
             if worked, (try copy.get("\(prefix)/touched/\(plan.id)", as: Bool.self)) != true {
                 try copy.set("\(prefix)/touched/\(plan.id)", true, device: device)
@@ -145,9 +208,12 @@ final class StudyStore: ObservableObject {
         }
         try validate(copy)
         guard copy.entries != replica.entries else { return }
+        let previousEpoch = epoch
+        let displayedDate = plan?.date
         try JSONEncoder().encode(copy).write(to: file, options: .atomic)
         replica = copy
-        refreshPlan()
+        // Keep edits on the visible day until ensureDay advances it; never retain a reset epoch.
+        refreshPlan(for: previousEpoch == epoch ? displayedDate ?? studyDate : studyDate)
     }
     func set<T: Encodable>(_ key: String, _ value: T) {
         do { try commit { try $0.set(key, value, device: device) } }
@@ -160,7 +226,24 @@ final class StudyStore: ObservableObject {
     func merge(_ remote: Replica, expectedGeneration: UUID) throws {
         guard generation == expectedGeneration else { throw StoreError.accountChanged }
         try validate(remote)
-        try commit { $0.merge(remote) }
+        // Keep local, started work open while receiving an offline alternative or retirement.
+        let currentAssignment = assignment
+        let date = plan?.date ?? studyDate
+        let preserveLocal = currentAssignment != nil && hasWork
+        try commit { state in
+            state.merge(remote)
+            // This pointer stays local to the profile. A merged selection can't move an open, started lesson.
+            if preserveLocal, let currentAssignment {
+                let epoch: String = try state.get("progress/epoch") ?? "initial"
+                let key = "\(currentAssignment.studyPrefix)/localSelection/\(date)"
+                if currentAssignment.studyPrefix == "study/\(epoch)",
+                   let selected: String = try state.get("\(currentAssignment.studyPrefix)/selected/\(date)"),
+                   selected != currentAssignment.planID,
+                   try state.get(key, as: String.self) != currentAssignment.planID {
+                    try state.set(key, currentAssignment.planID, device: device)
+                }
+            }
+        }
         try ensureDay()
     }
     func loadSyncBase() throws -> Data? {
@@ -171,23 +254,74 @@ final class StudyStore: ObservableObject {
         try data.write(to: directory.appendingPathComponent("base-\(Self.digest(scope)).json"), options: .atomic)
     }
     private var studyDate: String { StudyPlanner.dateKey(now()) }
-    func refreshPlan() {
-        let date = studyDate
+    private func refreshPlan(for date: String) {
+        let retainedID: String? = read("\(prefix)/localSelection/\(date)", fallback: nil)
+        if let retainedID,
+           let current: DayPlan = read("\(prefix)/plan/\(retainedID)", fallback: Optional<DayPlan>.none),
+           current.date == date, hasRecordedWork(in: current) {
+            plan = withExtraWords(current)
+            return
+        }
         let selected: String = read("\(prefix)/selected/\(date)", fallback: "")
-        plan = read("\(prefix)/plan/\(selected)", fallback: Optional<DayPlan>.none)
+        if let frozen: DayPlan = read("\(prefix)/plan/\(selected)", fallback: Optional<DayPlan>.none), frozen.date == date {
+            if isRetired(selected) {
+                plan = alternatives(on: date).first { !isRetired($0.id) }
+            } else {
+                plan = withExtraWords(frozen)
+            }
+        } else {
+            plan = nil
+        }
+    }
+    private func isRetired(_ id: String) -> Bool {
+        read(PlanMarker.retired.key(prefix, id), fallback: false)
+    }
+    private func withExtraWords(_ frozen: DayPlan) -> DayPlan {
+        do {
+            return try PlanMarker.hasExtraWords(in: replica, study: prefix, planID: frozen.id) ? frozen.extendingVocabulary() : frozen
+        } catch {
+            self.error = "The study plan could not be loaded: \(error.localizedDescription)"
+            return frozen
+        }
     }
     var dayPlans: [DayPlan] {
-        replica.entries.keys.filter { $0.hasPrefix("\(prefix)/plan/") }
-            .compactMap { read($0, fallback: Optional<DayPlan>.none) }
-            .sorted { $0.date < $1.date }
+        frozenPlans
+            .map(withExtraWords)
+            .sorted { ($0.date, $0.id) < ($1.date, $1.id) }
     }
-    var todayAlternatives: [DayPlan] { dayPlans.filter { $0.date == studyDate } }
-    func selectPlan(_ selected: DayPlan) { set("\(prefix)/selected/\(selected.date)", selected.id) }
+    var todayAlternatives: [DayPlan] { alternatives(on: plan?.date ?? studyDate) }
+    private func alternatives(on date: String) -> [DayPlan] {
+        return frozenPlans.lazy
+            .filter { $0.date == date && (!self.isRetired($0.id) || self.hasRecordedWork(in: $0)) }
+            .map(withExtraWords)
+            .sorted { $0.id < $1.id }
+    }
+    private var frozenPlans: [DayPlan] {
+        let planPrefix = "\(prefix)/plan/"
+        return replica.entries.keys
+            .filter { $0.hasPrefix(planPrefix) }
+            .compactMap { read($0, fallback: Optional<DayPlan>.none) }
+    }
+    func selectPlan(_ selected: DayPlan) {
+        guard todayAlternatives.contains(where: { $0.id == selected.id }) else { return }
+        do {
+            try commit {
+                let key = "\(prefix)/localSelection/\(selected.date)"
+                if isRetired(selected.id) {
+                    // Reopening preserved offline work is an explicit, device-local choice.
+                    try $0.set(key, selected.id, device: device)
+                } else {
+                    $0.entries.removeValue(forKey: key)
+                    try $0.set("\(prefix)/selected/\(selected.date)", selected.id, device: device)
+                }
+            }
+        } catch { self.error = error.localizedDescription }
+    }
     func ensureDay(forceNew: Bool = false) throws {
-        refreshPlan()
-        guard plan == nil, let curriculum else { return }
         let date = studyDate
-        if !forceNew, let existing = dayPlans.first(where: { $0.date == date }) {
+        refreshPlan(for: date)
+        guard plan == nil, let curriculum else { return }
+        if !forceNew, let existing = todayAlternatives.first {
             selectPlan(existing)
             return
         }
@@ -201,7 +335,8 @@ final class StudyStore: ObservableObject {
         encoder.outputFormatting = .sortedKeys
         let snapshot = try encoder.encode(lesson).base64EncodedString()
         let vocabGoal = goal(.vocabulary), verbGoal = goal(.conjugation)
-        let id = Self.digest("\(epoch)|\(date)|\(path.id)|\(snapshot)|\(reading.plain)|\(vocabGoal)|\(verbGoal)")
+        var id = Self.digest("\(epoch)|\(date)|\(path.id)|\(snapshot)|\(reading.plain)|\(vocabGoal)|\(verbGoal)")
+        while isRetired(id) { id = Self.digest("retired|\(id)") }
         let newPlan = DayPlan(id: id, date: date, pathID: path.id, lesson: lesson,
                               words: StudyPlanner.words(lesson, count: vocabGoal),
                               prompts: StudyPlanner.prompts(lesson, count: verbGoal),
@@ -232,8 +367,14 @@ final class StudyStore: ObservableObject {
             if today { try ensureDay(forceNew: true) }
         } catch { self.error = error.localizedDescription }
     }
+    var assignment: StudyAssignment? {
+        plan.map { StudyAssignment(generation: generation, planID: $0.id, studyPrefix: prefix) }
+    }
+    func isCurrent(_ assignment: StudyAssignment) -> Bool {
+        self.assignment == assignment
+    }
     func workKey(_ activity: Activity, item: String = "") -> String {
-        "\(prefix)/work/\(plan?.id ?? "none")/\(activity.rawValue)/\(item)"
+        assignment?.workKey(activity, item: item) ?? "\(prefix)/work/none/\(activity.rawValue)/\(item)"
     }
     func isReviewed(_ word: Word) -> Bool { read(workKey(.vocab, item: word.id), fallback: false) }
     func verbAnswer(_ prompt: VerbPrompt) -> DrillAnswer? { read(workKey(.verbs, item: prompt.id), fallback: Optional<DrillAnswer>.none) }
@@ -253,9 +394,26 @@ final class StudyStore: ObservableObject {
     }
     var hasWork: Bool {
         guard let plan else { return false }
-        return read("\(prefix)/touched/\(plan.id)", fallback: false) ||
-            plan.words.contains(where: isReviewed) || plan.prompts.contains(where: { verbAnswer($0) != nil }) ||
-            completed(.text) || completed(.reading)
+        return hasRecordedWork(in: plan)
+    }
+
+    private func hasRecordedWork(in plan: DayPlan) -> Bool {
+        read("\(prefix)/touched/\(plan.id)", fallback: false) ||
+            replica.entries.values.contains { recordsWork($0, in: plan, study: prefix) }
+    }
+
+    private func recordsWork(_ entry: Entry, in plan: DayPlan, study: String) -> Bool {
+        guard let data = entry.value else { return false }
+        let key = entry.key
+        let work = "\(study)/work/\(plan.id)/"
+        let drill = "\(study)/drill/\(plan.id)/"
+        if key.hasPrefix(work), !key.hasPrefix(work + "verbs/draft/") { return true }
+        if key.hasPrefix(drill), key.contains("/answer/") { return true }
+        if key.hasPrefix(work + "verbs/draft/") || (key.hasPrefix(drill) && key.contains("/draft/")) ||
+            (key.hasPrefix("\(study)/reader/\(plan.id)/text/self/")) {
+            return (try? JSONDecoder().decode(String.self, from: data))?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        }
+        return false
     }
     var resume: Activity? {
         guard let plan else { return nil }
@@ -264,17 +422,30 @@ final class StudyStore: ObservableObject {
                                    textDone: completed(.text), readingDone: completed(.reading),
                                    last: read("\(prefix)/last/\(plan.id)", fallback: Optional<Activity>.none))
     }
-    func touch(_ activity: Activity) {
-        guard let plan else { return }
-        set("\(prefix)/last/\(plan.id)", activity)
+    func touch(_ activity: Activity, in context: StudyAssignment? = nil) {
+        guard let context = context ?? assignment, isCurrent(context) else { return }
+        set("\(prefix)/last/\(context.planID)", activity)
     }
-    func review(_ word: Word) { set(workKey(.vocab, item: word.id), true) }
-    func answer(_ prompt: VerbPrompt, given: String, verb: Verb) {
-        guard verbAnswer(prompt) == nil else { return }
+    func review(_ word: Word, in context: StudyAssignment? = nil) {
+        guard let context = context ?? assignment, isCurrent(context),
+              plan?.words.contains(word) == true else { return }
+        set(context.workKey(.vocab, item: word.id), true)
+    }
+    func draftVerbAnswer(_ given: String, for prompt: VerbPrompt, in assignment: StudyAssignment) {
+        guard isCurrent(assignment), plan?.prompts.contains(prompt) == true,
+              verbAnswer(prompt) == nil else { return }
+        let key = assignment.workKey(.verbs, item: "draft/\(prompt.id)")
+        let draft: String? = read(key, fallback: nil)
+        if (draft ?? "") != given { set(key, given) }
+    }
+    func answer(_ prompt: VerbPrompt, given: String, verb: Verb, in context: StudyAssignment? = nil) {
+        guard let context = context ?? assignment, isCurrent(context), plan?.prompts.contains(prompt) == true,
+              prompt.verbID == verb.id, verbAnswer(prompt) == nil else { return }
         set(workKey(.verbs, item: prompt.id),
             DrillAnswer(given: given, expected: verb.spoken(prompt.person), correct: verb.accepts(given, person: prompt.person), word: nil))
     }
-    func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int) {
+    func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int, in context: StudyAssignment? = nil) {
+        if let context, !isCurrent(context) || !sessionKey.hasPrefix(context.drillPrefix) { return }
         let answerKey = "\(sessionKey)/answer/\(index)"
         guard !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         do {
@@ -287,7 +458,11 @@ final class StudyStore: ObservableObject {
             }
         } catch { self.error = error.localizedDescription }
     }
-    func toggleRead(_ activity: Activity) { set(workKey(activity), !completed(activity)) }
+    func toggleRead(_ activity: Activity, in context: StudyAssignment? = nil) {
+        guard let context = context ?? assignment, isCurrent(context),
+              activity == .text || activity == .reading else { return }
+        set(context.workKey(activity), !completed(activity))
+    }
     var savedWords: [Word] {
         replica.entries.keys.filter { $0.hasPrefix("saved/") }.compactMap { read($0, fallback: Optional<Word>.none) }.sorted { $0.fr < $1.fr }
     }
@@ -306,8 +481,9 @@ final class StudyStore: ObservableObject {
         guard let plan else { return nil }
         return read("\(prefix)/reading/\(plan.id)", fallback: plan.reading)
     }
-    func switchReading() {
-        guard let plan, let curriculum, let current = reading, !completed(.reading) else { return }
+    func switchReading(in context: StudyAssignment? = nil) {
+        guard let context = context ?? assignment, isCurrent(context),
+              let plan, let curriculum, let current = reading, !completed(.reading) else { return }
         do {
             let seed: Int = read("\(prefix)/readingSeed/\(plan.id)", fallback: 0) + 1
             let next = try ReadingEngine.generate(curriculum: curriculum, level: plan.lesson.level,

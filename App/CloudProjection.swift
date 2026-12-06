@@ -16,7 +16,8 @@ struct CloudPlan: Codable {
 }
 struct CheckedOutcome: Codable { var correct: Bool }
 enum CloudProjection {
-    static let schema = 2
+    static let schema = 3
+    static let readableSchemas = [2, schema]
     static let preferences = Set(["pref/language", "pref/theme", DailyGoal.vocabulary.rawValue, DailyGoal.conjugation.rawValue, "pref/path", "pref/rate", "progress/epoch"])
     static func export(_ local: Replica, curriculum: Curriculum) throws -> Replica {
         var wire = Replica()
@@ -35,7 +36,19 @@ enum CloudProjection {
         }
         for entry in local.entries.values {
             let key = entry.key
-            if preferences.contains(key) {
+            if let marker = PlanMarker.parse(key) {
+                if wire.entries[marker.planKey] != nil {
+                    switch marker.kind {
+                    case .moreWords, .retired:
+                        guard try local.get(key, as: Bool.self) == true else { throw ContentError.invalid }
+                    case .replaces:
+                        guard let previous: String = try local.get(key), wire.entries["\(marker.study)/plan/\(previous)"] != nil else {
+                            throw ContentError.invalid
+                        }
+                    }
+                    wire.entries[key] = entry
+                }
+            } else if preferences.contains(key) {
                 try validatePreference(key, in: local)
                 if key == "pref/path", let path: String = try local.get(key), !paths.contains(path) { continue }
                 wire.entries[key] = entry
@@ -71,7 +84,8 @@ enum CloudProjection {
         }
         return wire
     }
-    static func receive(_ wire: Replica, curriculum: Curriculum, local: Replica) throws -> Replica {
+    static func receive(_ wire: Replica, curriculum: Curriculum, local: Replica, schemaVersion: Int = schema) throws -> Replica {
+        guard readableSchemas.contains(schemaVersion) else { throw ContentError.invalid }
         guard wire.entries.count <= 20_000, wire.entries.allSatisfy({ $0.key == $0.value.key }) else { throw ContentError.invalid }
         var received = Replica()
         let paths = Set(curriculum.paths.map(\.id))
@@ -88,17 +102,49 @@ enum CloudProjection {
                   descriptor.prompts == StudyPlanner.prompts(lesson, count: descriptor.verbGoal) else { throw ContentError.invalid }
             // Keep the current device's passage and private snapshot when this exact plan is known.
             let existing: DayPlan? = try local.get(entry.key)
+            if let existing {
+                guard existing.date == descriptor.date, existing.pathID == descriptor.pathID,
+                      existing.lesson.id == descriptor.lessonID, existing.lesson.revision == descriptor.revision,
+                      existing.words.map(\.id) == descriptor.wordIDs, existing.prompts == descriptor.prompts,
+                      existing.vocabGoal == descriptor.vocabGoal, existing.verbGoal == descriptor.verbGoal else {
+                    throw ContentError.invalid
+                }
+            }
             let reading = try existing?.reading ?? ReadingEngine.generate(curriculum: curriculum, level: lesson.level, candidates: [], seed: 0)
             let plan = DayPlan(id: descriptor.id, date: descriptor.date, pathID: descriptor.pathID, lesson: lesson,
                 words: try descriptor.wordIDs.map { id in guard let word = glossary[id] else { throw ContentError.invalid }; return word },
                 prompts: descriptor.prompts, vocabGoal: descriptor.vocabGoal, verbGoal: descriptor.verbGoal, reading: reading)
-            plans[plan.id] = plan
+            plans[entry.key] = plan
             received.entries[entry.key] = try replacing(entry, with: existing ?? plan)
+        }
+        // Resolve allowance for appended word IDs before validating their review entries.
+        for key in wire.entries.keys {
+            guard let marker = PlanMarker.parse(key) else { continue }
+            guard schemaVersion == schema, let plan = plans[marker.planKey] else { throw ContentError.invalid }
+            switch marker.kind {
+            case .retired, .moreWords:
+                guard try wire.get(key, as: Bool.self) == true else { throw ContentError.invalid }
+            case .replaces:
+                guard let previous: String = try wire.get(key), let old = plans["\(marker.study)/plan/\(previous)"],
+                      try wire.get(PlanMarker.retired.key(marker.study, previous), as: Bool.self) == true else {
+                    throw ContentError.invalid
+                }
+                try PlanMarker.validateReplacement(old, plan)
+            }
+        }
+        let frozenPlans = plans
+        for (key, frozen) in frozenPlans {
+            let study = key.split(separator: "/").prefix(2).joined(separator: "/")
+            if try PlanMarker.hasExtraWords(in: wire, study: study, planID: frozen.id) {
+                plans[key] = frozen.extendingVocabulary()
+            }
         }
         for entry in wire.entries.values {
             let key = entry.key
             guard entry.stamp.counter >= 0, entry.stamp.millis >= 0 else { throw ContentError.invalid }
-            if preferences.contains(key) {
+            if PlanMarker.parse(key) != nil {
+                received.entries[key] = entry
+            } else if preferences.contains(key) {
                 try validatePreference(key, in: wire)
                 if key == "pref/path", let path: String = try wire.get(key), !paths.contains(path) { throw ContentError.invalid }
                 received.entries[key] = entry
@@ -113,6 +159,7 @@ enum CloudProjection {
             } else if key.hasPrefix("study/") {
                 let components = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
                 guard components.count >= 4 else { throw ContentError.invalid }
+                let planPrefix = "\(components[0])/\(components[1])/plan/"
                 switch components[2] {
                 case "plan": continue
                 case "position":
@@ -120,18 +167,18 @@ enum CloudProjection {
                     if let position: PathPosition = try wire.get(key), !curriculum.lessons.contains(where: { $0.id == position.lessonID }) { throw ContentError.invalid }
                     received.entries[key] = entry
                 case "selected":
-                    if let id: String = try wire.get(key), plans[id] == nil { throw ContentError.invalid }
+                    if let id: String = try wire.get(key), plans[planPrefix + id]?.date != components[3] { throw ContentError.invalid }
                     received.entries[key] = entry
                 case "last":
-                    guard plans[components[3]] != nil else { throw ContentError.invalid }
+                    guard plans[planPrefix + components[3]] != nil else { throw ContentError.invalid }
                     let _: Activity? = try wire.get(key)
                     received.entries[key] = entry
                 case "touched":
-                    guard plans[components[3]] != nil else { throw ContentError.invalid }
+                    guard plans[planPrefix + components[3]] != nil else { throw ContentError.invalid }
                     let _: Bool? = try wire.get(key)
                     received.entries[key] = entry
                 case "work":
-                    guard components.count >= 6, let plan = plans[components[3]] else { throw ContentError.invalid }
+                    guard components.count >= 6, let plan = plans[planPrefix + components[3]] else { throw ContentError.invalid }
                     let itemID = components.dropFirst(5).joined(separator: "/")
                     if components[4] == "verbs" {
                         guard let prompt = plan.prompts.first(where: { $0.id == itemID }),

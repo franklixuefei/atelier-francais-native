@@ -138,9 +138,10 @@ final class AccountController: ObservableObject {
                 try Task.checkCancellation()
                 guard generation == store.generation else { throw StoreError.accountChanged }
                 if let remote {
-                    guard remote.schemaVersion == CloudProjection.schema else { throw SyncError.newerSchema }
+                    guard CloudProjection.readableSchemas.contains(remote.schemaVersion) else { throw SyncError.newerSchema }
                     let minimal = try JSONDecoder().decode(Replica.self, from: remote.payload)
-                    try store.merge(CloudProjection.receive(minimal, curriculum: curriculum, local: store.replica), expectedGeneration: generation)
+                    try store.merge(CloudProjection.receive(minimal, curriculum: curriculum, local: store.replica,
+                                                            schemaVersion: remote.schemaVersion), expectedGeneration: generation)
                 }
                 let payload = try JSONEncoder().encode(CloudProjection.export(store.replica, curriculum: curriculum))
                 let result = try await client.save(payload: payload, schemaVersion: CloudProjection.schema, key: "learner", scope: scope, revision: remote?.revision)
@@ -201,7 +202,7 @@ private enum SyncError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .remoteDeleted: return "The cloud record was removed. Your local work is preserved; automatic recreation is blocked to avoid restoring deleted progress."
-        case .newerSchema: return "This cloud profile uses an unsupported schema. Only minimal preferences/progress schema 2 is accepted; the record was not overwritten."
+        case .newerSchema: return "This cloud profile uses an unsupported schema. The record was not overwritten."
         case .busy: return "Other devices are still changing this profile. Local work is safe; tap Sync now again."
         }
     }

@@ -21,15 +21,15 @@ struct SettingsView: View {
                 Picker(store.t("Next study day's path", "下个学习日的路径"), selection: binding("pref/path", store.pathID)) {
                     ForEach(store.availablePaths) { path in Text(path.label.text(store.language)).tag(path.id) }
                 }
-                Text(store.t("Today's lesson and queues stay unchanged.", "今日课程和练习队列保持不变。")).font(.footnote).foregroundStyle(.secondary)
+                Text(store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。")).font(.footnote).foregroundStyle(.secondary)
             }
             Section {
                 DailyGoalsEditor()
             } header: {
                 Text(store.t("Daily goals", "每日目标"))
             } footer: {
-                Text(store.t("Applies next study day. Each lesson assigns only the words and forms it contains.",
-                             "下个学习日生效。每课只分配该课已有的单词和动词变位。"))
+                Text(store.t("New goals apply today if you haven’t started studying, otherwise on your next study day. Each lesson uses only its own words and forms.",
+                             "尚未开始学习时，目标今日生效；否则下个学习日生效。每课只分配该课已有的单词和动词变位。"))
             }
             Section(store.t("Native French pronunciation", "原生法语发音")) {
                 HStack {
@@ -89,7 +89,7 @@ struct SettingsView: View {
         @State private var vocabulary: String?
         @State private var conjugation: String?
         @State private var showValidation = false
-        @State private var showsSavedConfirmation = false
+        @State private var savedTiming: StudyStore.GoalTiming?
         @FocusState private var focusedGoal: DailyGoal?
 
         private var hasDraft: Bool { vocabulary != nil || conjugation != nil }
@@ -100,8 +100,8 @@ struct SettingsView: View {
                 goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
                 Button(store.t("Save goals", "保存目标"), action: save)
                     .disabled(!hasDraft)
-                if showsSavedConfirmation && !hasDraft {
-                    Label(store.t("Saved for the next study day", "已保存，下个学习日生效"), systemImage: "checkmark.circle")
+                if let savedTiming, !hasDraft {
+                    Label(confirmation(for: savedTiming), systemImage: "checkmark.circle")
                         .font(.footnote).foregroundStyle(.secondary)
                 } else if showValidation {
                     Text(store.t("Enter a positive whole number. If it's too large, try a smaller one.",
@@ -110,6 +110,18 @@ struct SettingsView: View {
                 }
             }
             .onChange(of: store.scope) { _, _ in clearDrafts() }
+        }
+
+        private func confirmation(for timing: StudyStore.GoalTiming) -> String {
+            switch timing {
+            case .today:
+                store.t("Saved and applied to today’s plan", "已保存，今日计划已更新")
+            case .nextStudyDay:
+                store.t("Saved for the next study day", "已保存，下个学习日生效")
+            case .todayWithExtraVocabulary:
+                store.t("Goals saved. Today still includes the extra words you added.",
+                        "目标已保存。今日计划仍保留你额外添加的单词。")
+            }
         }
 
         private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {
@@ -125,7 +137,7 @@ struct SettingsView: View {
                     get: { draft.wrappedValue ?? String(store.goal(goal)) },
                     set: {
                         draft.wrappedValue = $0
-                        showsSavedConfirmation = false
+                        savedTiming = nil
                     }
                 ))
                 .labelsHidden()
@@ -151,9 +163,9 @@ struct SettingsView: View {
                 return
             }
             do {
-                try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
+                let timing = try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
                 clearDrafts()
-                showsSavedConfirmation = true
+                savedTiming = timing
             } catch {
                 store.error = error.localizedDescription
             }
@@ -163,7 +175,7 @@ struct SettingsView: View {
             vocabulary = nil
             conjugation = nil
             showValidation = false
-            showsSavedConfirmation = false
+            savedTiming = nil
             focusedGoal = nil
         }
     }
