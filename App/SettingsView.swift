@@ -21,7 +21,7 @@ struct SettingsView: View {
             }
             Section(store.t("Preferences", "偏好设置")) {
                 Picker(store.t("Interface language", "界面语言"), selection: binding("pref/language", store.languagePreference)) {
-                    Text("System / 跟随设备").tag("system")
+                    Text(store.t("System", "跟随设备")).tag("system")
                     Text("English").tag("en"); Text("简体中文").tag("zh")
                 }
                 Picker(store.t("Appearance", "外观"), selection: binding("pref/theme", store.theme)) {
