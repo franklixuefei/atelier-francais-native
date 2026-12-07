@@ -82,6 +82,27 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func failNextWrite(with failure: CloudFailure) { writeFailure = failure }
 }
 final class SyncIntegrationTests: XCTestCase {
+    @MainActor func testNetworkFailureWithRetryAfterKeepsOfflineEditAndReportsPending() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOffline-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let (store, account, transport, scope) = try await setup(directory)
+        await account.setEnabled(true)
+        account.networkAvailabilityChanged(false)
+        store.set("pref/theme", "dark")
+        await transport.failNextWrite(with: .recoverable(.network, retryAfter: 12))
+        await account.sync()
+        XCTAssertEqual(store.theme, "dark")
+        XCTAssertEqual(store.scope, scope.id)
+        XCTAssertTrue(store.syncMessage.contains("changes saved here"))
+        XCTAssertTrue(store.syncMessage.contains("try Sync now later"))
+        XCTAssertNil(store.error, "A known network interruption does not need a blocking alert")
+
+        let attempts = await transport.saveAttempts
+        XCTAssertNil(account.networkAvailabilityChanged(true), "Reconnecting must not ignore the supplied retry delay")
+        let afterReconnect = await transport.saveAttempts
+        XCTAssertEqual(afterReconnect, attempts)
+    }
+
     @MainActor func testWelcomeUsesLocalGuestEligibilityBeforeCloudAccountCheck() async throws {
         let previousSyncSetting = UserDefaults.standard.object(forKey: "privateSyncEnabled")
         UserDefaults.standard.set(true, forKey: "privateSyncEnabled")

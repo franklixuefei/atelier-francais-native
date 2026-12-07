@@ -165,8 +165,8 @@ final class AccountController: ObservableObject {
             if expectedScope != nil, !enabled { return }
             ready = false
             iCloudStatus = "Account check unavailable"
-            if let previousScope, enabled, isRetryableConnectivityFailure(error, since: reconnectAtStart) {
-                deferUntilReconnect(.verify(previousScope), for: store, since: reconnectAtStart)
+            if let previousScope, enabled, deferConnectivityFailure(error, action: .verify(previousScope),
+                                                                    for: store, since: reconnectAtStart) {
                 return
             }
             store.syncMessage = "Not synced · account verification failed; existing offline work is preserved"
@@ -218,6 +218,20 @@ final class AccountController: ObservableObject {
         default:
             return false
         }
+    }
+
+    private func deferConnectivityFailure(_ error: any Error, action: ReconnectAction, for store: StudyStore,
+                                          since reconnectAtStart: UInt64) -> Bool {
+        if isRetryableConnectivityFailure(error, since: reconnectAtStart) {
+            deferUntilReconnect(action, for: store, since: reconnectAtStart)
+            return true
+        }
+        if case let .recoverable(.network, retryAfter)? = error as? CloudFailure, let retryAfter, retryAfter > 0 {
+            store.syncMessage = store.t("Not synced · changes saved here; try Sync now later",
+                                        "未同步 · 更改已保存在此设备，请稍后点按「立即同步」")
+            return true
+        }
+        return false
     }
 
     private func deferUntilReconnect(_ action: ReconnectAction, for store: StudyStore, since reconnectAtStart: UInt64) {
@@ -306,8 +320,7 @@ final class AccountController: ObservableObject {
             throw SyncError.busy
         } catch {
             guard !Task.isCancelled, enabled, token == verificationGeneration, generation == store.generation else { return }
-            if isRetryableConnectivityFailure(error, since: reconnectAtStart) {
-                deferUntilReconnect(.sync, for: store, since: reconnectAtStart)
+            if deferConnectivityFailure(error, action: .sync, for: store, since: reconnectAtStart) {
                 return
             }
             store.syncMessage = "Not synced · local changes remain pending"

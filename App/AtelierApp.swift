@@ -35,7 +35,7 @@ struct AtelierApp: App {
             .environmentObject(store)
             .environment(pronunciation)
             .environmentObject(account)
-            .preferredColorScheme(store.theme == "system" ? nil : store.theme == "dark" ? .dark : .light)
+            .preferredColorScheme(store.preferredColorScheme)
             .tint(Color.accentColor)
             .onChange(of: store.scope) { _, _ in pronunciation.stop() }
             .onChange(of: store.localVoiceID, initial: true) { _, identifier in
@@ -43,6 +43,16 @@ struct AtelierApp: App {
                 appliedVoice = identifier
                 pronunciation.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
             }
+    }
+}
+
+private extension StudyStore {
+    var preferredColorScheme: ColorScheme? {
+        switch theme {
+        case "dark": .dark
+        case "light": .light
+        default: nil
+        }
     }
 }
 
@@ -188,6 +198,7 @@ struct RootView: View {
                     }
                 }
             }
+            .preferredColorScheme(store.preferredColorScheme)
             .modifier(StudyErrorAlert())
             .environment(\.usesStudySidebar, settingsUsesSidebar)
             .environment(\.startWordCardsFromGuide, {
