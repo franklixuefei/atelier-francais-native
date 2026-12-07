@@ -72,6 +72,7 @@ final class SyncIntegrationTests: XCTestCase {
     @MainActor func testForegroundVerificationSupersedesLaunchWithoutAccountChangeAlert() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierAccountCheck-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
+        UserDefaults.standard.set(false, forKey: "privateSyncEnabled")
         let identity = try AppleIdentity(userID: "synthetic-launch-identity")
         let transport = FakePrivateStore()
         let client = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport)
@@ -127,6 +128,53 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(store.scope, newScope)
         try store.activate(oldScope.id)
         XCTAssertEqual(store.theme, "dark")
+    }
+
+    @MainActor func testSupersededSyncCannotInvalidateTheLatestVerification() async throws {
+        for switchesAccount in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSyncAccount-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+            let (store, account, transport, oldScope) = try await setup(directory)
+            store.set("pref/theme", "dark")
+            await account.setEnabled(true)
+            let initialWrites = await transport.saveCount()
+
+            await transport.pauseAccountCheck()
+            let previousSync = Task { await account.sync() }
+            await transport.waitForPausedAccountCheck()
+            if switchesAccount {
+                await transport.setRecord(nil)
+                await transport.setICloud(.available(accountID: "new-synthetic-icloud"))
+                await account.accountNotification()
+            } else {
+                await account.refresh()
+            }
+            let verifiedScope = store.scope
+            XCTAssertEqual(verifiedScope == oldScope.id, !switchesAccount)
+            XCTAssertEqual(store.theme, switchesAccount ? "system" : "dark")
+            XCTAssertTrue(account.ready)
+            XCTAssertTrue(store.syncing)
+
+            await transport.resumeAccountCheck()
+            await previousSync.value
+            XCTAssertEqual(store.scope, verifiedScope)
+            XCTAssertTrue(account.ready)
+            XCTAssertNil(store.error)
+            XCTAssertFalse(store.syncing)
+            XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
+            let finalWrites = await transport.saveCount()
+            XCTAssertEqual(finalWrites, initialWrites + 1)
+            let savedScope = await transport.record?.revision.scopeID
+            XCTAssertEqual(savedScope, verifiedScope)
+
+            await transport.setICloud(.available(accountID: "unverified-synthetic-icloud"))
+            await account.sync()
+            XCTAssertEqual(store.scope, "guest")
+            XCTAssertFalse(account.ready)
+            XCTAssertEqual(store.error, CloudFailure.accountChanged.localizedDescription)
+            let writesAfterUnverifiedChange = await transport.saveCount()
+            XCTAssertEqual(writesAfterUnverifiedChange, finalWrites)
+        }
     }
 
     @MainActor private func setup(_ directory: URL) async throws -> (StudyStore, AccountController, FakePrivateStore, CloudScope) {
