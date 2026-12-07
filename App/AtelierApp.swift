@@ -10,26 +10,67 @@ struct AtelierApp: App {
     @StateObject private var store = StudyStore()
     @State private var pronunciation = FrenchPronunciation(preferredLocale: "fr-FR")
     @StateObject private var account = AccountController()
+    @State private var appliedVoice: String?
+
     var body: some SwiftUI.Scene {
-        WindowGroup {
-            RootView()
-                .environmentObject(store)
-                .environment(pronunciation)
-                .environmentObject(account)
-                .preferredColorScheme(store.theme == "system" ? nil : store.theme == "dark" ? .dark : .light)
-                .tint(Color.accentColor)
-                .onChange(of: store.scope) { _, _ in pronunciation.stop() }
-                .onChange(of: store.localVoiceID, initial: true) { _, identifier in
-                    pronunciation.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
-                }
+        studyWindow
+        #if os(macOS)
+        Settings {
+            studyEnvironment(NavigationStack { SettingsView() }.modifier(StudyErrorAlert()))
+                .frame(minWidth: 460, minHeight: 540)
         }
+        #endif
+    }
+
+    private var studyWindow: some SwiftUI.Scene {
+        WindowGroup { studyEnvironment(RootView()) }
         #if os(macOS)
         .defaultSize(width: 1060, height: 760)
         #endif
     }
+
+    private func studyEnvironment<Content: View>(_ content: Content) -> some View {
+        content
+            .environmentObject(store)
+            .environment(pronunciation)
+            .environmentObject(account)
+            .preferredColorScheme(store.theme == "system" ? nil : store.theme == "dark" ? .dark : .light)
+            .tint(Color.accentColor)
+            .onChange(of: store.scope) { _, _ in pronunciation.stop() }
+            .onChange(of: store.localVoiceID, initial: true) { _, identifier in
+                guard appliedVoice != identifier else { return }
+                appliedVoice = identifier
+                pronunciation.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
+            }
+    }
+}
+
+private struct StudyErrorAlert: ViewModifier {
+    @EnvironmentObject private var store: StudyStore
+    var enabled = true
+    #if os(macOS)
+    @Environment(\.appearsActive) private var isActive
+    #else
+    private let isActive = true
+    #endif
+
+    func body(content: Content) -> some View {
+        content.alert(store.t("Something needs attention", "需要处理"), isPresented: Binding(
+            get: { enabled && isActive && store.error != nil },
+            set: { if !$0 && enabled && isActive { store.error = nil } }
+        )) {
+            Button("OK") { store.error = nil }
+        } message: {
+            Text(store.error ?? "")
+        }
+    }
 }
 enum Destination: String, CaseIterable, Identifiable {
-    case today, lessons, vocabulary, texts, conjugation, grammar, companion, settings
+    case today, vocabulary, texts, conjugation, library, lessons, grammar, companion, settings
+    static let studyDestinations: [Self] = [.vocabulary, .texts, .conjugation]
+    static let studyTabs: [Self] = [.today] + studyDestinations + [.library]
+    static let libraryDestinations: [Self] = [.lessons, .grammar, .companion]
+
     var id: String { rawValue }
     var icon: String {
         switch self {
@@ -38,8 +79,9 @@ enum Destination: String, CaseIterable, Identifiable {
         case .vocabulary: return "character.book.closed"
         case .texts: return "text.book.closed"
         case .conjugation: return "pencil.line"
+        case .library: return "books.vertical"
         case .grammar: return "textformat.abc"
-        case .companion: return "books.vertical"
+        case .companion: return "book.closed"
         case .settings: return "gearshape"
         }
     }
@@ -50,7 +92,8 @@ enum Destination: String, CaseIterable, Identifiable {
         case .vocabulary: return store.t("Vocabulary", "单词")
         case .texts: return store.t("Texts", "文本")
         case .conjugation: return store.t("Conjugation", "动词变位")
-        case .grammar: return store.t("Grammar reference", "语法参考")
+        case .library: return store.t("Library", "学习库")
+        case .grammar: return store.t("Grammar Reference", "语法参考")
         case .companion: return store.t("Textbook Companion (你好法语)", "你好法语伴学")
         case .settings: return store.t("Settings", "设置")
         }
@@ -59,6 +102,18 @@ enum Destination: String, CaseIterable, Identifiable {
         self == .companion ? store.t("Textbook Notes", "你好法语伴学") : title(store)
     }
 }
+
+private struct StudySidebarNavigationKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    var usesStudySidebar: Bool {
+        get { self[StudySidebarNavigationKey.self] }
+        set { self[StudySidebarNavigationKey.self] = newValue }
+    }
+}
+
 struct RootView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
@@ -67,6 +122,15 @@ struct RootView: View {
     @State private var selected: Destination? = .today
     @State private var search = false
     @State private var studyDate = StudyPlanner.dateKey()
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @State private var selectedStudyTab: Destination = .today
+    @State private var libraryPath: [Destination] = []
+    @State private var showingSettings = false
+    @State private var settingsRequestsStudy = false
+    @State private var showingSettingsWords = false
+    @State private var settingsUsesSidebar = false
+    #endif
     var body: some View {
         Group {
             if store.curriculum == nil {
@@ -76,22 +140,45 @@ struct RootView: View {
                 #if os(macOS)
                 splitNavigation
                 #else
-                if UIDevice.current.userInterfaceIdiom == .pad {
+                if #available(iOS 27.1, *) {
+                    adaptiveStudyNavigation
+                } else if UIDevice.current.userInterfaceIdiom == .pad {
                     splitNavigation
-                } else { TabView {
-                    phoneScreen(.today).tabItem { Label(store.t("Today", "今日"), systemImage: "sun.max") }
-                    phoneScreen(.vocabulary).tabItem { Label(store.t("Words", "单词"), systemImage: "character.book.closed") }
-                    phoneScreen(.texts).tabItem { Label(store.t("Texts", "文本"), systemImage: "book") }
-                    phoneScreen(.conjugation).tabItem { Label(store.t("Verbs", "动词"), systemImage: "pencil.line") }
-                    phoneScreen(.grammar).tabItem { Label(store.t("Grammar", "语法"), systemImage: "textformat.abc") }
-                } }
+                } else {
+                    TabView(selection: $selectedStudyTab) {
+                        ForEach(Destination.studyTabs) { destination in
+                            studyStack(destination)
+                                .tabItem { studyTabLabel(destination) }
+                                .tag(destination)
+                        }
+                    }
+                }
                 #endif
             }
         }
-        .sheet(isPresented: $search) { NavigationStack { SearchView() }.frame(minWidth: 320, minHeight: 440) }
-        .alert(store.t("Something needs attention", "需要处理"), isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })) {
-            Button("OK") { store.error = nil }
-        } message: { Text(store.error ?? "") }
+        .modifier(StudyErrorAlert(enabled: presentsRootErrors))
+        .sheet(isPresented: $search) {
+            NavigationStack { SearchView() }
+                .desktopSheetMinimum(width: 320, height: 440)
+                .modifier(StudyErrorAlert())
+        }
+        #if os(iOS)
+        .sheet(isPresented: $showingSettings, onDismiss: openRequestedStudy) {
+            NavigationStack {
+                SettingsView().toolbar {
+                    ToolbarItem(placement: .cancellationAction) {
+                        Button(store.t("Done", "完成")) { showingSettings = false }
+                    }
+                }
+            }
+            .modifier(StudyErrorAlert())
+            .environment(\.usesStudySidebar, settingsUsesSidebar)
+            .environment(\.startWordCardsFromGuide, {
+                settingsRequestsStudy = true
+                showingSettings = false
+            })
+        }
+        #endif
         .onChange(of: phase) { _, new in
             if new == .active {
                 speech.refreshVoices()
@@ -128,6 +215,24 @@ struct RootView: View {
         }
         #endif
     }
+    #if os(iOS)
+    private func openRequestedStudy() {
+        guard settingsRequestsStudy else { return }
+        settingsRequestsStudy = false
+        selected = .today
+        selectedStudyTab = .today
+        showingSettingsWords = store.plan?.words.isEmpty == false
+    }
+    #endif
+
+    private var presentsRootErrors: Bool {
+        #if os(iOS)
+        !search && !showingSettings
+        #else
+        !search
+        #endif
+    }
+
     private func refreshStudyDay(force: Bool = false) {
         let date = StudyPlanner.dateKey()
         guard force || date != studyDate else { return }
@@ -143,50 +248,161 @@ struct RootView: View {
                 Section(store.t("Daily study", "每日学习")) {
                     sidebarLink(.today)
                 }
-                Section(store.t("Study library", "学习库")) {
-                    ForEach([Destination.vocabulary, .texts, .conjugation, .grammar]) { destination in
+                Section(store.t("Study activities", "学习活动")) {
+                    ForEach(Destination.studyDestinations) { destination in
                         sidebarLink(destination)
                     }
                 }
-                Section(store.t("Courses & Settings", "课程与设置")) {
-                    ForEach(courseDestinations) { destination in
+                Section(Destination.library.title(store)) {
+                    ForEach(Destination.libraryDestinations) { destination in
                         sidebarLink(destination)
                     }
                 }
+                #if os(iOS)
+                Section { Button { openSettings(fromSidebar: true) } label: { settingsLabel } }
+                #endif
             }
             .navigationTitle("Atelier français")
             .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } detail: {
             NavigationStack { screen(selected ?? .today) }
         }
+        .environment(\.usesStudySidebar, true)
     }
-    private var courseDestinations: [Destination] { [.lessons, .companion, .settings] }
 
     private func sidebarLink(_ destination: Destination) -> some View {
         NavigationLink(value: destination) {
             Label(destination.title(store), systemImage: destination.icon)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 
     #if os(iOS)
-    private func phoneScreen(_ destination: Destination) -> some View {
-        NavigationStack {
-            screen(destination)
-                .toolbar {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Menu {
-                            ForEach(courseDestinations) { destination in
-                                NavigationLink {
-                                    screen(destination)
-                                } label: {
-                                    Label(destination.compactTitle(store), systemImage: destination.icon)
-                                }
-                            }
-                        } label: {
-                            Text(store.t("Courses & Settings", "课程与设置"))
-                        }
-                        .accessibilityIdentifier("courses-and-settings")
+    // Keep the five stacks mounted in the same TabView when the system changes its bar placement.
+    @available(iOS 27.1, *)
+    private var adaptiveStudyNavigation: some View {
+        TabView(selection: $selectedStudyTab) {
+            ForEach(Destination.studyTabs) { destination in
+                Tab(value: destination) {
+                    StudyTabContext(isSelected: selectedStudyTab == destination,
+                                    onSidebarChange: { settingsUsesSidebar = $0 }) {
+                        studyStack(destination)
                     }
+                } label: {
+                    studyTabLabel(destination)
+                }
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .defaultTabBarPlacement(horizontalSizeClass == .regular ? .sidebar : .tabBar)
+        .defaultAdaptableTabBarPlacement(.sidebar)
+        .tabViewSidebarFooter {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Destination.library.title(store))
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityAddTraits(.isHeader)
+                ForEach(Destination.libraryDestinations) { destination in
+                    Button {
+                        if libraryPath.first != destination { libraryPath = [destination] }
+                        selectedStudyTab = .library
+                    } label: {
+                        Label(destination.title(store), systemImage: destination.icon)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                }
+                Divider().padding(.vertical, 4)
+                Button {
+                    openSettings(fromSidebar: true)
+                } label: {
+                    settingsLabel
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 12)
+        }
+    }
+
+    private func studyTabLabel(_ destination: Destination) -> some View {
+        let title: String
+        let icon: String
+        switch destination {
+        case .today: (title, icon) = (store.t("Today", "今日"), destination.icon)
+        case .vocabulary: (title, icon) = (store.t("Words", "单词"), destination.icon)
+        case .texts: (title, icon) = (store.t("Texts", "文本"), "book")
+        case .conjugation: (title, icon) = (store.t("Verbs", "动词"), destination.icon)
+        default: (title, icon) = (destination.title(store), destination.icon)
+        }
+        return Label(title, systemImage: icon)
+    }
+
+    @ViewBuilder private func studyStack(_ destination: Destination) -> some View {
+        if destination == .library {
+            NavigationStack(path: $libraryPath) {
+                studyTabRoot(.library)
+                    .navigationDestination(for: Destination.self) { screen($0) }
+            }
+        } else {
+            NavigationStack { studyTabRoot(destination) }
+        }
+    }
+
+    private func studyTabRoot(_ destination: Destination) -> some View {
+        screen(destination).modifier(CompactSettingsToolbar {
+            openSettings(fromSidebar: false)
+        })
+    }
+
+    private func openSettings(fromSidebar: Bool) {
+        settingsUsesSidebar = fromSidebar
+        showingSettings = true
+    }
+
+    private var settingsLabel: some View {
+        Label(Destination.settings.title(store), systemImage: Destination.settings.icon)
+    }
+
+    private struct CompactSettingsToolbar: ViewModifier {
+        @EnvironmentObject private var store: StudyStore
+        @Environment(\.usesStudySidebar) private var usesStudySidebar
+        let openSettings: () -> Void
+
+        func body(content: Content) -> some View {
+            content.toolbar {
+                if !usesStudySidebar {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button(action: openSettings) {
+                            Label(Destination.settings.title(store), systemImage: Destination.settings.icon)
+                                .labelStyle(.iconOnly)
+                        }
+                        .accessibilityIdentifier("study.settings")
+                    }
+                }
+            }
+        }
+    }
+
+    @available(iOS 27.1, *)
+    private struct StudyTabContext<Content: View>: View {
+        @Environment(\.tabBarPlacement) private var tabBarPlacement
+        let isSelected: Bool
+        let onSidebarChange: (Bool) -> Void
+        @ViewBuilder let content: () -> Content
+
+        var body: some View {
+            let usesSidebar = tabBarPlacement == .sidebar
+            content()
+                .environment(\.usesStudySidebar, usesSidebar)
+                .onChange(of: isSelected, initial: true) { _, selected in
+                    if selected { onSidebarChange(usesSidebar) }
+                }
+                .onChange(of: usesSidebar) { _, visible in
+                    if isSelected { onSidebarChange(visible) }
                 }
         }
     }
@@ -195,7 +411,16 @@ struct RootView: View {
     private func screen(_ destination: Destination) -> some View {
         Group {
             switch destination {
-            case .today: TodayView()
+            case .today:
+                #if os(iOS)
+                TodayView().navigationDestination(isPresented: $showingSettingsWords) {
+                    ActivityView(activity: .vocab, showsWordCardHint: true)
+                        .onAppear { store.dismissQuickStart() }
+                }
+                #else
+                TodayView()
+                #endif
+            case .library: libraryLanding
             case .lessons: LessonsView()
             case .vocabulary: VocabularyView()
             case .texts: TextsView()
@@ -212,6 +437,16 @@ struct RootView: View {
                     .keyboardShortcut("f", modifiers: .command)
             }
         }
+    }
+
+    private var libraryLanding: some View {
+        List(Destination.libraryDestinations) { destination in
+            NavigationLink(value: destination) {
+                Label(destination.compactTitle(store), systemImage: destination.icon)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .navigationTitle(Destination.library.title(store))
     }
 }
 struct TodayView: View {
@@ -231,14 +466,12 @@ struct TodayView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                     Text(plan.lesson.topic.text(store.language)).foregroundStyle(.secondary)
                 }
-                if geometry.size.width >= 760 && !typeSize.isAccessibilitySize {
-                    HStack(alignment: .top, spacing: 40) {
-                        resumeCue(plan).frame(maxWidth: .infinity, alignment: .leading)
-                        activityPlan(plan).frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                } else {
-                    resumeCue(plan)
-                    activityPlan(plan)
+                let columns = geometry.size.width >= minimumStudyColumnsWidth && !typeSize.isAccessibilitySize
+                let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 40))
+                    : AnyLayout(VStackLayout(alignment: .leading, spacing: 32))
+                layout {
+                    resumeCue(plan).frame(maxWidth: .infinity, alignment: .leading)
+                    activityPlan(plan).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if let assignment = store.assignment, !plan.remainingWords.isEmpty {
                     LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
@@ -275,7 +508,7 @@ struct TodayView: View {
             }
             Divider()
             VStack(alignment: .leading, spacing: 16) {
-                Text(store.t("Study library", "学习库")).font(.headline)
+                Text(store.t("Extra practice", "额外练习")).font(.headline)
                 Text(store.t("Browse resources or practise outside today's plan.", "浏览学习资料，或进行今日计划之外的练习。"))
                     .font(.subheadline).foregroundStyle(.secondary)
                 ViewThatFits(in: .horizontal) {
@@ -296,6 +529,13 @@ struct TodayView: View {
         .navigationTitle(store.t("Today", "今日学习"))
         .navigationDestination(isPresented: $showingQuickStart) { QuickStartView(fromToday: true) }
     }
+    private var minimumStudyColumnsWidth: CGFloat {
+        #if os(iOS)
+        if #available(iOS 27.1, *) { return 660 }
+        #endif
+        return 760
+    }
+
     private func resumeCue(_ plan: DayPlan) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             Divider().overlay(Color.primary)
@@ -704,6 +944,14 @@ struct SpeechSpeedPicker: View {
     }
 }
 extension View {
+    @ViewBuilder func desktopSheetMinimum(width: CGFloat, height: CGFloat) -> some View {
+        #if os(macOS)
+        frame(minWidth: width, minHeight: height)
+        #else
+        self
+        #endif
+    }
+
     @MainActor func pronunciationToolbar() -> some View {
         toolbar { ToolbarItem { SpeechSpeedPicker() } }
             .modifier(StopPronunciationOnExit())

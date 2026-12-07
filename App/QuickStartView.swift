@@ -1,6 +1,17 @@
 import AtelierSpeech
 import SwiftUI
 
+private struct StartWordCardsFromGuideKey: EnvironmentKey {
+    static let defaultValue: (() -> Void)? = nil
+}
+
+extension EnvironmentValues {
+    var startWordCardsFromGuide: (() -> Void)? {
+        get { self[StartWordCardsFromGuideKey.self] }
+        set { self[StartWordCardsFromGuideKey.self] = newValue }
+    }
+}
+
 struct QuickStartInvitation: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
@@ -41,6 +52,8 @@ struct QuickStartView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.usesStudySidebar) private var usesStudySidebar
+    @Environment(\.startWordCardsFromGuide) private var startWordCards
     let fromToday: Bool
 
     var body: some View {
@@ -49,7 +62,13 @@ struct QuickStartView: View {
                 guideItem(store.t("Follow Today", "跟随「今日」"),
                           store.t("Today tracks the work assigned for this lesson and resumes where you left off.",
                                   "「今日」记录本课的指定任务，并从上次停下的地方继续。"))
-                if store.plan?.words.isEmpty == false {
+                if let startWordCards, store.plan?.words.isEmpty == false {
+                    Button(action: startWordCards) {
+                        Label(store.t("Start word cards", "开始单词卡"), systemImage: "arrow.right")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                } else if fromToday, store.plan?.words.isEmpty == false {
                     NavigationLink {
                         ActivityView(activity: .vocab, showsWordCardHint: true)
                             .onAppear { store.dismissQuickStart() }
@@ -58,10 +77,15 @@ struct QuickStartView: View {
                     }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.large)
+                } else if !fromToday {
+                    Text(store.t("Return to Today in the study window to resume your assignment.",
+                                 "回到学习窗口的「今日」，即可继续学习。"))
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
                 }
                 guideItem(store.t("Explore on your own", "自由探索"),
-                          store.t("Words, Texts, Verbs and Grammar are for browsing and extra practice. Only work in a Today assignment counts toward the plan.",
-                                  "单词、文本、动词和语法可供浏览和额外练习。只有在「今日」指定任务中完成的学习才计入计划。"))
+                          store.t("Browse words or texts, practise verbs, or look up grammar. Only work in a Today assignment counts toward the plan.",
+                                  "可以浏览单词和文本、练习动词或查阅语法。只有在「今日」指定任务中完成的学习才计入计划。"))
                 guideItem(store.t("Find your courses and settings", "查找课程与设置"), navigationHint)
                 if store.scope == "guest" {
                     Text(store.t("You can study offline as a guest. Your progress stays on this device.",
@@ -103,9 +127,14 @@ struct QuickStartView: View {
 
     private var navigationHint: String {
         #if os(macOS)
-        store.t("Look for Courses & Settings in the sidebar.", "在边栏中找到「课程与设置」。")
+        store.t("Find courses, grammar and textbook notes under Library in the sidebar. Choose Settings in the app menu, or press ⌘,.",
+                "在边栏的「学习库」中查找课程、语法和教材笔记。要打开设置，请使用应用菜单中的「设置」，或按 ⌘,。")
         #else
-        store.t("Look for Courses & Settings in the toolbar or sidebar.", "在工具栏或边栏中找到「课程与设置」。")
+        usesStudySidebar
+            ? store.t("Find courses, grammar and textbook notes under Library in the sidebar. Settings has its own row.",
+                      "在边栏的「学习库」中查找课程、语法和教材笔记。「设置」是边栏中的独立项目。")
+            : store.t("Find courses, grammar and textbook notes in the Library tab. Use the gear in the toolbar for Settings.",
+                      "在「学习库」标签页中查找课程、语法和教材笔记。点按工具栏中的齿轮打开「设置」。")
         #endif
     }
 }
