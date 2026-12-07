@@ -8,7 +8,7 @@ import AVFAudio
 @main
 struct AtelierApp: App {
     @StateObject private var store = StudyStore()
-    @State private var pronunciation = FrenchPronunciation(preferredLocale: "fr-FR")
+    @State private var pronunciation = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load())
     @StateObject private var account = AccountController()
     @State private var appliedVoice: String?
 
@@ -824,6 +824,12 @@ struct SpeechButtons: View {
     private var playbackIcon: String { isPlaying ? "stop.fill" : "speaker.wave.2" }
     private func errorMessage(_ error: PronunciationError) -> String {
         switch error {
+        case .automaticFranceVoiceUnavailable:
+            store.t("Automatic has no eligible French (France) voice. Open French Voice Settings to install a voice or choose one manually.",
+                    "没有可供自动模式使用的法语（法国）语音。请打开法语语音设置，安装或手动选择语音。")
+        case .automaticVoicePolicyUnavailable:
+            store.t("Automatic voice setup is unavailable. Choose an installed French voice manually or update Atelier.",
+                    "自动语音设置不可用。请手动选择已安装的法语语音，或更新 Atelier。")
         case .recordingUnavailable:
             store.t("This recording could not play. Try Listen again.", "此录音无法播放。请再次尝试播放。")
         case .voiceUnavailable:

@@ -59,6 +59,7 @@ final class QuickStartTests: XCTestCase {
 
     @MainActor func testVoiceInvitationClearsWhenTheCatalogHasAnInstalledFrenchVoice() async {
         XCTAssertTrue(StudyStore.needsQuickStartVoiceSetup(.noFrenchVoices))
+        XCTAssertTrue(StudyStore.needsQuickStartVoiceSetup(.noAutomaticFranceVoice))
         XCTAssertFalse(StudyStore.needsQuickStartVoiceSetup(.ready(voiceID: "french")))
         XCTAssertFalse(StudyStore.needsQuickStartVoiceSetup(.selectedVoiceUnavailable(identifier: "old-voice")))
         XCTAssertFalse(StudyStore.needsQuickStartVoiceSetup(.invalidPreferredLocale("en")))

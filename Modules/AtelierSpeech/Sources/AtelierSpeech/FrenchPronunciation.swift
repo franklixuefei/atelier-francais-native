@@ -6,6 +6,11 @@ import Observation
 @Observable
 public final class FrenchPronunciation {
     public private(set) var availableVoices: [FrenchVoice] = []
+    /// The voice that Automatic would use, regardless of the current explicit selection.
+    public var automaticVoice: FrenchVoice? {
+        guard FrenchVoiceSelection.isFrench(preferredLocale) else { return nil }
+        return FrenchVoiceSelection.automatic(in: availableVoices, policy: automaticVoicePolicy)
+    }
     public var selectedVoiceID: String? {
         if case .ready(let id) = voiceAvailability { return id }
         return userVoiceID
@@ -13,11 +18,15 @@ public final class FrenchPronunciation {
     /// Whether device speech can be requested, independent of playback state and recordings.
     public var voiceAvailability: DeviceVoiceAvailability {
         guard FrenchVoiceSelection.isFrench(preferredLocale) else { return .invalidPreferredLocale(preferredLocale) }
-        guard let first = availableVoices.first else { return .noFrenchVoices }
-        guard let userVoiceID else { return .ready(voiceID: first.id) }
-        return availableVoices.contains { $0.id == userVoiceID }
-            ? .ready(voiceID: userVoiceID)
-            : .selectedVoiceUnavailable(identifier: userVoiceID)
+        if let userVoiceID {
+            return availableVoices.contains { $0.id == userVoiceID }
+                ? .ready(voiceID: userVoiceID)
+                : .selectedVoiceUnavailable(identifier: userVoiceID)
+        }
+        if case .unavailable = automaticVoicePolicy.rule { return .automaticVoicePolicyUnavailable }
+        guard !availableVoices.isEmpty else { return .noFrenchVoices }
+        guard let automaticVoice else { return .noAutomaticFranceVoice }
+        return .ready(voiceID: automaticVoice.id)
     }
     public private(set) var playbackState: PronunciationState = .idle
     public private(set) var lastText: String?
@@ -36,6 +45,7 @@ public final class FrenchPronunciation {
     """
 
     public let preferredLocale: String
+    @ObservationIgnored private let automaticVoicePolicy: AutomaticVoicePolicy
     @ObservationIgnored private let driver: any SpeechDriver
     @ObservationIgnored private let recordingDriver: any RecordingDriver
     private var userVoiceID: String?
@@ -43,16 +53,18 @@ public final class FrenchPronunciation {
     @ObservationIgnored private var utteranceOffset = 0
     @ObservationIgnored private var utteranceLength = 0
 
-    public convenience init(preferredLocale: String = "fr-FR") {
-        self.init(preferredLocale: preferredLocale, driver: NativeSpeechDriver())
+    public convenience init(preferredLocale: String = "fr-FR", automaticVoicePolicy: AutomaticVoicePolicy = .catalogOrder) {
+        self.init(preferredLocale: preferredLocale, automaticVoicePolicy: automaticVoicePolicy, driver: NativeSpeechDriver())
     }
 
     init(
         preferredLocale: String = "fr-FR",
+        automaticVoicePolicy: AutomaticVoicePolicy = .catalogOrder,
         driver: any SpeechDriver,
         recordingDriver: any RecordingDriver = NativeRecordingDriver()
     ) {
         self.preferredLocale = preferredLocale
+        self.automaticVoicePolicy = automaticVoicePolicy
         self.driver = driver
         self.recordingDriver = recordingDriver
         driver.onEvent = { [weak self] id, event in
@@ -83,7 +95,7 @@ public final class FrenchPronunciation {
         return false
     }
 
-    /// Pass nil to resume automatic quality-first selection, with locale as a tie-break.
+    /// Pass nil to resume selection under the host's Automatic policy.
     /// The host may persist the chosen identifier and restore it with this method.
     public func selectVoice(identifier: String?) {
         stop()

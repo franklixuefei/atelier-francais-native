@@ -25,6 +25,20 @@ public struct FrenchVoice: Identifiable, Equatable, Sendable {
 }
 
 enum FrenchVoiceSelection {
+    static func automatic(in orderedCatalog: [FrenchVoice], policy: AutomaticVoicePolicy) -> FrenchVoice? {
+        switch policy.rule {
+        case .catalogOrder:
+            return orderedCatalog.first
+        case .unavailable:
+            return nil
+        case .france(let locale, let preferred, let excluded):
+            let eligible = orderedCatalog.filter {
+                normalizedLocale($0.language) == locale && !excluded.contains(AutomaticVoicePolicy.normalizedName($0.name))
+            }
+            return eligible.first { preferred.contains(AutomaticVoicePolicy.normalizedName($0.name)) } ?? eligible.first
+        }
+    }
+
     static func normalizedLocale(_ language: String) -> String {
         language.replacingOccurrences(of: "_", with: "-").lowercased()
     }
