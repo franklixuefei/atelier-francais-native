@@ -17,7 +17,7 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section(store.t("Help", "帮助")) {
-                NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView(fromToday: false) }
+                NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView() }
             }
             Section(store.t("Preferences", "偏好设置")) {
                 Picker(store.t("Interface language", "界面语言"), selection: binding("pref/language", store.languagePreference)) {

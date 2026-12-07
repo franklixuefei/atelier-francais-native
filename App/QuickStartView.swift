@@ -12,85 +12,40 @@ extension EnvironmentValues {
     }
 }
 
-struct QuickStartInvitation: View {
-    @EnvironmentObject private var store: StudyStore
-    @Environment(FrenchPronunciation.self) private var speech
-    let openGuide: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(store.t("New to Atelier?", "第一次使用 Atelier？"))
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-            Text(StudyStore.needsQuickStartVoiceSetup(speech.voiceAvailability)
-                 ? store.t("Learn how Today works and how to add a French device voice.",
-                           "了解如何使用「今日」，以及如何添加法语设备语音。")
-                 : store.t("Learn what’s in Today and where to find extra practice.",
-                           "了解「今日」的内容，以及在哪里进行额外练习。"))
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) { buttons }.fixedSize(horizontal: true, vertical: false)
-                VStack(alignment: .leading, spacing: 4) { buttons }
-            }
-        }
-    }
-
-    private var buttons: some View {
-        Group {
-            Button(store.t("Quick guide", "快速指南"), action: openGuide)
-                .buttonStyle(.bordered)
-            Button(store.t("Not now", "暂不"), action: store.dismissQuickStart)
-                .buttonStyle(.plain)
-        }
-        .controlSize(.large)
-    }
-}
-
 struct QuickStartView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesStudySidebar) private var usesStudySidebar
     @Environment(\.startWordCardsFromGuide) private var startWordCards
-    let fromToday: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var sample = QuickStartSample.first
+    @State private var sampleAudio = UUID()
+    var onStart: (() -> Void)?
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 24) {
-                guideItem(store.t("Follow Today", "跟随「今日」"),
-                          store.t("Today tracks the work assigned for this lesson and resumes where you left off.",
-                                  "「今日」记录本课的指定任务，并从上次停下的地方继续。"))
-                if let startWordCards, store.plan?.words.isEmpty == false {
-                    Button(action: startWordCards) {
-                        Label(store.t("Start word cards", "开始单词卡"), systemImage: "arrow.right")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                } else if fromToday, store.plan?.words.isEmpty == false {
-                    NavigationLink {
-                        ActivityView(activity: .vocab, showsWordCardHint: true)
-                            .onAppear { store.dismissQuickStart() }
-                    } label: {
-                        Label(store.t("Start word cards", "开始单词卡"), systemImage: "arrow.right")
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.large)
-                } else if !fromToday {
-                    Text(store.t("Return to Today in the study window to resume your assignment.",
-                                 "回到学习窗口的「今日」，即可继续学习。"))
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 26) {
+                introduction
+                guideStep(1, store.t("Find your next step on Today", "在「今日」找到下一步")) {
+                    todaySample
+                } explanation: {
+                    Text(store.t("Resume opens the next item in your lesson. Work in Today counts toward your plan.",
+                                 "「继续」会打开本课的下一项。在「今日」完成的学习才计入计划。"))
                 }
-                guideItem(store.t("Explore on your own", "自由探索"),
-                          store.t("Browse words or texts, practise verbs, or look up grammar. Only work in a Today assignment counts toward the plan.",
-                                  "可以浏览单词和文本、练习动词或查阅语法。只有在「今日」指定任务中完成的学习才计入计划。"))
-                guideItem(store.t("Find your courses and settings", "查找课程与设置"), navigationHint)
-                if store.scope == "guest" {
-                    Text(store.t("You can study offline as a guest. Your progress stays on this device.",
-                                 "访客可以离线学习，进度仅保存在此设备。"))
-                        .font(.footnote).foregroundStyle(.secondary)
+                Divider()
+                guideStep(2, store.t("Try a word card", "试一张单词卡")) {
+                    wordSample
+                } explanation: {
+                    Text(store.t("Listen when audio is available, then try Reviewed · Next. This sample doesn’t save progress.",
+                                 "有音频时可以听发音，再试试「已复习 · 下一个」。示例不会保存进度。"))
+                }
+                Divider()
+                guideStep(3, store.t("Explore beyond Today", "探索「今日」之外的内容")) {
+                    navigationSample
+                } explanation: {
+                    Text(navigationHint)
                 }
                 if StudyStore.needsQuickStartVoiceSetup(speech.voiceAvailability) {
                     Divider()
@@ -98,43 +53,187 @@ struct QuickStartView: View {
                         Text(store.t("Add French speech", "添加法语语音"))
                             .font(.headline).accessibilityAddTraits(.isHeader)
                         Text(store.t("You can study now. An installed French voice can read words without recordings and full passages.",
-                                     "你现在就可以开始学习。安装法语语音后，设备可朗读没有录音的单词和整篇文章。"))
+                                     "现在就可以开始学习。安装法语语音后，设备可朗读没有录音的单词和整篇文章。"))
+                            .foregroundStyle(.secondary)
                         SettingsView.VoiceRecoveryNotice()
                     }
                 }
-                if fromToday {
-                    Button(store.t("Not now", "暂不")) {
-                        store.dismissQuickStart()
-                        dismiss()
-                    }
-                    .controlSize(.large)
-                }
             }
             .padding(24)
-            .frame(maxWidth: 560, alignment: .leading)
+            .frame(maxWidth: 620, alignment: .leading)
             .frame(maxWidth: .infinity)
         }
+        .safeAreaInset(edge: .bottom, spacing: 0) { actions }
         .navigationTitle(store.t("Quick guide", "快速指南"))
+        .onDisappear(perform: stopSampleAudio)
     }
 
-    private func guideItem(_ title: String, _ copy: String) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            Text(copy).foregroundStyle(.secondary)
+    private var introduction: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(onStart == nil ? store.t("How to use Atelier", "如何使用 Atelier") :
+                    store.t("Welcome to Atelier", "欢迎使用 Atelier"))
+                .font(.largeTitle.weight(.semibold))
+                .accessibilityAddTraits(.isHeader)
+            if store.scope == "guest" {
+                Text(store.t("Study offline as a guest. Your progress stays on this device.",
+                             "访客可以离线学习，进度仅保存在此设备。"))
+                    .foregroundStyle(.secondary)
+            }
         }
-        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func guideStep<Sample: View, Explanation: View>(_ number: Int, _ title: String,
+        @ViewBuilder sample: () -> Sample, @ViewBuilder explanation: () -> Explanation) -> some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("\(number).").monospacedDigit().foregroundStyle(.secondary)
+                Text(title).fontWeight(.semibold)
+            }
+            .font(.title3)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            sample()
+            explanation()
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var todaySample: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label(store.t("Today · Sample", "今日 · 示例"), systemImage: "sun.max")
+                .font(.footnote).foregroundStyle(.secondary)
+            StudyResumeLabel(title: store.t("Resume word 1", "继续第 1 个单词"))
+                .padding(.horizontal, 12)
+                .foregroundStyle(colorScheme == .dark ? Color.black : .white)
+                .background(colorScheme == .dark ? Color.white : .black, in: RoundedRectangle(cornerRadius: 10))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var wordSample: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(store.t("Word card · Sample", "单词卡 · 示例"))
+                .font(.footnote).foregroundStyle(.secondary)
+            Text(verbatim: sample.prompt)
+                .font(.title.weight(.semibold))
+                .id(sample)
+                .transition(.opacity)
+            Text(store.t("Card \(sample.cardNumber) of 8", "第 \(sample.cardNumber) 张，共 8 张"))
+                .font(.subheadline)
+            ProgressView(value: Double(sample.reviewed), total: 8)
+                .tint(.primary)
+                .accessibilityHidden(true)
+            Text(sampleProgress)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            SpeechButtons(text: sample.prompt, showsVoiceRecovery: false,
+                          style: .excerpt(listenTitle: store.t("Listen", "听发音")), target: sampleTarget)
+            if sample == .first {
+                Button(store.t("Reviewed · Next", "已复习 · 下一个"), action: advanceSample)
+                    .buttonStyle(.bordered)
+                    .controlSize(.large)
+                    .accessibilityHint(store.t("Changes only this sample.", "仅更改此示例。"))
+            } else {
+                Label(store.t("Sample complete", "示例已完成"), systemImage: "checkmark")
+                    .font(.subheadline)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.55), in: RoundedRectangle(cornerRadius: 14))
+    }
+
+    private var sampleProgress: String {
+        store.t("\(sample.reviewed) of 8 reviewed · Sample", "已复习 \(sample.reviewed) 个，共 8 个 · 示例")
+    }
+
+    private var sampleTarget: PronunciationTarget { PronunciationTarget(scope: sampleAudio) }
+
+    private func stopSampleAudio() {
+        if speech.lastTarget == sampleTarget { speech.stop() }
+    }
+
+    private func advanceSample() {
+        var next = sample
+        guard let transition = next.review(reduceMotion: reduceMotion) else { return }
+        stopSampleAudio()
+        var transaction = Transaction(animation: transition == .crossfade ? .easeOut(duration: 0.22) : nil)
+        transaction.disablesAnimations = transition == .immediate
+        withTransaction(transaction) { sample = next }
+        AccessibilityNotification.Announcement(sampleProgress).post()
+    }
+
+    private var navigationSample: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(store.t("Navigation · Sample", "导航 · 示例"))
+                .font(.footnote).foregroundStyle(.secondary)
+            Label(Destination.library.title(store), systemImage: Destination.library.icon)
+                .font(.headline)
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Destination.libraryDestinations) { destination in
+                    Label(usesStudySidebar ? destination.title(store) : destination.compactTitle(store),
+                          systemImage: destination.icon)
+                }
+            }
+            .padding(.leading, 12)
+            Divider()
+            #if os(macOS)
+            Label(store.t("Settings · App menu or Command-comma", "设置 · 应用菜单或 Command 加逗号"),
+                  systemImage: "macwindow")
+            #else
+            Label(usesStudySidebar ? store.t("Settings · Separate sidebar row", "设置 · 边栏独立项目")
+                                   : store.t("Settings · Toolbar gear", "设置 · 工具栏齿轮"),
+                  systemImage: Destination.settings.icon)
+            #endif
+        }
+        .font(.subheadline)
     }
 
     private var navigationHint: String {
         #if os(macOS)
-        store.t("Find courses, grammar and textbook notes under Library in the sidebar. Choose Settings in the app menu, or press ⌘,.",
-                "在边栏的「学习库」中查找课程、语法和教材笔记。要打开设置，请使用应用菜单中的「设置」，或按 ⌘,。")
+        store.t("Look under Library in the sidebar. Settings is in the app menu, separate from Library.",
+                "请查看边栏中的「学习库」。「设置」位于应用菜单中，不在「学习库」里。")
         #else
         usesStudySidebar
-            ? store.t("Find courses, grammar and textbook notes under Library in the sidebar. Settings has its own row.",
-                      "在边栏的「学习库」中查找课程、语法和教材笔记。「设置」是边栏中的独立项目。")
-            : store.t("Find courses, grammar and textbook notes in the Library tab. Use the gear in the toolbar for Settings.",
-                      "在「学习库」标签页中查找课程、语法和教材笔记。点按工具栏中的齿轮打开「设置」。")
+            ? store.t("Look under Library in the sidebar. Settings has its own row.",
+                      "请查看边栏中的「学习库」。「设置」是边栏中的独立项目。")
+            : store.t("Open the Library tab for references. Settings is a separate gear in the toolbar.",
+                      "打开「学习库」标签页查看参考资料。点按工具栏中的齿轮打开「设置」。")
         #endif
+    }
+
+    private var actions: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 16) { actionButtons }.fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .leading, spacing: 8) { actionButtons }
+        }
+        .controlSize(.large)
+        .padding(.horizontal, 24)
+        .padding(.vertical, 12)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    @ViewBuilder private var actionButtons: some View {
+        if let onStart {
+            Button(store.t("Skip", "跳过")) { dismiss() }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("welcome.skip")
+            Button(store.t("Start studying", "开始学习"), action: onStart)
+                .buttonStyle(.borderedProminent)
+                .accessibilityIdentifier("welcome.start")
+        } else if let startWordCards, store.plan?.words.isEmpty == false {
+            Button(action: startWordCards) {
+                Label(store.t("Start word cards", "开始单词卡"), systemImage: "arrow.right")
+            }
+            .buttonStyle(.borderedProminent)
+        } else {
+            Text(store.t("Return to Today in the study window to resume your assignment.",
+                         "回到学习窗口的「今日」，即可继续学习。"))
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
     }
 }

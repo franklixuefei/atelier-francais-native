@@ -30,15 +30,21 @@ final class StudyStore: ObservableObject {
         directory = customDirectory ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("AtelierFrancais", isDirectory: true)
         let guestFileExists = FileManager.default.fileExists(atPath: directory.appendingPathComponent("\(Self.digest("guest")).json").path)
-        offersQuickStart = defaults.object(forKey: Self.quickStartKey) as? Bool ?? (priorDevice == nil && !guestFileExists)
-        defaults.set(offersQuickStart, forKey: Self.quickStartKey)
+        offersQuickStart = priorDevice == nil && !guestFileExists &&
+            defaults.object(forKey: Self.quickStartKey) == nil
         defaults.set(device, forKey: "replicaDevice")
         do {
             curriculum = try Curriculum.load()
             try activate("guest")
         } catch { self.error = error.localizedDescription }
     }
-    func dismissQuickStart() {
+    func claimFirstLaunchWelcome() -> Bool {
+        guard scope == "guest", curriculum != nil, error == nil, offersQuickStart else { return false }
+        dismissQuickStart()
+        return true
+    }
+
+    private func dismissQuickStart() {
         guard offersQuickStart else { return }
         defaults.set(false, forKey: Self.quickStartKey)
         offersQuickStart = false
