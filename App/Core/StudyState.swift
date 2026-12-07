@@ -169,21 +169,31 @@ enum DailyGoal: String {
     case vocabulary = "pref/vocabGoal"
     case conjugation = "pref/verbGoal"
 
+    enum InputError: Error, Equatable {
+        case notPositiveInteger
+        case tooLarge
+    }
+
     var defaultValue: Int { self == .vocabulary ? 8 : 5 }
 
     static func isValid(_ value: Int) -> Bool { value > 0 }
 
-    static func parse(_ input: String) -> Int? {
+    static func parse(_ input: String) -> Result<Int, InputError> {
         let digits = input.trimmingCharacters(in: .whitespacesAndNewlines)
         var value = 0
+        var overflowed = false
         for scalar in digits.unicodeScalars {
-            guard scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue else { return nil }
+            guard scalar.properties.numericType == .decimal, let digit = scalar.properties.numericValue else {
+                return .failure(.notPositiveInteger)
+            }
+            guard !overflowed else { continue }
             let (place, placeOverflow) = value.multipliedReportingOverflow(by: 10)
             let (next, digitOverflow) = place.addingReportingOverflow(Int(digit))
-            guard !placeOverflow && !digitOverflow else { return nil }
+            overflowed = placeOverflow || digitOverflow
             value = next
         }
-        return isValid(value) ? value : nil
+        if overflowed { return .failure(.tooLarge) }
+        return isValid(value) ? .success(value) : .failure(.notPositiveInteger)
     }
 }
 

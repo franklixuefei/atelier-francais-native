@@ -6,6 +6,14 @@ struct SettingsView: View {
     @Environment(FrenchPronunciation.self) private var speech
     @State private var resetting = false
     @State private var exporting = false
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
+    @State private var vocabulary: String?
+    @State private var conjugation: String?
+    @State private var goalInputErrors: [DailyGoal: DailyGoal.InputError] = [:]
+    @State private var savedTiming: StudyStore.GoalTiming?
+    @FocusState private var focusedGoal: DailyGoal?
+
     var body: some View {
         Form {
             Section(store.t("Help", "帮助")) {
@@ -13,7 +21,7 @@ struct SettingsView: View {
             }
             Section(store.t("Preferences", "偏好设置")) {
                 Picker(store.t("Interface language", "界面语言"), selection: binding("pref/language", store.languagePreference)) {
-                    Text("System / 跟随设备").tag("system")
+                    Text(store.t("System", "跟随设备")).tag("system")
                     Text("English").tag("en"); Text("简体中文").tag("zh")
                 }
                 Picker(store.t("Appearance", "外观"), selection: binding("pref/theme", store.theme)) {
@@ -27,7 +35,7 @@ struct SettingsView: View {
                 Text(store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。")).font(.footnote).foregroundStyle(.secondary)
             }
             Section {
-                DailyGoalsEditor()
+                dailyGoalFields
             } header: {
                 Text(store.t("Daily goals", "每日目标"))
             } footer: {
@@ -71,6 +79,12 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(store.t("Settings", "设置"))
+        #if os(iOS)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if focusedGoal != nil { focusedGoalSaveBar }
+        }
+        #endif
+        .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
         .onDisappear { speech.stop() }
         .confirmationDialog(store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。"), isPresented: $resetting, titleVisibility: .visible) {
             Button(store.t("Reset progress", "重置进度"), role: .destructive) { store.resetProgress() }
@@ -85,102 +99,140 @@ struct SettingsView: View {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
     }
 
-    private struct DailyGoalsEditor: View {
-        @EnvironmentObject private var store: StudyStore
-        @Environment(\.dynamicTypeSize) private var typeSize
-        @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
-        @State private var vocabulary: String?
-        @State private var conjugation: String?
-        @State private var showValidation = false
-        @State private var savedTiming: StudyStore.GoalTiming?
-        @FocusState private var focusedGoal: DailyGoal?
+    private var hasGoalDraft: Bool { vocabulary != nil || conjugation != nil }
+    private var saveGoalsTitle: String { store.t("Save goals", "保存目标") }
+    private var goalValidationMessage: String? {
+        switch focusedGoal.flatMap({ goalInputErrors[$0] }) ?? goalInputErrors[.vocabulary] ?? goalInputErrors[.conjugation] {
+        case .notPositiveInteger:
+            store.t("Enter a positive whole number.", "请输入正整数。")
+        case .tooLarge:
+            store.t("Number too large. Try a smaller one.", "数字太大，请输入较小的数字。")
+        case nil:
+            nil
+        }
+    }
 
-        private var hasDraft: Bool { vocabulary != nil || conjugation != nil }
+    #if os(iOS)
+    private var focusedGoalSaveBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 12) { focusedGoalValidation; focusedGoalSaveButton }
+                .fixedSize(horizontal: true, vertical: false)
+            VStack(alignment: .trailing, spacing: 4) { focusedGoalValidation; focusedGoalSaveButton }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 6)
+        .background(.bar)
+    }
 
-        var body: some View {
-            Group {
-                goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
-                goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
-                Button(store.t("Save goals", "保存目标"), action: save)
-                    .disabled(!hasDraft)
-                if let savedTiming, !hasDraft {
-                    Label(confirmation(for: savedTiming), systemImage: "checkmark.circle")
-                        .font(.footnote).foregroundStyle(.secondary)
-                } else if showValidation {
-                    Text(store.t("Enter a positive whole number. If it's too large, try a smaller one.",
-                                 "请输入正整数。如果数字太大，请输入较小的数字。"))
-                        .font(.footnote).foregroundStyle(.red)
+    @ViewBuilder private var focusedGoalValidation: some View {
+        if let goalValidationMessage {
+            Text(goalValidationMessage)
+                .font(.footnote)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var focusedGoalSaveButton: some View {
+        Button(saveGoalsTitle, action: saveGoals)
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+            .disabled(!hasGoalDraft)
+            .accessibilityIdentifier("goals.focused-save")
+    }
+    #endif
+
+    @ViewBuilder private var dailyGoalFields: some View {
+        goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
+        goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
+        Button(saveGoalsTitle, action: saveGoals).disabled(!hasGoalDraft)
+        if let savedTiming, !hasGoalDraft {
+            Label(confirmation(for: savedTiming), systemImage: "checkmark.circle")
+                .font(.footnote).foregroundStyle(.secondary)
+        } else if let goalValidationMessage {
+            Text(goalValidationMessage).font(.footnote).foregroundStyle(.red)
+        }
+    }
+
+    private func confirmation(for timing: StudyStore.GoalTiming) -> String {
+        switch timing {
+        case .today:
+            store.t("Saved and applied to today’s plan", "已保存，今日计划已更新")
+        case .nextStudyDay:
+            store.t("Saved for the next study day", "已保存，下个学习日生效")
+        case .todayWithExtraVocabulary:
+            store.t("Goals saved. Today still includes the extra words you added.",
+                    "目标已保存。今日计划仍保留你额外添加的单词。")
+        }
+    }
+
+    private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {
+        let layout = typeSize.isAccessibilitySize
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+            : AnyLayout(HStackLayout(spacing: 12))
+        return layout {
+            Text(title)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityHidden(true)
+            TextField("", text: Binding(
+                get: { draft.wrappedValue ?? String(store.goal(goal)) },
+                set: {
+                    draft.wrappedValue = $0
+                    savedTiming = nil
+                    if goalInputErrors[goal] != nil { _ = validateGoalDraft($0, for: goal) }
                 }
-            }
-            .onChange(of: store.scope) { _, _ in clearDrafts() }
+            ))
+            .labelsHidden()
+            .textFieldStyle(.roundedBorder)
+            .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
+            .monospacedDigit()
+            .frame(maxWidth: goalFieldWidth)
+            .accessibilityLabel(Text(verbatim: title))
+            .focused($focusedGoal, equals: goal)
+            #if os(iOS)
+            .keyboardType(.numberPad)
+            #endif
+            .onSubmit(saveGoals)
         }
+    }
 
-        private func confirmation(for timing: StudyStore.GoalTiming) -> String {
-            switch timing {
-            case .today:
-                store.t("Saved and applied to today’s plan", "已保存，今日计划已更新")
-            case .nextStudyDay:
-                store.t("Saved for the next study day", "已保存，下个学习日生效")
-            case .todayWithExtraVocabulary:
-                store.t("Goals saved. Today still includes the extra words you added.",
-                        "目标已保存。今日计划仍保留你额外添加的单词。")
-            }
+    private func saveGoals() {
+        guard hasGoalDraft else { return }
+        let wordGoal = vocabulary.flatMap { validateGoalDraft($0, for: .vocabulary) }
+        let verbGoal = conjugation.flatMap { validateGoalDraft($0, for: .conjugation) }
+        if !goalInputErrors.isEmpty {
+            #if os(iOS)
+            if let goalValidationMessage { AccessibilityNotification.Announcement(goalValidationMessage).post() }
+            #endif
+            return
         }
+        do {
+            let timing = try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
+            clearGoalDrafts()
+            savedTiming = timing
+        } catch {
+            store.error = error.localizedDescription
+        }
+    }
 
-        private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {
-            let layout = typeSize.isAccessibilitySize
-                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
-                : AnyLayout(HStackLayout(spacing: 12))
-            return layout {
-                Text(title)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityHidden(true)
-                TextField("", text: Binding(
-                    get: { draft.wrappedValue ?? String(store.goal(goal)) },
-                    set: {
-                        draft.wrappedValue = $0
-                        savedTiming = nil
-                    }
-                ))
-                .labelsHidden()
-                .textFieldStyle(.roundedBorder)
-                .multilineTextAlignment(typeSize.isAccessibilitySize ? .leading : .trailing)
-                .monospacedDigit()
-                .frame(maxWidth: goalFieldWidth)
-                .accessibilityLabel(Text(verbatim: title))
-                .focused($focusedGoal, equals: goal)
-                #if os(iOS)
-                .keyboardType(.numberPad)
-                #endif
-                .onSubmit(save)
-            }
+    private func validateGoalDraft(_ draft: String, for goal: DailyGoal) -> Int? {
+        switch DailyGoal.parse(draft) {
+        case .success(let value):
+            goalInputErrors[goal] = nil
+            return value
+        case .failure(let error):
+            goalInputErrors[goal] = error
+            return nil
         }
+    }
 
-        private func save() {
-            guard hasDraft else { return }
-            let wordGoal = vocabulary.flatMap(DailyGoal.parse)
-            let verbGoal = conjugation.flatMap(DailyGoal.parse)
-            guard (vocabulary == nil || wordGoal != nil), (conjugation == nil || verbGoal != nil) else {
-                showValidation = true
-                return
-            }
-            do {
-                let timing = try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
-                clearDrafts()
-                savedTiming = timing
-            } catch {
-                store.error = error.localizedDescription
-            }
-        }
-
-        private func clearDrafts() {
-            vocabulary = nil
-            conjugation = nil
-            showValidation = false
-            savedTiming = nil
-            focusedGoal = nil
-        }
+    private func clearGoalDrafts() {
+        vocabulary = nil
+        conjugation = nil
+        goalInputErrors = [:]
+        savedTiming = nil
+        focusedGoal = nil
     }
 
     private struct VoiceSelectionControls: View {
