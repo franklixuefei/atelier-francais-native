@@ -1,5 +1,6 @@
 import AuthenticationServices
 import AtelierCloud
+import Network
 import Security
 import SwiftUI
 
@@ -18,15 +19,40 @@ final class AccountController: ObservableObject {
     private var pending: Task<Void, Never>?
     private var verificationGeneration = UUID()
     private var queuedSync: UUID?
+    private var syncOperation: Task<Void, Never>?
+    private var networkObservation: Task<Void, Never>?
+    private var networkAvailable: Bool?
+    private var reconnectGeneration: UInt64 = 0
+    private var reconnectRetry: ReconnectRetry?
+    private var networkRetryDelay: (scopeID: String, until: ContinuousClock.Instant)?
     private let configurationOverride: Bool?
     private let loadSavedIdentity: () throws -> String?
+    private let clearSavedIdentity: () throws -> Void
+    private let now: () -> ContinuousClock.Instant
+
+    private enum ReconnectAction {
+        case sync
+        case verify(CloudScope)
+    }
+
+    private struct ReconnectRetry {
+        let verification: UUID
+        let profile: UUID
+        let action: ReconnectAction
+    }
+
     init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil,
-         loadSavedIdentity: @escaping () throws -> String? = IdentityKeychain.load) {
+         loadSavedIdentity: @escaping () throws -> String? = IdentityKeychain.load,
+         clearSavedIdentity: @escaping () throws -> Void = IdentityKeychain.clear,
+         now: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now }) {
         self.client = client
         self.identity = identity
         configurationOverride = configured
         self.loadSavedIdentity = loadSavedIdentity
+        self.clearSavedIdentity = clearSavedIdentity
+        self.now = now
     }
+    deinit { networkObservation?.cancel() }
     var configured: Bool {
         if let configurationOverride { return configurationOverride }
         let value = Bundle.main.object(forInfoDictionaryKey: "AtelierCloudEnabled")
@@ -50,6 +76,7 @@ final class AccountController: ObservableObject {
                 let container = Bundle.main.object(forInfoDictionaryKey: "AtelierCloudContainer") as? String ?? ""
                 guard !container.isEmpty else { throw CloudFailure.notProvisioned }
                 client = AtelierCloudClient(identityProvider: provider, store: CloudKitRecordStore(containerIdentifier: container))
+                observeNetworkChanges()
             }
             await refresh()
         } catch { store.error = error.localizedDescription }
@@ -72,12 +99,14 @@ final class AccountController: ObservableObject {
         if value { await refresh() }
         else {
             pending?.cancel()
+            syncOperation?.cancel()
+            reconnectRetry = nil
             store?.syncMessage = "Sync paused · work is saved in this local profile"
         }
     }
     func signOut() async {
         do {
-            try IdentityKeychain.clear()
+            try clearSavedIdentity()
             identity = nil
             signedIn = false
             appleStatus = "Signed out"
@@ -88,6 +117,8 @@ final class AccountController: ObservableObject {
     func invalidate() async {
         verificationGeneration = UUID()
         pending?.cancel()
+        syncOperation?.cancel()
+        reconnectRetry = nil
         ready = false
         cloudScope = nil
         do { try store?.activate("guest") } catch { store?.error = error.localizedDescription }
@@ -98,23 +129,37 @@ final class AccountController: ObservableObject {
         await invalidate()
         await refresh()
     }
-    func refresh() async {
+    func refresh(reconnecting expectedScope: CloudScope? = nil) async {
         guard let client, let store else { return }
+        let previousScope = cloudScope.flatMap { $0.id == store.scope ? $0 : nil }
+        if previousScope != nil, waitingForNetworkRetry(store) { return }
+        let reconnectAtStart = reconnectGeneration
         let token = UUID()
         verificationGeneration = token
+        syncOperation?.cancel()
+        reconnectRetry = nil
         ready = false
         do {
             let state = try await client.refreshAccount(identity: identity, storeID: "atelier-learner-v1")
             guard token == verificationGeneration else { return }
+            if expectedScope != nil, !enabled { return }
             appleStatus = appleLabel(state.apple)
             iCloudStatus = cloudLabel(state.iCloud)
             signedIn = state.apple == .authorized
             if let scope = state.scope {
+                if let expectedScope, expectedScope != scope {
+                    store.error = CloudFailure.accountChanged.localizedDescription
+                    await invalidate()
+                    return
+                }
                 cloudScope = scope
                 if store.scope != scope.id { try store.activate(scope.id) }
                 ready = true
                 store.syncMessage = enabled ? "Accounts verified · syncing…" : "Private profile · sync paused"
                 if enabled { await sync() }
+            } else if let previousScope, enabled, state.apple == .authorized,
+                      isRetryableConnectivityFailure(CloudFailure.iCloudUnavailable(state.iCloud), since: reconnectAtStart) {
+                deferUntilReconnect(.verify(previousScope), for: store, since: reconnectAtStart)
             } else {
                 cloudScope = nil
                 if store.scope != "guest" { try store.activate("guest") }
@@ -122,12 +167,99 @@ final class AccountController: ObservableObject {
             }
         } catch {
             guard token == verificationGeneration else { return }
+            if expectedScope != nil, !enabled { return }
             ready = false
             iCloudStatus = "Account check unavailable"
+            if let previousScope, enabled, deferConnectivityFailure(error, action: .verify(previousScope),
+                                                                    for: store, since: reconnectAtStart) {
+                return
+            }
             store.syncMessage = "Not synced · account verification failed; existing offline work is preserved"
             store.error = error.localizedDescription
         }
     }
+    private func observeNetworkChanges() {
+        let availability = AsyncStream(Bool.self) { updates in
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { path in updates.yield(path.status == .satisfied) }
+            updates.onTermination = { _ in monitor.cancel() }
+            monitor.start(queue: DispatchQueue(label: "Atelier.PrivateSync.NetworkPath"))
+        }
+        networkObservation = Task { [weak self] in
+            for await available in availability { self?.networkAvailabilityChanged(available) }
+        }
+    }
+
+    @discardableResult
+    func networkAvailabilityChanged(_ available: Bool) -> Task<Void, Never>? {
+        let reconnected = networkAvailable != true && available
+        networkAvailable = available
+        guard reconnected else { return nil }
+        reconnectGeneration &+= 1
+        guard let retry = reconnectRetry else { return nil }
+        reconnectRetry = nil
+        return retryOnReconnect(retry)
+    }
+
+    private func retryOnReconnect(_ retry: ReconnectRetry) -> Task<Void, Never> {
+        return Task { [weak self] in
+            guard let self, self.enabled, self.verificationGeneration == retry.verification,
+                  self.store?.generation == retry.profile else { return }
+            switch retry.action {
+            case .sync: await self.sync()
+            case .verify(let scope): await self.refresh(reconnecting: scope)
+            }
+        }
+    }
+
+    private func isRetryableConnectivityFailure(_ error: any Error, since reconnectAtStart: UInt64) -> Bool {
+        guard let failure = error as? CloudFailure else { return false }
+        switch failure {
+        case .recoverable(.network, let retryAfter):
+            return (retryAfter ?? 0) <= 0
+        case .recoverable(.identityCheck, nil), .recoverable(.accountCheck, nil),
+             .iCloudUnavailable(.couldNotDetermine), .iCloudUnavailable(.temporarilyUnavailable):
+            return networkAvailable == false || reconnectAtStart != reconnectGeneration
+        default:
+            return false
+        }
+    }
+
+    private func deferConnectivityFailure(_ error: any Error, action: ReconnectAction, for store: StudyStore,
+                                          since reconnectAtStart: UInt64) -> Bool {
+        if isRetryableConnectivityFailure(error, since: reconnectAtStart) {
+            deferUntilReconnect(action, for: store, since: reconnectAtStart)
+            return true
+        }
+        if case let .recoverable(.network, retryAfter)? = error as? CloudFailure,
+           let retryAfter, let seconds = Int64(exactly: retryAfter.rounded(.up)), seconds > 0 {
+            networkRetryDelay = (store.scope, now().advanced(by: .seconds(seconds)))
+            return waitingForNetworkRetry(store)
+        }
+        return false
+    }
+
+    private func waitingForNetworkRetry(_ store: StudyStore) -> Bool {
+        guard enabled, let delay = networkRetryDelay, delay.scopeID == store.scope, now() < delay.until else { return false }
+        store.syncMessage = store.t("Not synced · changes saved here; try Sync now later",
+                                    "未同步 · 更改已保存在此设备，请稍后点按「立即同步」")
+        return true
+    }
+
+    private func deferUntilReconnect(_ action: ReconnectAction, for store: StudyStore, since reconnectAtStart: UInt64) {
+        store.syncMessage = store.t("Not synced · changes saved here; will retry on reconnect, or tap Sync now",
+                                    "未同步 · 更改已保存在此设备，连接恢复后将重试，也可点按「立即同步」")
+        let retry = ReconnectRetry(verification: verificationGeneration, profile: store.generation, action: action)
+        if networkAvailable == true, reconnectAtStart != reconnectGeneration {
+            switch action {
+            case .sync: queuedSync = retry.verification
+            case .verify: _ = retryOnReconnect(retry)
+            }
+        } else {
+            reconnectRetry = retry
+        }
+    }
+
     func schedule() {
         guard enabled, ready, store?.syncing == false else { return }
         pending?.cancel()
@@ -139,30 +271,39 @@ final class AccountController: ObservableObject {
     }
     func sync() async {
         guard enabled, ready, let store else { return }
+        guard !waitingForNetworkRetry(store) else { return }
         let token = verificationGeneration
         if store.syncing {
             queuedSync = token
             return
         }
-        queuedSync = nil
         store.syncing = true
-        defer { store.syncing = false }
-        await syncVerifiedProfile(token: token)
-        while let next = queuedSync, next == verificationGeneration {
+        defer {
+            syncOperation = nil
+            store.syncing = false
+        }
+        var next = token
+        while true {
             queuedSync = nil
-            // A notification can cancel the delayed task that owned the previous sync.
-            await Task { await syncVerifiedProfile(token: next) }.value
+            let operation = Task { [token = next] in await syncVerifiedProfile(token: token) }
+            syncOperation = operation
+            await operation.value
+            guard let queuedSync, queuedSync == verificationGeneration else { return }
+            next = queuedSync
         }
     }
 
     private func syncVerifiedProfile(token: UUID) async {
-        guard token == verificationGeneration, enabled, ready,
+        guard !Task.isCancelled, token == verificationGeneration, enabled, ready,
               let client, let scope = cloudScope, let store, let curriculum = store.curriculum else { return }
+        guard !waitingForNetworkRetry(store) else { return }
+        reconnectRetry = nil
         let generation = store.generation
+        let reconnectAtStart = reconnectGeneration
         do {
             let base = try store.loadSyncBase().map { try JSONDecoder().decode(SyncBase.self, from: $0) }
             var remote = try await client.load(key: "learner", scope: scope)
-            guard token == verificationGeneration, generation == store.generation else { return }
+            guard enabled, token == verificationGeneration, generation == store.generation else { return }
             if remote == nil && base != nil { throw SyncError.remoteDeleted }
             for _ in 0..<3 {
                 try Task.checkCancellation()
@@ -174,7 +315,7 @@ final class AccountController: ObservableObject {
                 }
                 let payload = try JSONEncoder().encode(CloudProjection.export(store.replica, curriculum: curriculum))
                 let result = try await client.save(payload: payload, schemaVersion: CloudProjection.schema, key: "learner", scope: scope, revision: remote?.revision)
-                guard token == verificationGeneration, generation == store.generation else { return }
+                guard enabled, token == verificationGeneration, generation == store.generation else { return }
                 switch result {
                 case .saved(let saved):
                     let acknowledged = try JSONDecoder().decode(Replica.self, from: saved.payload)
@@ -192,7 +333,10 @@ final class AccountController: ObservableObject {
             }
             throw SyncError.busy
         } catch {
-            guard token == verificationGeneration, generation == store.generation else { return }
+            guard !Task.isCancelled, enabled, token == verificationGeneration, generation == store.generation else { return }
+            if deferConnectivityFailure(error, action: .sync, for: store, since: reconnectAtStart) {
+                return
+            }
             store.syncMessage = "Not synced · local changes remain pending"
             store.error = error.localizedDescription
             if let failure = error as? CloudFailure {
