@@ -9,30 +9,36 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     var record: VersionedRecord?
     var conflict: VersionedRecord?
     var saves = 0
+    private(set) var saveAttempts = 0
     var deleteOnSave = false
     var offline = false
+    private var writeFailure: CloudFailure?
     private var iCloud: ICloudAccountState = .available(accountID: "test-icloud")
     private var accountFailure: CloudFailure?
-    private var pauseNextAccountCheck = false
+    private var accountChecksBeforePause: Int?
     private var pausedAccountCheck: CheckedContinuation<Void, Never>?
     private var accountCheckStarted: CheckedContinuation<Void, Never>?
 
     func accountState() async throws -> ICloudAccountState {
         let state = iCloud
         let failure = accountFailure
-        if pauseNextAccountCheck {
-            pauseNextAccountCheck = false
-            await withCheckedContinuation {
-                pausedAccountCheck = $0
-                accountCheckStarted?.resume()
-                accountCheckStarted = nil
+        if let remaining = accountChecksBeforePause {
+            if remaining == 0 {
+                accountChecksBeforePause = nil
+                await withCheckedContinuation {
+                    pausedAccountCheck = $0
+                    accountCheckStarted?.resume()
+                    accountCheckStarted = nil
+                }
+            } else {
+                accountChecksBeforePause = remaining - 1
             }
         }
         if let failure { throw failure }
         return state
     }
 
-    func pauseAccountCheck() { pauseNextAccountCheck = true }
+    func pauseAccountCheck(after successfulChecks: Int = 0) { accountChecksBeforePause = successfulChecks }
     func waitForPausedAccountCheck() async {
         if pausedAccountCheck != nil { return }
         await withCheckedContinuation { accountCheckStarted = $0 }
@@ -49,7 +55,13 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
         return record
     }
     func save(payload: Data, schemaVersion: Int, key: String, scope: CloudScope, revision: CloudRevision?) async throws -> CloudSaveResult {
+        try Task.checkCancellation()
+        saveAttempts += 1
         if offline { throw URLError(.notConnectedToInternet) }
+        if let writeFailure {
+            self.writeFailure = nil
+            throw writeFailure
+        }
         saves += 1
         if deleteOnSave { return .conflict(server: nil) }
         if let conflict {
@@ -67,9 +79,13 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func setDeleteOnSave() { deleteOnSave = true }
     func saveCount() -> Int { saves }
     func setOffline(_ value: Bool) { offline = value }
+    func failNextWrite(with failure: CloudFailure) { writeFailure = failure }
 }
 final class SyncIntegrationTests: XCTestCase {
     @MainActor func testWelcomeUsesLocalGuestEligibilityBeforeCloudAccountCheck() async throws {
+        let previousSyncSetting = UserDefaults.standard.object(forKey: "privateSyncEnabled")
+        UserDefaults.standard.set(true, forKey: "privateSyncEnabled")
+        defer { UserDefaults.standard.set(previousSyncSetting, forKey: "privateSyncEnabled") }
         for cachedUser in [nil, "synthetic-cached-account"] as [String?] {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierWelcomeCheck-\(UUID().uuidString)")
             let suite = "AtelierWelcomeCheck-\(UUID().uuidString)"
@@ -86,6 +102,7 @@ final class SyncIntegrationTests: XCTestCase {
             var showedWelcome = false
             let failure = CloudFailure.recoverable(.accountCheck, retryAfter: nil)
 
+            account.networkAvailabilityChanged(false)
             await transport.setAccountFailure(failure)
             await transport.pauseAccountCheck()
             let launch = Task { await account.attach(store) { showedWelcome = store.claimFirstLaunchWelcome() } }
@@ -98,8 +115,168 @@ final class SyncIntegrationTests: XCTestCase {
             await launch.value
             XCTAssertEqual(store.error, failure.localizedDescription, "The welcome must not suppress a genuine account failure")
             XCTAssertEqual(store.replica.entries, initialReplica)
+            await transport.setAccountFailure(nil)
+            XCTAssertNil(account.networkAvailabilityChanged(true), "A first launch without a verified scope must not auto-sync")
+            XCTAssertFalse(account.ready)
+            XCTAssertEqual(store.scope, "guest")
             let saves = await transport.saveCount()
             XCTAssertEqual(saves, 0)
+        }
+    }
+
+    @MainActor func testPendingWriteUploadsOnReconnectBeforeReceiverForeground() async throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let (sender, account, transport, _) = try await setup(root.appendingPathComponent("sender"))
+        sender.set("pref/theme", "dark")
+        await account.setEnabled(true)
+        let identity = try AppleIdentity(userID: "test-app-identity")
+        let receiver = StudyStore(directory: root.appendingPathComponent("receiver"))
+        let receivingAccount = AccountController(client: AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport),
+                                                 identity: identity, configured: true)
+        await receivingAccount.attach(receiver)
+        XCTAssertEqual(receiver.theme, "dark")
+
+        account.networkAvailabilityChanged(false)
+        await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
+        sender.set("pref/theme", "light")
+        await account.sync()
+        XCTAssertEqual(sender.theme, "light")
+        XCTAssertTrue(sender.syncMessage.contains("will retry on reconnect"))
+        XCTAssertNil(sender.error)
+        let beforeReconnect = await transport.saveCount()
+        await account.networkAvailabilityChanged(true)?.value
+        XCTAssertNil(account.networkAvailabilityChanged(true))
+
+        let afterReconnect = await transport.saveCount()
+        XCTAssertEqual(afterReconnect, beforeReconnect + 1, "One connectivity restoration should upload once without foregrounding the sender")
+        XCTAssertEqual(receiver.theme, "dark", "The receiver does not subscribe to live updates")
+        await receivingAccount.refresh()
+        XCTAssertEqual(receiver.theme, "light", "The receiver should pull the acknowledged edit when foregrounded")
+    }
+
+    @MainActor func testReconnectBeforeTheWriteFailureReturnsStillRetriesOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let (store, account, transport, _) = try await setup(directory)
+        await account.setEnabled(true)
+        store.set("pref/theme", "dark")
+        let initialAttempts = await transport.saveAttempts
+        account.networkAvailabilityChanged(false)
+        await transport.pauseAccountCheck()
+        await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
+        let inFlight = Task { await account.sync() }
+        await transport.waitForPausedAccountCheck()
+        XCTAssertNil(account.networkAvailabilityChanged(true), "The first failure has not returned yet")
+        await transport.resumeAccountCheck()
+        await inFlight.value
+        XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
+        XCTAssertNil(store.error)
+        let attempts = await transport.saveAttempts
+        XCTAssertEqual(attempts, initialAttempts + 2, "One failed operation and one successful retry")
+    }
+
+    @MainActor func testReconnectReverifiesAfterOfflineForegroundCheckFails() async throws {
+        for accountChanged in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+            let (store, account, transport, scope) = try await setup(directory)
+            await account.setEnabled(true)
+            account.networkAvailabilityChanged(false)
+            await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
+            store.set("pref/theme", "dark")
+            await account.sync()
+            let attempts = await transport.saveAttempts
+
+            await transport.setAccountFailure(.recoverable(.identityCheck, retryAfter: nil))
+            await account.refresh()
+            XCTAssertFalse(account.ready)
+            XCTAssertEqual(store.theme, "dark")
+            await transport.setAccountFailure(nil)
+            if accountChanged { await transport.setICloud(.available(accountID: "new-synthetic-icloud")) }
+            await account.networkAvailabilityChanged(true)?.value
+
+            let finalAttempts = await transport.saveAttempts
+            if accountChanged {
+                XCTAssertEqual(finalAttempts, attempts)
+                XCTAssertFalse(account.ready)
+                XCTAssertEqual(store.scope, "guest")
+                XCTAssertEqual(store.error, CloudFailure.accountChanged.localizedDescription)
+                try store.activate(scope.id)
+            } else {
+                XCTAssertEqual(finalAttempts, attempts + 1)
+                XCTAssertTrue(account.ready)
+                XCTAssertEqual(store.scope, scope.id)
+                XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
+                XCTAssertNil(store.error)
+            }
+            XCTAssertEqual(store.theme, "dark")
+        }
+    }
+
+    @MainActor func testPausingDuringReconnectVerificationStopsThePendingWrite() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+        let (store, account, transport, _) = try await setup(directory)
+        await account.setEnabled(true)
+        account.networkAvailabilityChanged(false)
+        await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
+        store.set("pref/theme", "dark")
+        await account.sync()
+        let attempts = await transport.saveAttempts
+
+        await transport.pauseAccountCheck(after: 2)
+        let retry = try XCTUnwrap(account.networkAvailabilityChanged(true))
+        await transport.waitForPausedAccountCheck()
+        await account.setEnabled(false)
+        await transport.resumeAccountCheck()
+        await retry.value
+
+        let finalAttempts = await transport.saveAttempts
+        XCTAssertEqual(finalAttempts, attempts, "The pre-write verification must see cancellation")
+        XCTAssertEqual(store.theme, "dark")
+        XCTAssertTrue(store.syncMessage.hasPrefix("Sync paused"))
+        XCTAssertNil(store.error)
+    }
+
+    @MainActor func testReconnectRetryDoesNotWriteAfterPauseSignOutAccountSwitchOrPermanentError() async throws {
+        enum Scenario: CaseIterable { case pause, signOut, accountSwitch, permissionDenied }
+        for scenario in Scenario.allCases {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
+            let (store, account, transport, scope) = try await setup(directory)
+            await account.setEnabled(true)
+            account.networkAvailabilityChanged(false)
+            let failure = scenario == .permissionDenied ? CloudFailure.permissionDenied : .recoverable(.network, retryAfter: nil)
+            await transport.failNextWrite(with: failure)
+            store.set("pref/theme", "dark")
+            await account.sync()
+            let attempts = await transport.saveAttempts
+            switch scenario {
+            case .pause: await account.setEnabled(false)
+            case .signOut: await account.signOut()
+            case .accountSwitch: await transport.setICloud(.available(accountID: "other-synthetic-icloud"))
+            case .permissionDenied: break
+            }
+            await account.networkAvailabilityChanged(true)?.value
+            let finalAttempts = await transport.saveAttempts
+            XCTAssertEqual(finalAttempts, attempts, "\(scenario) must not permit a retry write")
+            switch scenario {
+            case .pause:
+                XCTAssertFalse(account.enabled)
+                XCTAssertEqual(store.scope, scope.id)
+            case .signOut:
+                XCTAssertFalse(account.signedIn)
+                XCTAssertEqual(store.scope, "guest")
+            case .accountSwitch:
+                XCTAssertFalse(account.ready)
+                XCTAssertEqual(store.scope, "guest")
+                XCTAssertEqual(store.error, CloudFailure.accountChanged.localizedDescription)
+            case .permissionDenied:
+                XCTAssertEqual(store.error, failure.localizedDescription)
+            }
+            try store.activate(scope.id)
+            XCTAssertEqual(store.theme, "dark", "\(scenario) must preserve the original profile's saved edit")
         }
     }
 
@@ -219,7 +396,7 @@ final class SyncIntegrationTests: XCTestCase {
         let state = try await client.refreshAccount(identity: identity, storeID: "atelier-learner-v1")
         let scope = try XCTUnwrap(state.scope)
         let store = StudyStore(directory: directory)
-        let account = AccountController(client: client, identity: identity, configured: true)
+        let account = AccountController(client: client, identity: identity, configured: true, clearSavedIdentity: {})
         await account.attach(store)
         XCTAssertEqual(store.scope, scope.id)
         return (store, account, transport, scope)
