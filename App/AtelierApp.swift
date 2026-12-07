@@ -2,6 +2,9 @@ import SwiftUI
 import AtelierSpeech
 import AtelierCloud
 import AVFAudio
+#if os(iOS)
+import UIKit
+#endif
 
 // Native continuation of Atelier: system navigation, quiet study surfaces,
 // one resume action, and bilingual explanations beside original French.
@@ -35,7 +38,13 @@ struct AtelierApp: App {
             .environmentObject(store)
             .environment(pronunciation)
             .environmentObject(account)
+            #if os(iOS)
+            .background(WindowAppearance(colorScheme: store.preferredColorScheme)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true))
+            #else
             .preferredColorScheme(store.preferredColorScheme)
+            #endif
             .tint(Color.accentColor)
             .onChange(of: store.scope) { _, _ in pronunciation.stop() }
             .onChange(of: store.localVoiceID, initial: true) { _, identifier in
@@ -45,6 +54,39 @@ struct AtelierApp: App {
             }
     }
 }
+
+#if os(iOS)
+private struct WindowAppearance: UIViewRepresentable {
+    let colorScheme: ColorScheme?
+
+    func makeUIView(context: Context) -> AppearanceView { AppearanceView() }
+
+    func updateUIView(_ view: AppearanceView, context: Context) {
+        let style: UIUserInterfaceStyle = switch colorScheme {
+        case .dark: .dark
+        case .light: .light
+        default: .unspecified
+        }
+        view.style = style
+    }
+
+    final class AppearanceView: UIView {
+        var style: UIUserInterfaceStyle = .unspecified {
+            didSet { updateWindowAppearance() }
+        }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            updateWindowAppearance()
+        }
+
+        private func updateWindowAppearance() {
+            guard let window, window.overrideUserInterfaceStyle != style else { return }
+            window.overrideUserInterfaceStyle = style
+        }
+    }
+}
+#endif
 
 private extension StudyStore {
     var preferredColorScheme: ColorScheme? {
@@ -198,7 +240,6 @@ struct RootView: View {
                     }
                 }
             }
-            .preferredColorScheme(store.preferredColorScheme)
             .modifier(StudyErrorAlert())
             .environment(\.usesStudySidebar, settingsUsesSidebar)
             .environment(\.startWordCardsFromGuide, {

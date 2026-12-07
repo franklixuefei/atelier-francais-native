@@ -24,9 +24,11 @@ final class AccountController: ObservableObject {
     private var networkAvailable: Bool?
     private var reconnectGeneration: UInt64 = 0
     private var reconnectRetry: ReconnectRetry?
+    private var networkRetryDelay: (scopeID: String, until: ContinuousClock.Instant)?
     private let configurationOverride: Bool?
     private let loadSavedIdentity: () throws -> String?
     private let clearSavedIdentity: () throws -> Void
+    private let now: () -> ContinuousClock.Instant
 
     private enum ReconnectAction {
         case sync
@@ -41,12 +43,14 @@ final class AccountController: ObservableObject {
 
     init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil,
          loadSavedIdentity: @escaping () throws -> String? = IdentityKeychain.load,
-         clearSavedIdentity: @escaping () throws -> Void = IdentityKeychain.clear) {
+         clearSavedIdentity: @escaping () throws -> Void = IdentityKeychain.clear,
+         now: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now }) {
         self.client = client
         self.identity = identity
         configurationOverride = configured
         self.loadSavedIdentity = loadSavedIdentity
         self.clearSavedIdentity = clearSavedIdentity
+        self.now = now
     }
     deinit { networkObservation?.cancel() }
     var configured: Bool {
@@ -128,6 +132,7 @@ final class AccountController: ObservableObject {
     func refresh(reconnecting expectedScope: CloudScope? = nil) async {
         guard let client, let store else { return }
         let previousScope = cloudScope.flatMap { $0.id == store.scope ? $0 : nil }
+        if previousScope != nil, waitingForNetworkRetry(store) { return }
         let reconnectAtStart = reconnectGeneration
         let token = UUID()
         verificationGeneration = token
@@ -226,12 +231,19 @@ final class AccountController: ObservableObject {
             deferUntilReconnect(action, for: store, since: reconnectAtStart)
             return true
         }
-        if case let .recoverable(.network, retryAfter)? = error as? CloudFailure, let retryAfter, retryAfter > 0 {
-            store.syncMessage = store.t("Not synced · changes saved here; try Sync now later",
-                                        "未同步 · 更改已保存在此设备，请稍后点按「立即同步」")
-            return true
+        if case let .recoverable(.network, retryAfter)? = error as? CloudFailure,
+           let retryAfter, let seconds = Int64(exactly: retryAfter.rounded(.up)), seconds > 0 {
+            networkRetryDelay = (store.scope, now().advanced(by: .seconds(seconds)))
+            return waitingForNetworkRetry(store)
         }
         return false
+    }
+
+    private func waitingForNetworkRetry(_ store: StudyStore) -> Bool {
+        guard enabled, let delay = networkRetryDelay, delay.scopeID == store.scope, now() < delay.until else { return false }
+        store.syncMessage = store.t("Not synced · changes saved here; try Sync now later",
+                                    "未同步 · 更改已保存在此设备，请稍后点按「立即同步」")
+        return true
     }
 
     private func deferUntilReconnect(_ action: ReconnectAction, for store: StudyStore, since reconnectAtStart: UInt64) {
@@ -259,6 +271,7 @@ final class AccountController: ObservableObject {
     }
     func sync() async {
         guard enabled, ready, let store else { return }
+        guard !waitingForNetworkRetry(store) else { return }
         let token = verificationGeneration
         if store.syncing {
             queuedSync = token
@@ -283,6 +296,7 @@ final class AccountController: ObservableObject {
     private func syncVerifiedProfile(token: UUID) async {
         guard !Task.isCancelled, token == verificationGeneration, enabled, ready,
               let client, let scope = cloudScope, let store, let curriculum = store.curriculum else { return }
+        guard !waitingForNetworkRetry(store) else { return }
         reconnectRetry = nil
         let generation = store.generation
         let reconnectAtStart = reconnectGeneration

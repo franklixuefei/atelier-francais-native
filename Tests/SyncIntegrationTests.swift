@@ -85,12 +85,19 @@ final class SyncIntegrationTests: XCTestCase {
     @MainActor func testNetworkFailureWithRetryAfterKeepsOfflineEditAndReportsPending() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOffline-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
-        let (store, account, transport, scope) = try await setup(directory)
+        var now = ContinuousClock().now
+        let (store, account, transport, scope) = try await setup(directory, now: { now })
         await account.setEnabled(true)
         account.networkAvailabilityChanged(false)
         store.set("pref/theme", "dark")
+        let attemptsBefore = await transport.saveAttempts
+        await transport.pauseAccountCheck(after: 2)
         await transport.failNextWrite(with: .recoverable(.network, retryAfter: 12))
+        let inFlight = Task { await account.sync() }
+        await transport.waitForPausedAccountCheck()
         await account.sync()
+        await transport.resumeAccountCheck()
+        await inFlight.value
         XCTAssertEqual(store.theme, "dark")
         XCTAssertEqual(store.scope, scope.id)
         XCTAssertTrue(store.syncMessage.contains("changes saved here"))
@@ -98,9 +105,17 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertNil(store.error, "A known network interruption does not need a blocking alert")
 
         let attempts = await transport.saveAttempts
+        XCTAssertEqual(attempts, attemptsBefore + 1, "A queued sync must not retry before the supplied delay")
         XCTAssertNil(account.networkAvailabilityChanged(true), "Reconnecting must not ignore the supplied retry delay")
+        await account.refresh()
         let afterReconnect = await transport.saveAttempts
         XCTAssertEqual(afterReconnect, attempts)
+        XCTAssertTrue(store.syncMessage.contains("try Sync now later"))
+        now = now.advanced(by: .seconds(12))
+        await account.refresh()
+        let afterDelay = await transport.saveAttempts
+        XCTAssertEqual(afterDelay, attempts + 1)
+        XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
     }
 
     @MainActor func testWelcomeUsesLocalGuestEligibilityBeforeCloudAccountCheck() async throws {
@@ -409,7 +424,8 @@ final class SyncIntegrationTests: XCTestCase {
         }
     }
 
-    @MainActor private func setup(_ directory: URL) async throws -> (StudyStore, AccountController, FakePrivateStore, CloudScope) {
+    @MainActor private func setup(_ directory: URL, now: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now })
+        async throws -> (StudyStore, AccountController, FakePrivateStore, CloudScope) {
         UserDefaults.standard.set(false, forKey: "privateSyncEnabled")
         let transport = FakePrivateStore()
         let identity = try AppleIdentity(userID: "test-app-identity")
@@ -417,7 +433,7 @@ final class SyncIntegrationTests: XCTestCase {
         let state = try await client.refreshAccount(identity: identity, storeID: "atelier-learner-v1")
         let scope = try XCTUnwrap(state.scope)
         let store = StudyStore(directory: directory)
-        let account = AccountController(client: client, identity: identity, configured: true, clearSavedIdentity: {})
+        let account = AccountController(client: client, identity: identity, configured: true, clearSavedIdentity: {}, now: now)
         await account.attach(store)
         XCTAssertEqual(store.scope, scope.id)
         return (store, account, transport, scope)
