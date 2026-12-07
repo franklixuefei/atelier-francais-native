@@ -824,6 +824,9 @@ struct SpeechButtons: View {
     private var playbackIcon: String { isPlaying ? "stop.fill" : "speaker.wave.2" }
     private func errorMessage(_ error: PronunciationError) -> String {
         switch error {
+        case .automaticFranceVoiceUnavailable:
+            store.t("Automatic needs Thomas or another France voice other than Eddy or Jacques. Open French Voice Settings to install one or select a voice manually.",
+                    "自动模式需要 Thomas 或 Eddy 和 Jacques 以外的其他法国语音。请打开法语语音设置，安装一个符合条件的语音或手动选择语音。")
         case .recordingUnavailable:
             store.t("This recording could not play. Try Listen again.", "此录音无法播放。请再次尝试播放。")
         case .voiceUnavailable:

@@ -6,6 +6,10 @@ import Observation
 @Observable
 public final class FrenchPronunciation {
     public private(set) var availableVoices: [FrenchVoice] = []
+    /// Automatic prefers installed France Thomas, excluding Eddy and Jacques from fallback.
+    public var automaticVoice: FrenchVoice? {
+        FrenchVoiceSelection.automatic(availableVoices)
+    }
     public var selectedVoiceID: String? {
         if case .ready(let id) = voiceAvailability { return id }
         return userVoiceID
@@ -13,11 +17,14 @@ public final class FrenchPronunciation {
     /// Whether device speech can be requested, independent of playback state and recordings.
     public var voiceAvailability: DeviceVoiceAvailability {
         guard FrenchVoiceSelection.isFrench(preferredLocale) else { return .invalidPreferredLocale(preferredLocale) }
-        guard let first = availableVoices.first else { return .noFrenchVoices }
-        guard let userVoiceID else { return .ready(voiceID: first.id) }
-        return availableVoices.contains { $0.id == userVoiceID }
-            ? .ready(voiceID: userVoiceID)
-            : .selectedVoiceUnavailable(identifier: userVoiceID)
+        if let userVoiceID {
+            return availableVoices.contains { $0.id == userVoiceID }
+                ? .ready(voiceID: userVoiceID)
+                : .selectedVoiceUnavailable(identifier: userVoiceID)
+        }
+        guard !availableVoices.isEmpty else { return .noFrenchVoices }
+        guard let automaticVoice else { return .noAutomaticFranceVoice }
+        return .ready(voiceID: automaticVoice.id)
     }
     public private(set) var playbackState: PronunciationState = .idle
     public private(set) var lastText: String?
@@ -83,7 +90,7 @@ public final class FrenchPronunciation {
         return false
     }
 
-    /// Pass nil to resume automatic quality-first selection, with locale as a tie-break.
+    /// Pass nil to resume automatic France-French selection, preferring installed Thomas.
     /// The host may persist the chosen identifier and restore it with this method.
     public func selectVoice(identifier: String?) {
         stop()

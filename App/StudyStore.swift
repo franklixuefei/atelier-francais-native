@@ -45,7 +45,7 @@ final class StudyStore: ObservableObject {
     }
 
     static func needsQuickStartVoiceSetup(_ availability: DeviceVoiceAvailability) -> Bool {
-        availability == .noFrenchVoices
+        availability == .noFrenchVoices || availability == .noAutomaticFranceVoice
     }
 
     static func digest(_ value: String) -> String {

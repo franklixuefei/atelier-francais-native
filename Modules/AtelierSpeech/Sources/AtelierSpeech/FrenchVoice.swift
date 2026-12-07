@@ -25,6 +25,17 @@ public struct FrenchVoice: Identifiable, Equatable, Sendable {
 }
 
 enum FrenchVoiceSelection {
+    static func automatic(_ voices: [FrenchVoice]) -> FrenchVoice? {
+        let france = installed(voices, preferredLocale: "fr-FR").filter {
+            normalizedLocale($0.language) == "fr-fr" && !named($0, "Eddy") && !named($0, "Jacques")
+        }
+        return france.first { named($0, "Thomas") } ?? france.first
+    }
+
+    private static func named(_ voice: FrenchVoice, _ name: String) -> Bool {
+        voice.name.trimmingCharacters(in: .whitespacesAndNewlines).caseInsensitiveCompare(name) == .orderedSame
+    }
+
     static func normalizedLocale(_ language: String) -> String {
         language.replacingOccurrences(of: "_", with: "-").lowercased()
     }

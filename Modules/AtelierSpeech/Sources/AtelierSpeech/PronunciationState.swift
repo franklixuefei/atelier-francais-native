@@ -40,6 +40,7 @@ public struct PronunciationTarget: Equatable, Sendable {
 public enum DeviceVoiceAvailability: Equatable, Sendable {
     case ready(voiceID: String)
     case noFrenchVoices
+    case noAutomaticFranceVoice
     case selectedVoiceUnavailable(identifier: String)
     case invalidPreferredLocale(String)
 
@@ -47,6 +48,7 @@ public enum DeviceVoiceAvailability: Equatable, Sendable {
         switch self {
         case .ready: nil
         case .noFrenchVoices: .missingFrenchVoices
+        case .noAutomaticFranceVoice: .automaticFranceVoiceUnavailable
         case .selectedVoiceUnavailable(let identifier): .voiceUnavailable(identifier: identifier)
         case .invalidPreferredLocale(let locale): .invalidFrenchLocale(locale)
         }
@@ -55,6 +57,7 @@ public enum DeviceVoiceAvailability: Equatable, Sendable {
 
 public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
     case missingFrenchVoices
+    case automaticFranceVoiceUnavailable
     case voiceUnavailable(identifier: String)
     case invalidFrenchLocale(String)
     case emptyText
@@ -65,7 +68,9 @@ public enum PronunciationError: Error, Equatable, Sendable, LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .missingFrenchVoices:
-            "Aucune voix française n'est installée. Ajoutez une voix française dans les réglages de votre appareil."
+            "Aucune voix française n'est installée. Pour le choix automatique, installez Thomas (France) ou une autre voix de France, sauf Eddy et Jacques, puis actualisez la liste."
+        case .automaticFranceVoiceUnavailable:
+            "Le choix automatique nécessite Thomas ou une autre voix de France, sauf Eddy et Jacques. Installez-en une ou choisissez explicitement une voix française installée."
         case .voiceUnavailable:
             "La voix française choisie n'est plus disponible. Installez-la ou choisissez une autre voix."
         case .invalidFrenchLocale:

@@ -10,6 +10,87 @@ struct FrenchPronunciationTests {
     private let canada = FrenchVoice(id: "canada", name: "Canada", language: "fr-CA", quality: .premium)
     private let english = FrenchVoice(id: "english", name: "English", language: "en-US", quality: .premium)
 
+    @Test func thomasMetadataAndBestInstalledVariantWinWithoutIdentifierPinning() {
+        let standard = FrenchVoice(id: "platform-A", name: "Thomas", language: "fr-FR", quality: .standard)
+        let enhanced = FrenchVoice(id: "platform-B", name: "Thomas", language: "fr-FR", quality: .enhanced)
+        let premium = FrenchVoice(id: "platform-C", name: "Thomas", language: "fr_FR", quality: .premium)
+        let premiumTie = FrenchVoice(id: "platform-D", name: "Thomas", language: "fr_FR", quality: .premium)
+        let wrongLocale = FrenchVoice(id: "misleading-fr-FR-Thomas", name: "Thomas", language: "fr-CA", quality: .premium)
+        for catalog in [[premiumFrance, standard, wrongLocale], [premiumTie, enhanced, premium, standard, wrongLocale]] {
+            let expected = catalog.contains(premium) ? premium : standard
+            let driver = FakeSpeechDriver(voices: catalog)
+            let speech = FrenchPronunciation(driver: driver)
+            #expect(speech.automaticVoice == expected)
+            speech.pronounce("Une phrase.")
+            #expect(driver.requests.last?.voiceID == expected.id)
+            driver.voices.reverse()
+            speech.refreshVoices()
+            #expect(speech.automaticVoice == expected)
+        }
+    }
+
+    @Test func eligibleFranceFallbackExcludesRejectedVoicesAndUsesStableQualityOrder() {
+        let eddy = FrenchVoice(id: "eddy", name: "Eddy", language: "fr-FR", quality: .premium)
+        let jacques = FrenchVoice(id: "jacques", name: "Jacques", language: "fr-FR", quality: .premium)
+        let alternative = FrenchVoice(id: "a", name: "Another France voice", language: "fr-FR", quality: .enhanced)
+        let tie = FrenchVoice(id: "b", name: alternative.name, language: "fr-FR", quality: .enhanced)
+        let driver = FakeSpeechDriver(voices: [tie, eddy, canada, france, alternative, jacques])
+        let speech = FrenchPronunciation(driver: driver)
+        #expect(speech.automaticVoice == alternative)
+        #expect(speech.availableVoices.contains(eddy))
+        #expect(speech.availableVoices.contains(jacques))
+        speech.pronounce("Une phrase.")
+        #expect(driver.requests.last?.voiceID == alternative.id)
+        driver.voices.reverse()
+        speech.refreshVoices()
+        #expect(speech.automaticVoice == alternative)
+    }
+
+    @Test func onlyRejectedFranceAndNonFranceVoicesRequireExplicitChoiceOrInstall() {
+        let eddy = FrenchVoice(id: "eddy", name: "Eddy", language: "fr-FR", quality: .premium)
+        let jacques = FrenchVoice(id: "jacques", name: "Jacques", language: "fr-FR", quality: .enhanced)
+        let driver = FakeSpeechDriver(voices: [eddy, jacques, canada, english])
+        let speech = FrenchPronunciation(driver: driver)
+        #expect(speech.automaticVoice == nil)
+        #expect(speech.voiceAvailability == .noAutomaticFranceVoice)
+        #expect(speech.selectedVoiceID == nil)
+        #expect(!speech.canPronounce("Une phrase."))
+        #expect(speech.canPronounce("le café"))
+        speech.pronounce("Une phrase.")
+        #expect(speech.playbackState == .failed(.automaticFranceVoiceUnavailable))
+        #expect(driver.requests.isEmpty)
+        for voice in [eddy, jacques, canada] {
+            speech.selectVoice(identifier: voice.id)
+            speech.pronounce("Une phrase.")
+            #expect(speech.voiceAvailability == .ready(voiceID: voice.id))
+            #expect(driver.requests.last?.voiceID == voice.id)
+        }
+        driver.voices = [eddy, jacques]
+        speech.refreshVoices()
+        #expect(speech.selectedVoiceID == canada.id)
+        #expect(speech.voiceAvailability == .selectedVoiceUnavailable(identifier: canada.id))
+        speech.selectVoice(identifier: nil)
+        #expect(speech.voiceAvailability == .noAutomaticFranceVoice)
+        driver.voices.append(FrenchVoice(id: "new-system-id", name: "Thomas", language: "fr-FR", quality: .standard))
+        speech.refreshVoices()
+        #expect(speech.voiceAvailability == .ready(voiceID: "new-system-id"))
+    }
+
+    @Test func installedVoiceInventorySelectsActualFranceThomasWhenAvailableWithoutPlayback() {
+        let driver = NativeSpeechDriver()
+        let speech = FrenchPronunciation(driver: driver)
+        let installed = speech.availableVoices
+        print("FRENCH_INVENTORY " + installed.map { "\($0.name)|\($0.language)|\($0.quality)|\($0.id)" }.joined(separator: "; "))
+        print("AUTOMATIC_VOICE " + (speech.automaticVoice.map { "\($0.name)|\($0.language)|\($0.quality)|\($0.id)" } ?? "no eligible voice"))
+        let thomas = installed.filter { $0.name == "Thomas" && $0.language == "fr-FR" }
+        if let bestQuality = thomas.map(\.quality).max() {
+            #expect(speech.automaticVoice?.name == "Thomas")
+            #expect(speech.automaticVoice?.language == "fr-FR")
+            #expect(speech.automaticVoice?.quality == bestQuality)
+        }
+        #expect(speech.playbackState == .idle)
+    }
+
     @Test func nativeRangesStayWithTheRequestAcrossReplayAndReplacement() throws {
         let driver = FakeSpeechDriver(voices: [france])
         let speech = FrenchPronunciation(driver: driver)
@@ -69,7 +150,7 @@ struct FrenchPronunciationTests {
         #expect(speech.spokenRange == nil)
     }
 
-    @Test func prefersLocaleAmongEqualQualityAndOnlyExposesFrench() {
+    @Test func preservesFrenchCatalogOrderingButAutomaticStaysFrance() {
         let driver = FakeSpeechDriver(voices: [english, canada, france, premiumFrance])
         let speech = FrenchPronunciation(driver: driver)
         #expect(speech.availableVoices.map(\.id) == [premiumFrance.id, canada.id, france.id])
@@ -77,43 +158,52 @@ struct FrenchPronunciationTests {
 
         let canadianSpeech = FrenchPronunciation(preferredLocale: "FR_ca", driver: FakeSpeechDriver(voices: driver.voices))
         #expect(canadianSpeech.availableVoices.map(\.id) == [canada.id, premiumFrance.id, france.id])
-        #expect(canadianSpeech.selectedVoiceID == canada.id)
+        #expect(canadianSpeech.selectedVoiceID == premiumFrance.id)
     }
 
-    @Test func higherQualityWinsAcrossLocalesUnlessUserChoosesExplicitly() {
+    @Test func nonFranceQualityNeverOverridesAutomaticFranceFallback() {
         let enhancedBelgium = FrenchVoice(id: "belgium", name: "Belgium", language: "fr-BE", quality: .enhanced)
         let driver = FakeSpeechDriver(voices: [france, enhancedBelgium, canada, english])
         let speech = FrenchPronunciation(driver: driver)
         #expect(speech.availableVoices.map(\.id) == [canada.id, enhancedBelgium.id, france.id])
         speech.pronounce("Bonjour")
-        #expect(driver.requests.last?.voiceID == canada.id)
+        #expect(driver.requests.last?.voiceID == france.id)
 
         speech.selectVoice(identifier: france.id)
         speech.pronounce("Bonjour")
         #expect(driver.requests.last?.voiceID == france.id)
         speech.selectVoice(identifier: nil)
-        #expect(speech.selectedVoiceID == canada.id)
+        #expect(speech.selectedVoiceID == france.id)
 
         driver.voices = [france, enhancedBelgium, english]
         speech.refreshVoices()
         speech.pronounce("Bonjour")
-        #expect(driver.requests.last?.voiceID == enhancedBelgium.id)
+        #expect(driver.requests.last?.voiceID == france.id)
     }
 
-    @Test func choosesAnotherFrenchLocaleButNeverAnotherLanguage() {
+    @Test func excludedAutomaticCatalogStillSupportsExplicitFrenchChoice() {
         let driver = FakeSpeechDriver(voices: [english, canada])
         let speech = FrenchPronunciation(driver: driver)
+        speech.pronounce("Bonjour")
+        #expect(speech.voiceAvailability == .noAutomaticFranceVoice)
+        #expect(speech.playbackState == .failed(.automaticFranceVoiceUnavailable))
+        #expect(driver.requests.isEmpty)
+        speech.selectVoice(identifier: canada.id)
         speech.pronounce("Bonjour")
         #expect(driver.requests.last?.voiceID == canada.id)
 
         driver.voices = [english]
         speech.refreshVoices()
-        #expect(speech.voiceAvailability == .noFrenchVoices)
+        #expect(speech.voiceAvailability == .selectedVoiceUnavailable(identifier: canada.id))
         #expect(speech.playbackState == .preparing)
         speech.pronounce("Bonjour")
-        #expect(speech.playbackState == .failed(.missingFrenchVoices))
+        #expect(speech.playbackState == .failed(.voiceUnavailable(identifier: canada.id)))
         #expect(driver.requests.count == 1)
-        #expect(speech.selectedVoiceID == nil)
+        #expect(speech.selectedVoiceID == canada.id)
+        speech.selectVoice(identifier: nil)
+        #expect(speech.voiceAvailability == .noFrenchVoices)
+        speech.pronounce("Bonjour")
+        #expect(speech.playbackState == .failed(.missingFrenchVoices))
     }
 
     @Test func rejectsMisleadingLanguageTagsAndInvalidPreferredLocale() {
