@@ -179,26 +179,21 @@ struct QuickStartView: View {
             }
             .padding(.leading, 12)
             Divider()
-            #if os(macOS)
-            Label(store.t("Settings · App menu or Command-comma", "设置 · 应用菜单或 Command 加逗号"),
-                  systemImage: "macwindow")
-            #else
-            Label(usesStudySidebar ? store.t("Settings · Separate sidebar row", "设置 · 边栏独立项目")
+            Label(usesStudySidebar ? store.t("Settings · App section", "设置 · 应用分组")
                                    : store.t("Settings · Toolbar gear", "设置 · 工具栏齿轮"),
                   systemImage: Destination.settings.icon)
-            #endif
         }
         .font(.subheadline)
     }
 
     private var navigationHint: String {
         #if os(macOS)
-        store.t("Look under Library in the sidebar. Settings is in the app menu, separate from Library.",
-                "请查看边栏中的「学习库」。「设置」位于应用菜单中，不在「学习库」里。")
+        store.t("Find Settings under App in the sidebar or in the app menu (Command-comma). Library stays separate.",
+                "在边栏的「应用」分组或应用菜单中打开「设置」（Command 加逗号）。「学习库」是独立分组。")
         #else
         usesStudySidebar
-            ? store.t("Look under Library in the sidebar. Settings has its own row.",
-                      "请查看边栏中的「学习库」。「设置」是边栏中的独立项目。")
+            ? store.t("Look under Library in the sidebar. Find Settings in the separate App section.",
+                      "请查看边栏中的「学习库」。「设置」位于独立的「应用」分组。")
             : store.t("Open the Library tab for references. Settings is a separate gear in the toolbar.",
                       "打开「学习库」标签页查看参考资料。点按工具栏中的齿轮打开「设置」。")
         #endif
