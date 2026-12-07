@@ -1,0 +1,9 @@
+{
+  "version": 1,
+  "locale": "fr-FR",
+  "preferredNames": ["Thomas", "Thomas (Enhanced)", "Thomas (Premium)"],
+  "excludedNames": [
+    "Eddy", "Eddy (Enhanced)", "Eddy (Premium)",
+    "Jacques", "Jacques (Enhanced)", "Jacques (Premium)"
+  ]
+}

@@ -253,9 +253,6 @@ struct SettingsView: View {
                     Text("\(voice.name) · \(voice.language) · \(qualityName(voice.quality))").tag(voice.id)
                 }
             }
-            Text(store.t("Automatic prefers Thomas (France), then another eligible France voice. Eddy, Jacques and non-France voices require manual selection.",
-                         "自动模式优先使用 Thomas（法国），其次使用其他符合条件的法国语音。Eddy、Jacques 和法国以外地区的法语语音须手动选择。"))
-                .font(.footnote).foregroundStyle(.secondary)
             if store.localVoiceID.isEmpty, let voice = speech.automaticVoice {
                 Text(store.t("Automatic uses \(voice.name) · \(voice.language) · \(qualityName(voice.quality)).",
                              "自动模式使用 \(voice.name) · \(voice.language) · \(qualityName(voice.quality))。"))
@@ -267,7 +264,7 @@ struct SettingsView: View {
                 EmptyView()
             case .noFrenchVoices, .noAutomaticFranceVoice:
                 downloadInstructions
-            case .ready, .selectedVoiceUnavailable:
+            case .ready, .selectedVoiceUnavailable, .automaticVoicePolicyUnavailable:
                 DisclosureGroup(store.t("Download a French voice", "下载法语语音")) {
                     downloadInstructions
                 }
@@ -284,8 +281,8 @@ struct SettingsView: View {
             Text(store.t("Open Settings → Accessibility → Read & Speak (called Spoken Content on older versions) → Voices. Select French and download a voice.",
                          "打开设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）→ 语音，选择法语并下载一个语音。"))
             #endif
-            Text(store.t("For Automatic, download Thomas (France), or another France voice other than Eddy or Jacques.",
-                         "如需使用自动模式，请下载 Thomas（法国），或 Eddy 和 Jacques 以外的其他法国语音。"))
+            Text(store.t("For Automatic, try downloading Thomas (France). You can also choose any installed French voice manually.",
+                         "如需使用自动模式，请尝试下载 Thomas（法国）。也可以手动选择任何已安装的法语语音。"))
             Text(store.t("Wait for the download to finish, then return here and refresh the voice list.", "等待下载完成，然后返回此处刷新语音列表。"))
             if let url = URL(string: voiceGuideURL) {
                 Link(store.t("Apple’s voice setup guide", "Apple 语音设置指南"), destination: url)
@@ -344,17 +341,20 @@ struct SettingsView: View {
             switch speech.voiceAvailability {
             case .ready: nil
             case .noFrenchVoices:
-                store.t("No French device voices are available. Install Thomas (France) or another France voice other than Eddy or Jacques, then refresh the list.",
-                        "没有可用的法语设备语音。请安装 Thomas（法国）或 Eddy 和 Jacques 以外的其他法国语音，然后刷新列表。")
+                store.t("No French device voices are installed. Download a voice, then refresh the list.",
+                        "尚未安装法语设备语音。请下载一个语音，然后刷新列表。")
             case .noAutomaticFranceVoice:
-                store.t("Automatic needs Thomas or another France voice other than Eddy or Jacques. Install one, or manually select an installed French voice.",
-                        "自动模式需要 Thomas 或 Eddy 和 Jacques 以外的其他法国语音。请安装一个符合条件的语音，或手动选择已安装的法语语音。")
+                store.t("Automatic has no eligible French (France) voice. Try installing Thomas (France), or choose an installed French voice manually.",
+                        "没有可供自动模式使用的法语（法国）语音。请尝试安装 Thomas（法国），或手动选择已安装的法语语音。")
+            case .automaticVoicePolicyUnavailable:
+                store.t("Automatic voice setup is unavailable. Choose an installed French voice manually or update Atelier.",
+                        "自动语音设置不可用。请手动选择已安装的法语语音，或更新 Atelier。")
             case .selectedVoiceUnavailable:
                 speech.automaticVoice != nil
                     ? store.t("Your selected French voice is unavailable. Choose Automatic or another French voice, or reinstall the selected voice.",
                               "所选法语语音不可用。请选择自动或其他法语语音，或重新安装所选语音。")
-                    : store.t("Your selected French voice is unavailable. Select an installed French voice or reinstall your choice. Automatic requires a France voice other than Eddy or Jacques.",
-                              "所选法语语音不可用。请选择已安装的法语语音，或重新安装原语音。自动模式需要 Eddy 和 Jacques 以外的法国语音。")
+                    : store.t("Your selected French voice is unavailable. Select an installed French voice or reinstall your choice.",
+                              "所选法语语音不可用。请选择已安装的法语语音，或重新安装原语音。")
             case .invalidPreferredLocale:
                 store.t("The app is not configured with a French speech locale.", "应用未配置法语朗读区域。")
             }
@@ -383,7 +383,7 @@ struct SettingsView: View {
 
         private var needsSettings: Bool {
             switch speech.voiceAvailability {
-            case .noFrenchVoices, .noAutomaticFranceVoice, .selectedVoiceUnavailable: true
+            case .noFrenchVoices, .noAutomaticFranceVoice, .automaticVoicePolicyUnavailable, .selectedVoiceUnavailable: true
             case .ready, .invalidPreferredLocale: false
             }
         }
