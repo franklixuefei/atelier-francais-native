@@ -1,0 +1,142 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" role="img" aria-labelledby="title description">
+  <title id="title">frAnçAis</title>
+  <desc id="description">A softly shaded tabby with a rounded head and no fur ears. The two cobalt capital A glyphs form its only ears. One warm-toned hand points from the left and another holds the cat across the chest, with two small paws below.</desc>
+  <defs>
+    <radialGradient id="fur" cx="41%" cy="34%" r="70%">
+      <stop stop-color="#D9C5A8"/>
+      <stop offset=".52" stop-color="#BB9F7C"/>
+      <stop offset=".79" stop-color="#A58E6D"/>
+      <stop offset="1" stop-color="#887456"/>
+    </radialGradient>
+    <radialGradient id="cream">
+      <stop stop-color="#EEE0C6"/>
+      <stop offset=".2" stop-color="#E3D1B4" stop-opacity=".78"/>
+      <stop offset="1" stop-color="#D8C3A0" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="cheek-shade" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+      <stop stop-color="#6E5945" stop-opacity=".35"/>
+      <stop offset=".45" stop-color="#7A644C" stop-opacity=".21"/>
+      <stop offset="1" stop-color="#8D7457" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="muzzle-light" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+      <stop stop-color="#EEE0C6" stop-opacity=".90"/>
+      <stop offset=".26" stop-color="#E3D1B4" stop-opacity=".59"/>
+      <stop offset=".68" stop-color="#DCC7A6" stop-opacity=".23"/>
+      <stop offset="1" stop-color="#D8C3A0" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="paws" x1=".4" y1="0" x2=".7" y2="1">
+      <stop stop-color="#8A6E51"/>
+      <stop offset=".58" stop-color="#B99B74"/>
+      <stop offset="1" stop-color="#CBAD85"/>
+    </linearGradient>
+    <linearGradient id="skin" x1=".19" y1=".15" x2=".77" y2=".9">
+      <stop stop-color="#E4BEAA"/>
+      <stop offset=".6" stop-color="#CFA58F"/>
+      <stop offset="1" stop-color="#B48570"/>
+    </linearGradient>
+    <linearGradient id="skin-light" x1=".18" y1="0" x2=".67" y2="1">
+      <stop stop-color="#F3D5C0" stop-opacity=".8"/>
+      <stop offset="1" stop-color="#E5BCA7" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="finger-turn" x1="1" y1=".3" x2="0" y2=".6">
+      <stop stop-color="#966950" stop-opacity=".56"/>
+      <stop offset="1" stop-color="#A8745D" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="eye" cx="39%" cy="26%" r="86%">
+      <stop stop-color="#49332A"/>
+      <stop offset=".67" stop-color="#2B1F1A"/>
+      <stop offset="1" stop-color="#5A3E2A"/>
+    </radialGradient>
+    <linearGradient id="nose" x1=".38" y1="0" x2=".52" y2="1">
+      <stop stop-color="#C1A08A"/>
+      <stop offset=".51" stop-color="#AD8674"/>
+      <stop offset="1" stop-color="#8A6859"/>
+    </linearGradient>
+    <radialGradient id="nostril" gradientUnits="userSpaceOnUse" cx="0" cy="0" r="1">
+      <stop stop-color="#583C31" stop-opacity=".89"/>
+      <stop offset=".62" stop-color="#654337" stop-opacity=".69"/>
+      <stop offset="1" stop-color="#835D4F" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect id="ivory-field" width="1024" height="1024" fill="#FCF6EB"/>
+  <g id="motif">
+    <g id="pointing-hand" transform="translate(-14 -55) scale(1.075 1.13)">
+      <path fill="url(#skin)" stroke="#986F5B" stroke-width="9" stroke-linejoin="round" d="M -21,480 C 18,439 43,393 100,380 C 134,372 159,384 167,411 C 215,424 266,424 319,423 L 429,415 C 450,415 465,423 463,439 C 460,463 431,476 398,480 L 274,494 C 289,509 303,525 302,548 C 302,569 292,582 277,589 C 281,608 274,628 258,639 C 258,662 247,677 224,685 C 182,703 139,707 101,698 C 68,698 27,706 -21,698 Z"/>
+      <path fill="url(#skin-light)" d="M -16,493 C 42,439 62,405 112,398 C 135,394 146,401 153,420 C 83,411 79,468 27,504 L -16,538 Z M 178,424 C 260,437 342,428 429,424 Q 447,424 451,437 C 359,441 253,451 181,440 Z"/>
+      <path fill="none" stroke="#9A705C" stroke-linecap="round" stroke-linejoin="round" stroke-width="9" d="M 165,408 C 173,449 185,467 209,487 Q 227,507 209,524 C 189,545 149,533 128,508 Q 112,490 104,475 M 202,483 C 227,490 254,493 278,493 M 220,532 Q 184,551 180,574 Q 186,594 213,606 Q 243,597 277,589 M 204,606 Q 178,629 183,646 Q 206,660 229,664 L 256,642 M 139,524 C 129,564 111,590 83,612"/>
+    </g>
+    <g id="tabby-body" transform="translate(-23.31 -28) scale(1.035)">
+      <path id="short-body-and-paws" fill="url(#paws)" stroke="#857055" stroke-width="8" stroke-linejoin="round" d="M 606,557 C 668,527 781,534 838,569 C 886,597 908,650 907,708 C 906,768 882,815 844,846 C 834,864 832,899 818,932 C 809,952 793,961 780,949 C 768,937 758,898 746,878 C 731,894 723,927 702,951 C 691,965 674,966 662,952 C 647,935 642,900 639,878 C 634,846 620,827 608,802 C 583,747 569,593 606,557 Z"/>
+      <path fill="url(#cream)" d="M 744,789 C 773,775 825,777 850,805 C 853,829 829,857 804,872 C 778,889 746,884 722,863 C 706,850 704,805 744,789 Z"/>
+      <path fill="url(#cream)" d="M 659,900 C 668,879 698,878 717,902 C 719,919 703,945 688,950 C 672,957 657,937 659,900 Z M 763,896 C 776,876 806,878 824,897 C 823,917 811,941 798,945 C 782,950 772,931 763,896 Z"/>
+      <path fill="none" stroke="#8F7357" stroke-width="8" stroke-linecap="round" d="M 684,836 Q 689,854 686,868 M 785,817 Q 792,840 786,855"/>
+    </g>
+    <g id="tabby-face" transform="translate(22.11 -19.64) scale(.995)">
+      <path id="round-head" fill="url(#fur)" d="M 496,362 C 510,312 543,259 594,235 C 629,216 671,210 715,219 C 763,224 805,246 842,274 C 890,311 923,366 930,412 C 942,473 920,525 882,560 C 849,591 793,608 733,611 C 681,616 630,602 591,585 C 539,563 504,523 487,475 C 476,437 482,398 496,362 Z"/>
+      <g id="soft-fur-markings" fill="url(#cheek-shade)">
+        <circle r="1.14" transform="translate(650 266) rotate(-29) scale(24 53)" opacity=".71"/>
+        <circle r="1.14" transform="translate(711 257) rotate(-13) scale(20 45)" opacity=".60"/>
+        <circle r="1.14" transform="translate(768 274) rotate(11) scale(22 46)" opacity=".62"/>
+        <circle r="1.14" transform="translate(554 336) rotate(-28) scale(52 22)" opacity=".68"/>
+        <circle r="1.14" transform="translate(535 391) rotate(18) scale(46 17)" opacity=".82"/>
+        <circle r="1.14" transform="translate(537 447) rotate(-14) scale(51 18)" opacity=".57"/>
+        <circle r="1.14" transform="translate(860 367) rotate(-24) scale(42 24)" opacity=".66"/>
+        <circle r="1.14" transform="translate(875 424) rotate(-17) scale(48 24)" opacity=".81"/>
+        <circle r="1.14" transform="translate(869 480) rotate(12) scale(41 32)" opacity=".64"/>
+        <circle r="1.14" transform="translate(708 573) rotate(7) scale(139 39)" opacity=".66"/>
+        <circle r="1.14" transform="translate(632 328) rotate(25) scale(60 49)"/>
+        <circle r="1.14" transform="translate(797 346) rotate(-19) scale(64 44)"/>
+      </g>
+      <g id="rounded-muzzle" fill="url(#muzzle-light)">
+        <circle r="1.12" transform="translate(706 344) rotate(9) scale(50 78)" opacity=".37"/>
+        <circle r="1.12" transform="translate(637 444) rotate(-11) scale(105 65)"/>
+        <circle r="1.12" transform="translate(772 454) rotate(17) scale(103 69)" opacity=".96"/>
+        <circle r="1.12" transform="translate(705 523) rotate(8) scale(101 59)" opacity=".58"/>
+      </g>
+      <g id="balanced-eyes">
+        <path fill="url(#eye)" d="M 604,319 C 615,303 636,301 652,314 C 664,324 673,341 663,353 C 652,367 630,371 616,358 C 605,348 599,331 604,319 Z"/>
+        <path fill="url(#eye)" d="M 762,341 C 774,328 798,323 815,335 C 830,345 826,363 816,375 C 805,389 784,385 771,375 C 759,367 753,353 762,341 Z"/>
+        <path fill="#EEE0C6" opacity=".86" d="M 624,325 Q 630,320 639,324 Q 642,327 639,329 Q 631,331 624,325 Z M 779,343 Q 785,338 793,342 Q 797,346 792,348 Q 784,350 779,343 Z"/>
+      </g>
+      <circle r="1.12" transform="translate(706 408) rotate(8) scale(52 47)" fill="url(#cheek-shade)" opacity=".65"/>
+      <circle r="1.12" transform="translate(708 455) rotate(8) scale(22 28)" fill="url(#cheek-shade)" opacity=".80"/>
+      <circle r="1.12" transform="translate(675 485) rotate(-16) scale(62 21)" fill="url(#cheek-shade)" opacity=".77"/>
+      <circle r="1.12" transform="translate(739 489) rotate(21) scale(54 25)" fill="url(#cheek-shade)" opacity=".84"/>
+      <g id="nose-and-mouth">
+        <path fill="url(#nose)" d="M 676,398 C 684,389 698,387 710,391 C 727,393 741,401 741,409 C 741,419 731,422 720,426 C 715,429 712,436 707,435 C 701,434 698,427 692,424 C 682,420 671,410 676,398 Z"/>
+        <circle r="1.12" transform="translate(687 412) rotate(17) scale(14 7)" fill="url(#nostril)"/>
+        <circle r="1.12" transform="translate(730 416) rotate(-12) scale(14 7)" fill="url(#nostril)"/>
+        <path fill="none" stroke="#7F6250" stroke-linecap="round" stroke-width="4.6" opacity=".39" d="M 686,482 C 694,480 704,473 710,474 Q 718,475 727,484"/>
+      </g>
+      <path fill="none" stroke="#EBD9B8" stroke-linecap="round" stroke-width="3.2" opacity=".43" d="M 613,448 Q 550,437 519,451 M 610,462 Q 557,456 530,464 M 784,462 Q 849,459 894,485 M 784,474 Q 830,487 873,519 M 777,486 Q 818,511 835,548"/>
+    </g>
+    <g id="foreground-grip">
+      <path fill="url(#skin)" stroke="#986F5B" stroke-width="9" stroke-linejoin="round" d="M 154,1040 C 277,921 408,814 496,714 C 521,686 523,653 524,615 C 525,590 541,563 565,559 C 587,555 604,567 622,579 C 660,592 698,596 739,588 C 792,579 843,559 874,543 C 900,542 930,569 940,598 C 947,618 942,637 929,649 C 945,654 953,672 943,690 Q 938,699 927,707 C 941,718 942,736 930,750 Q 922,758 910,763 C 925,780 912,798 891,802 C 824,814 765,819 704,826 C 657,842 598,912 529,1040 Z"/>
+      <path fill="url(#skin-light)" d="M 166,1040 C 287,918 419,810 504,714 C 526,687 532,662 532,618 C 534,593 546,576 566,569 C 562,589 551,608 552,632 C 550,675 542,711 520,739 C 428,851 320,954 227,1040 Z
+        M 577,569 C 614,585 664,604 737,595 C 788,588 840,567 874,552 Q 887,552 903,563 C 859,594 791,618 740,626 C 670,636 611,615 577,590 Z"/>
+      <path fill="url(#finger-turn)" d="M 899,559 C 918,567 934,587 940,608 Q 944,630 928,649 C 946,660 950,678 940,691 Q 933,704 926,707 C 939,720 940,739 926,752 L 909,763 C 918,777 911,790 894,798 C 873,803 856,805 836,807 C 855,798 879,790 886,774 C 891,761 872,755 880,743 C 889,730 907,718 898,705 C 894,697 883,695 887,682 C 894,667 914,651 904,635 C 895,620 884,612 893,595 Q 900,582 899,559 Z"/>
+      <path fill="none" stroke="#946B57" stroke-width="10" stroke-linecap="round" d="M 929,649 C 913,657 888,666 868,683 Q 859,691 849,696 M 926,707 C 904,710 882,724 865,739 M 909,763 C 892,767 872,778 852,786"/>
+      <path fill="none" stroke="#E3BEA9" stroke-width="9" stroke-linecap="round" opacity=".68" d="M 866,674 Q 886,656 910,650 M 883,719 Q 898,709 916,705 M 870,770 Q 882,763 898,761"/>
+    </g>
+    <g id="hand-lettered-word" transform="translate(22.11 -19.64) scale(.995)" fill="#1054C1" aria-label="frAnçAis">
+      <g id="letter-f" transform="translate(365 219) scale(.98 1.04) rotate(-27 30 48)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round">
+        <path d="M 12,92 C 16,72 16,51 16,31 C 16,10 26,-3 44,0 C 51,1 56,4 59,9 C 64,17 58,26 50,24 C 46,23 43,18 39,21 C 35,23 35,29 35,35 C 36,57 35,78 32,97 C 30,108 10,105 12,92 Z"/>
+        <path d="M 4,40 C 18,40 35,38 51,35 C 63,33 66,51 55,56 C 39,59 20,61 5,61 C -6,61 -7,42 4,40 Z"/>
+      </g>
+      <g id="letter-r" transform="translate(442 174) scale(1 1.09) rotate(-17 30 41)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round">
+        <path d="M 4,17 C 2,5 20,1 24,11 L 27,21 C 35,9 48,5 60,9 C 71,13 66,30 55,29 C 45,27 36,33 33,43 L 32,71 C 32,84 13,87 11,74 Z"/>
+      </g>
+      <path id="letter-left-A-ear" fill-rule="evenodd" d="M 570,128 C 575,115 587,115 596,127 L 664,232 C 670,242 666,250 659,253 L 649,256 Q 640,259 634,250 L 615,222 L 558,240 L 541,290 C 538,301 525,308 516,302 C 510,298 509,290 512,282 Z
+        M 581,159 L 568,212 L 600,201 Z"/>
+      <path id="letter-n" transform="translate(640 103) scale(.94 1.14) rotate(-3 40 43)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round" d="M 3,13 C 2,0 23,-2 26,12 L 27,18 C 33,6 47,2 58,6 C 74,11 77,23 77,41 L 78,72 C 78,88 56,86 55,73 L 54,43 C 54,30 50,25 41,29 C 34,32 29,42 29,52 L 30,73 C 31,88 8,89 7,74 Z"/>
+      <path id="letter-c-cedilla" transform="translate(725 97) scale(.97 .96) rotate(7 33 40)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round" d="M 68,20 C 74,28 63,40 54,34 C 48,29 44,25 35,27 C 24,29 20,39 23,49 C 26,61 40,66 53,58 C 63,52 72,64 66,73 C 61,80 51,83 41,84 L 37,90 C 48,89 53,95 50,102 C 47,110 34,114 24,109 C 16,105 20,95 28,98 C 32,99 35,99 37,97 L 27,95 Q 23,93 27,88 L 30,83 C 14,80 3,67 1,52 C -3,30 8,11 28,7 C 44,3 60,7 68,20 Z"/>
+      <path id="letter-right-A-ear" fill-rule="evenodd" d="M 809,153 C 815,144 828,147 833,158 L 890,298 C 895,309 888,318 878,319 L 871,320 Q 861,320 857,309 L 842,273 L 789,252 L 769,280 Q 763,290 752,284 L 744,279 C 736,273 738,266 742,258 Z
+        M 816,188 L 803,227 L 832,241 Z"/>
+      <g id="letter-i" transform="translate(901 166) scale(.98 1.05) rotate(19 13 48)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round">
+        <path d="M 2,37 C 1,23 25,21 26,36 L 27,78 C 27,93 4,94 3,79 Z"/>
+        <path transform="translate(0 -6)" d="M 1,10 C 0,3 7,-2 14,-2 C 21,-2 27,4 27,11 C 26,18 20,22 13,22 C 6,21 1,18 1,10 Z"/>
+      </g>
+      <path id="letter-s" transform="translate(907 260) scale(.98 1.04) rotate(24 37 40)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round" d="M 65,20 C 69,28 60,37 52,33 C 47,30 43,25 34,25 C 28,25 24,28 26,32 C 30,37 48,38 58,45 C 69,53 70,65 64,75 C 56,89 36,94 20,88 C 12,85 7,81 4,77 C -2,68 8,56 17,61 C 23,65 27,71 38,71 C 45,71 48,67 45,64 C 41,60 20,59 10,50 C 0,42 0,29 8,19 C 20,3 51,3 65,20 Z"/>
+    </g>
+  </g>
+</svg>
