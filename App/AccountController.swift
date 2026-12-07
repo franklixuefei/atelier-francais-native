@@ -16,7 +16,7 @@ final class AccountController: ObservableObject {
     private var cloudScope: CloudScope?
     private weak var store: StudyStore?
     private var pending: Task<Void, Never>?
-    private var accountGeneration = UUID()
+    private var verificationGeneration = UUID()
     private let configurationOverride: Bool?
     init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil) {
         self.client = client
@@ -77,7 +77,7 @@ final class AccountController: ObservableObject {
         } catch { store?.error = error.localizedDescription }
     }
     func invalidate() async {
-        accountGeneration = UUID()
+        verificationGeneration = UUID()
         pending?.cancel()
         ready = false
         cloudScope = nil
@@ -91,10 +91,11 @@ final class AccountController: ObservableObject {
     }
     func refresh() async {
         guard let client, let store else { return }
-        let token = accountGeneration
+        let token = UUID()
+        verificationGeneration = token
         do {
             let state = try await client.refreshAccount(identity: identity, storeID: "atelier-learner-v1")
-            guard token == accountGeneration else { return }
+            guard token == verificationGeneration else { return }
             appleStatus = appleLabel(state.apple)
             iCloudStatus = cloudLabel(state.iCloud)
             signedIn = state.apple == .authorized
@@ -110,6 +111,7 @@ final class AccountController: ObservableObject {
                 store.syncMessage = "Sync unavailable · previous profile isolated; guest study available"
             }
         } catch {
+            guard token == verificationGeneration else { return }
             ready = false
             iCloudStatus = "Account check unavailable"
             store.syncMessage = "Not synced · account verification failed; existing offline work is preserved"

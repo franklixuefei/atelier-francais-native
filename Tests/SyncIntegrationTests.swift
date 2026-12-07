@@ -11,7 +11,39 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     var saves = 0
     var deleteOnSave = false
     var offline = false
-    func accountState() async throws -> ICloudAccountState { .available(accountID: "test-icloud") }
+    private var iCloud: ICloudAccountState = .available(accountID: "test-icloud")
+    private var accountFailure: CloudFailure?
+    private var pauseNextAccountCheck = false
+    private var pausedAccountCheck: CheckedContinuation<Void, Never>?
+    private var accountCheckStarted: CheckedContinuation<Void, Never>?
+
+    func accountState() async throws -> ICloudAccountState {
+        let state = iCloud
+        let failure = accountFailure
+        if pauseNextAccountCheck {
+            pauseNextAccountCheck = false
+            await withCheckedContinuation {
+                pausedAccountCheck = $0
+                accountCheckStarted?.resume()
+                accountCheckStarted = nil
+            }
+        }
+        if let failure { throw failure }
+        return state
+    }
+
+    func pauseAccountCheck() { pauseNextAccountCheck = true }
+    func waitForPausedAccountCheck() async {
+        if pausedAccountCheck != nil { return }
+        await withCheckedContinuation { accountCheckStarted = $0 }
+    }
+    func resumeAccountCheck() {
+        pausedAccountCheck?.resume()
+        pausedAccountCheck = nil
+    }
+    func setICloud(_ state: ICloudAccountState) { iCloud = state }
+    func setAccountFailure(_ failure: CloudFailure?) { accountFailure = failure }
+
     func load(key: String, scope: CloudScope) async throws -> VersionedRecord? {
         if offline { throw URLError(.notConnectedToInternet) }
         return record
@@ -37,6 +69,66 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func setOffline(_ value: Bool) { offline = value }
 }
 final class SyncIntegrationTests: XCTestCase {
+    @MainActor func testForegroundVerificationSupersedesLaunchWithoutAccountChangeAlert() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierAccountCheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let identity = try AppleIdentity(userID: "synthetic-launch-identity")
+        let transport = FakePrivateStore()
+        let client = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport)
+        let store = StudyStore(directory: directory)
+        let account = AccountController(client: client, identity: identity, configured: true)
+
+        await transport.pauseAccountCheck()
+        let launch = Task { await account.attach(store) }
+        await transport.waitForPausedAccountCheck()
+        await account.refresh()
+        let verifiedScope = store.scope
+        XCTAssertNotEqual(verifiedScope, "guest")
+        XCTAssertTrue(account.ready)
+
+        await transport.resumeAccountCheck()
+        await launch.value
+        XCTAssertNil(store.error)
+        XCTAssertTrue(account.ready)
+        XCTAssertEqual(account.iCloudStatus, "Device iCloud account available")
+        XCTAssertEqual(store.scope, verifiedScope)
+    }
+
+    @MainActor func testAccountNotificationStillIsolatesChangedScopeAndCurrentErrorsSurface() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierAccountCheck-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let (store, account, transport, oldScope) = try await setup(directory)
+        store.set("pref/theme", "dark")
+
+        let failure = CloudFailure.recoverable(.accountCheck, retryAfter: nil)
+        await transport.setAccountFailure(failure)
+        await transport.pauseAccountCheck()
+        let foreground = Task { await account.refresh() }
+        await transport.waitForPausedAccountCheck()
+        await transport.setAccountFailure(nil)
+        await transport.setICloud(.available(accountID: "other-synthetic-icloud"))
+        await account.accountNotification()
+        let newScope = store.scope
+        XCTAssertNotEqual(newScope, oldScope.id)
+        XCTAssertNotEqual(newScope, "guest")
+        XCTAssertEqual(store.theme, "system")
+
+        await transport.resumeAccountCheck()
+        await foreground.value
+        XCTAssertNil(store.error)
+        XCTAssertTrue(account.ready)
+        XCTAssertEqual(store.scope, newScope)
+
+        await transport.setAccountFailure(failure)
+        await account.refresh()
+        XCTAssertEqual(store.error, failure.localizedDescription)
+        XCTAssertFalse(account.ready)
+        XCTAssertEqual(account.iCloudStatus, "Account check unavailable")
+        XCTAssertEqual(store.scope, newScope)
+        try store.activate(oldScope.id)
+        XCTAssertEqual(store.theme, "dark")
+    }
+
     @MainActor private func setup(_ directory: URL) async throws -> (StudyStore, AccountController, FakePrivateStore, CloudScope) {
         UserDefaults.standard.set(false, forKey: "privateSyncEnabled")
         let transport = FakePrivateStore()
