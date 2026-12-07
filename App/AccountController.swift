@@ -16,7 +16,8 @@ final class AccountController: ObservableObject {
     private var cloudScope: CloudScope?
     private weak var store: StudyStore?
     private var pending: Task<Void, Never>?
-    private var accountGeneration = UUID()
+    private var verificationGeneration = UUID()
+    private var queuedSync: UUID?
     private let configurationOverride: Bool?
     init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil) {
         self.client = client
@@ -51,9 +52,9 @@ final class AccountController: ObservableObject {
             let authorization = try result.get()
             let newIdentity = try provider.identity(from: authorization)
             try IdentityKeychain.save(newIdentity.userID)
-            await invalidate()
             identity = newIdentity
             signedIn = true
+            await invalidate()
             await refresh()
         } catch { store?.error = error.localizedDescription }
     }
@@ -71,19 +72,19 @@ final class AccountController: ObservableObject {
             try IdentityKeychain.clear()
             identity = nil
             signedIn = false
-            await invalidate()
             appleStatus = "Signed out"
             iCloudStatus = "Sync paused"
+            await invalidate()
         } catch { store?.error = error.localizedDescription }
     }
     func invalidate() async {
-        accountGeneration = UUID()
+        verificationGeneration = UUID()
         pending?.cancel()
         ready = false
         cloudScope = nil
-        await client?.invalidateAccount()
         do { try store?.activate("guest") } catch { store?.error = error.localizedDescription }
         store?.syncMessage = "Accounts changed · previous profile isolated; local guest study available"
+        await client?.invalidateAccount()
     }
     func accountNotification() async {
         await invalidate()
@@ -91,17 +92,19 @@ final class AccountController: ObservableObject {
     }
     func refresh() async {
         guard let client, let store else { return }
-        let token = accountGeneration
+        let token = UUID()
+        verificationGeneration = token
+        ready = false
         do {
             let state = try await client.refreshAccount(identity: identity, storeID: "atelier-learner-v1")
-            guard token == accountGeneration else { return }
+            guard token == verificationGeneration else { return }
             appleStatus = appleLabel(state.apple)
             iCloudStatus = cloudLabel(state.iCloud)
             signedIn = state.apple == .authorized
-            ready = state.scope != nil
             if let scope = state.scope {
                 cloudScope = scope
                 if store.scope != scope.id { try store.activate(scope.id) }
+                ready = true
                 store.syncMessage = enabled ? "Accounts verified · syncing…" : "Private profile · sync paused"
                 if enabled { await sync() }
             } else {
@@ -110,6 +113,7 @@ final class AccountController: ObservableObject {
                 store.syncMessage = "Sync unavailable · previous profile isolated; guest study available"
             }
         } catch {
+            guard token == verificationGeneration else { return }
             ready = false
             iCloudStatus = "Account check unavailable"
             store.syncMessage = "Not synced · account verification failed; existing offline work is preserved"
@@ -126,17 +130,34 @@ final class AccountController: ObservableObject {
         }
     }
     func sync() async {
-        guard enabled, ready, let client, let scope = cloudScope, let store, let curriculum = store.curriculum, !store.syncing else { return }
+        guard enabled, ready, let store else { return }
+        let token = verificationGeneration
+        if store.syncing {
+            queuedSync = token
+            return
+        }
+        queuedSync = nil
         store.syncing = true
         defer { store.syncing = false }
+        await syncVerifiedProfile(token: token)
+        while let next = queuedSync, next == verificationGeneration {
+            queuedSync = nil
+            // A notification can cancel the delayed task that owned the previous sync.
+            await Task { await syncVerifiedProfile(token: next) }.value
+        }
+    }
+
+    private func syncVerifiedProfile(token: UUID) async {
+        guard token == verificationGeneration, enabled, ready,
+              let client, let scope = cloudScope, let store, let curriculum = store.curriculum else { return }
         let generation = store.generation
         do {
             let base = try store.loadSyncBase().map { try JSONDecoder().decode(SyncBase.self, from: $0) }
             var remote = try await client.load(key: "learner", scope: scope)
+            guard token == verificationGeneration, generation == store.generation else { return }
             if remote == nil && base != nil { throw SyncError.remoteDeleted }
             for _ in 0..<3 {
                 try Task.checkCancellation()
-                guard generation == store.generation else { throw StoreError.accountChanged }
                 if let remote {
                     guard CloudProjection.readableSchemas.contains(remote.schemaVersion) else { throw SyncError.newerSchema }
                     let minimal = try JSONDecoder().decode(Replica.self, from: remote.payload)
@@ -145,7 +166,7 @@ final class AccountController: ObservableObject {
                 }
                 let payload = try JSONEncoder().encode(CloudProjection.export(store.replica, curriculum: curriculum))
                 let result = try await client.save(payload: payload, schemaVersion: CloudProjection.schema, key: "learner", scope: scope, revision: remote?.revision)
-                guard generation == store.generation else { throw StoreError.accountChanged }
+                guard token == verificationGeneration, generation == store.generation else { return }
                 switch result {
                 case .saved(let saved):
                     let acknowledged = try JSONDecoder().decode(Replica.self, from: saved.payload)
@@ -163,7 +184,9 @@ final class AccountController: ObservableObject {
             }
             throw SyncError.busy
         } catch {
+            guard token == verificationGeneration, generation == store.generation else { return }
             store.syncMessage = "Not synced · local changes remain pending"
+            store.error = error.localizedDescription
             if let failure = error as? CloudFailure {
                 switch failure {
                 case .accountChanged, .appleCredential:
@@ -171,7 +194,6 @@ final class AccountController: ObservableObject {
                 default: break
                 }
             }
-            store.error = error.localizedDescription
         }
     }
     private func appleLabel(_ state: AppleCredentialState) -> String {
