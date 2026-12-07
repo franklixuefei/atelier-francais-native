@@ -300,9 +300,18 @@ struct RootView: View {
                         sidebarLink(destination)
                     }
                 }
-                #if os(iOS)
-                Section { Button { openSettings(fromSidebar: true) } label: { settingsLabel } }
-                #endif
+                Section(appSidebarTitle) {
+                    #if os(macOS)
+                    SettingsLink {
+                        settingsLabel
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    #elseif os(iOS)
+                    Button { openSettings(fromSidebar: true) } label: { settingsLabel }
+                    #endif
+                }
             }
             .navigationTitle("Atelier français")
             .navigationSplitViewColumnWidth(min: 190, ideal: 220)
@@ -317,6 +326,12 @@ struct RootView: View {
             Label(destination.title(store), systemImage: destination.icon)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private var appSidebarTitle: String { store.t("App", "应用") }
+
+    private var settingsLabel: some View {
+        Label(Destination.settings.title(store), systemImage: Destination.settings.icon)
     }
 
     #if os(iOS)
@@ -341,35 +356,45 @@ struct RootView: View {
         .defaultTabBarPlacement(horizontalSizeClass == .regular ? .sidebar : .tabBar)
         .defaultAdaptableTabBarPlacement(.sidebar)
         .tabViewSidebarFooter {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(Destination.library.title(store))
-                    .font(.footnote).foregroundStyle(.secondary)
-                    .accessibilityAddTraits(.isHeader)
-                ForEach(Destination.libraryDestinations) { destination in
+            VStack(alignment: .leading, spacing: 12) {
+                VStack(alignment: .leading, spacing: 4) {
+                    sidebarFooterHeading(Destination.library.title(store))
+                    ForEach(Destination.libraryDestinations) { destination in
+                        Button {
+                            if libraryPath.first != destination { libraryPath = [destination] }
+                            selectedStudyTab = .library
+                        } label: {
+                            Label(destination.title(store), systemImage: destination.icon)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .accessibilityElement(children: .contain)
+                VStack(alignment: .leading, spacing: 4) {
+                    sidebarFooterHeading(appSidebarTitle)
                     Button {
-                        if libraryPath.first != destination { libraryPath = [destination] }
-                        selectedStudyTab = .library
+                        openSettings(fromSidebar: true)
                     } label: {
-                        Label(destination.title(store), systemImage: destination.icon)
-                            .fixedSize(horizontal: false, vertical: true)
+                        settingsLabel
                             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                 }
-                Divider().padding(.vertical, 4)
-                Button {
-                    openSettings(fromSidebar: true)
-                } label: {
-                    settingsLabel
-                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
+                .accessibilityElement(children: .contain)
             }
             .padding(.horizontal, 8)
             .padding(.vertical, 12)
         }
+    }
+
+    private func sidebarFooterHeading(_ title: String) -> some View {
+        Text(title)
+            .font(.footnote).foregroundStyle(.secondary)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func studyTabLabel(_ destination: Destination) -> some View {
@@ -405,10 +430,6 @@ struct RootView: View {
     private func openSettings(fromSidebar: Bool) {
         settingsUsesSidebar = fromSidebar
         showingSettings = true
-    }
-
-    private var settingsLabel: some View {
-        Label(Destination.settings.title(store), systemImage: Destination.settings.icon)
     }
 
     private struct CompactSettingsToolbar: ViewModifier {
