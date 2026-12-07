@@ -19,24 +19,32 @@ final class AccountController: ObservableObject {
     private var verificationGeneration = UUID()
     private var queuedSync: UUID?
     private let configurationOverride: Bool?
-    init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil) {
+    private let loadSavedIdentity: () throws -> String?
+    init(client: AtelierCloudClient? = nil, identity: AppleIdentity? = nil, configured: Bool? = nil,
+         loadSavedIdentity: @escaping () throws -> String? = IdentityKeychain.load) {
         self.client = client
         self.identity = identity
         configurationOverride = configured
+        self.loadSavedIdentity = loadSavedIdentity
     }
     var configured: Bool {
         if let configurationOverride { return configurationOverride }
         let value = Bundle.main.object(forInfoDictionaryKey: "AtelierCloudEnabled")
         return (value as? Bool) == true || (value as? NSString)?.boolValue == true
     }
-    func attach(_ store: StudyStore) async {
+    func attach(_ store: StudyStore, onGuestReady: @MainActor () -> Void = {}) async {
         guard self.store == nil else { return }
         self.store = store
-        guard configured else { return }
+        guard configured else {
+            onGuestReady()
+            return
+        }
         do {
-            if identity == nil, let user = try IdentityKeychain.load() { identity = try AppleIdentity(userID: user) }
+            if identity == nil, let user = try loadSavedIdentity() { identity = try AppleIdentity(userID: user) }
             signedIn = identity != nil
             enabled = UserDefaults.standard.bool(forKey: "privateSyncEnabled")
+            // A fresh guest can see the guide before CloudKit verification completes.
+            if !signedIn { onGuestReady() }
             // This constructor is intentionally never reached in the local-only build.
             if client == nil {
                 let container = Bundle.main.object(forInfoDictionaryKey: "AtelierCloudContainer") as? String ?? ""

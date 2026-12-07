@@ -18,6 +18,7 @@ struct AtelierApp: App {
         Settings {
             studyEnvironment(NavigationStack { SettingsView() }.modifier(StudyErrorAlert()))
                 .frame(minWidth: 460, minHeight: 540)
+                .environment(\.usesStudySidebar, true)
         }
         #endif
     }
@@ -121,6 +122,9 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
     @State private var selected: Destination? = .today
     @State private var search = false
+    @State private var showingWelcome = false
+    @State private var startingWelcomeStudy = false
+    @State private var showingGuideWords = false
     @State private var studyDate = StudyPlanner.dateKey()
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
@@ -128,7 +132,6 @@ struct RootView: View {
     @State private var libraryPath: [Destination] = []
     @State private var showingSettings = false
     @State private var settingsRequestsStudy = false
-    @State private var showingSettingsWords = false
     @State private var settingsUsesSidebar = false
     #endif
     var body: some View {
@@ -142,7 +145,7 @@ struct RootView: View {
                 #else
                 if #available(iOS 27.1, *) {
                     adaptiveStudyNavigation
-                } else if UIDevice.current.userInterfaceIdiom == .pad {
+                } else if usesLegacyMobileSidebar {
                     splitNavigation
                 } else {
                     TabView(selection: $selectedStudyTab) {
@@ -161,6 +164,20 @@ struct RootView: View {
             NavigationStack { SearchView() }
                 .desktopSheetMinimum(width: 320, height: 440)
                 .modifier(StudyErrorAlert())
+        }
+        .sheet(isPresented: $showingWelcome, onDismiss: continueAfterWelcome) {
+            NavigationStack {
+                QuickStartView(onStart: {
+                    startingWelcomeStudy = true
+                    showingWelcome = false
+                })
+            }
+            .desktopSheetMinimum(width: 500, height: 490)
+            .modifier(StudyErrorAlert())
+            .environment(\.usesStudySidebar, welcomeUsesSidebar)
+            #if os(iOS)
+            .presentationDetents([.large])
+            #endif
         }
         #if os(iOS)
         .sheet(isPresented: $showingSettings, onDismiss: openRequestedStudy) {
@@ -187,7 +204,11 @@ struct RootView: View {
             } else { speech.stop() }
         }
         .task {
-            await account.attach(store)
+            await account.attach(store) {
+                if !Task.isCancelled, presentsRootErrors, store.claimFirstLaunchWelcome() {
+                    showingWelcome = true
+                }
+            }
         }
         .onChange(of: store.replica.entries) { _, _ in account.schedule() }
         .onReceive(NotificationCenter.default.publisher(for: AVSpeechSynthesizer.availableVoicesDidChangeNotification)
@@ -219,18 +240,39 @@ struct RootView: View {
     private func openRequestedStudy() {
         guard settingsRequestsStudy else { return }
         settingsRequestsStudy = false
-        selected = .today
-        selectedStudyTab = .today
-        showingSettingsWords = store.plan?.words.isEmpty == false
+        openGuideWords()
     }
     #endif
 
     private var presentsRootErrors: Bool {
         #if os(iOS)
-        !search && !showingSettings
+        !search && !showingSettings && !showingWelcome
         #else
-        !search
+        !search && !showingWelcome
         #endif
+    }
+
+    private var welcomeUsesSidebar: Bool {
+        #if os(macOS)
+        true
+        #else
+        if #available(iOS 27.1, *) { return settingsUsesSidebar }
+        return usesLegacyMobileSidebar
+        #endif
+    }
+
+    private func continueAfterWelcome() {
+        guard startingWelcomeStudy else { return }
+        startingWelcomeStudy = false
+        openGuideWords()
+    }
+
+    private func openGuideWords() {
+        selected = .today
+        #if os(iOS)
+        selectedStudyTab = .today
+        #endif
+        showingGuideWords = store.plan?.words.isEmpty == false
     }
 
     private func refreshStudyDay(force: Bool = false) {
@@ -278,6 +320,8 @@ struct RootView: View {
     }
 
     #if os(iOS)
+    private var usesLegacyMobileSidebar: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
     // Keep the five stacks mounted in the same TabView when the system changes its bar placement.
     @available(iOS 27.1, *)
     private var adaptiveStudyNavigation: some View {
@@ -412,14 +456,9 @@ struct RootView: View {
         Group {
             switch destination {
             case .today:
-                #if os(iOS)
-                TodayView().navigationDestination(isPresented: $showingSettingsWords) {
+                TodayView().navigationDestination(isPresented: $showingGuideWords) {
                     ActivityView(activity: .vocab, showsWordCardHint: true)
-                        .onAppear { store.dismissQuickStart() }
                 }
-                #else
-                TodayView()
-                #endif
             case .library: libraryLanding
             case .lessons: LessonsView()
             case .vocabulary: VocabularyView()
@@ -453,7 +492,6 @@ struct TodayView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
-    @State private var showingQuickStart = false
     var body: some View {
         GeometryReader { geometry in
           ScrollView {
@@ -527,7 +565,6 @@ struct TodayView: View {
           }
         }
         .navigationTitle(store.t("Today", "今日学习"))
-        .navigationDestination(isPresented: $showingQuickStart) { QuickStartView(fromToday: true) }
     }
     private var minimumStudyColumnsWidth: CGFloat {
         #if os(iOS)
@@ -549,19 +586,12 @@ struct TodayView: View {
                     Text(activity.progressLabel(in: plan, store: store)).font(.subheadline).foregroundStyle(.secondary)
                 }
                 NavigationLink { ActivityView(activity: activity) } label: {
-                    HStack {
-                        Text(resumeLabel(activity, plan)).font(.headline)
-                        Spacer(minLength: 16)
-                        Image(systemName: "arrow.right")
-                    }.padding(.vertical, 8)
+                    StudyResumeLabel(title: resumeLabel(activity, plan))
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(colorScheme == .dark ? .white : .black)
                 .foregroundStyle(colorScheme == .dark ? .black : .white)
                 .accessibilityIdentifier("today.resume")
-                if store.scope == "guest", store.offersQuickStart {
-                    QuickStartInvitation { showingQuickStart = true }
-                }
             } else {
                 Label(store.t("Today is complete", "今日学习已完成"), systemImage: "checkmark.circle")
                     .font(.title2.weight(.semibold))
@@ -714,6 +744,19 @@ extension Activity {
         }
     }
 }
+struct StudyResumeLabel: View {
+    let title: String
+
+    var body: some View {
+        HStack {
+            Text(title).font(.headline)
+            Spacer(minLength: 16)
+            Image(systemName: "arrow.right").accessibilityHidden(true)
+        }
+        .padding(.vertical, 8)
+    }
+}
+
 struct ActivityView: View {
     let activity: Activity
     var showsWordCardHint = false

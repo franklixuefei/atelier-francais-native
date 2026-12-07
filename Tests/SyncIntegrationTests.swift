@@ -69,6 +69,40 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func setOffline(_ value: Bool) { offline = value }
 }
 final class SyncIntegrationTests: XCTestCase {
+    @MainActor func testWelcomeUsesLocalGuestEligibilityBeforeCloudAccountCheck() async throws {
+        for cachedUser in [nil, "synthetic-cached-account"] as [String?] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierWelcomeCheck-\(UUID().uuidString)")
+            let suite = "AtelierWelcomeCheck-\(UUID().uuidString)"
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer {
+                try? FileManager.default.removeItem(at: directory)
+                defaults.removePersistentDomain(forName: suite)
+            }
+            let store = StudyStore(directory: directory, defaults: defaults)
+            let initialReplica = store.replica.entries
+            let transport = FakePrivateStore()
+            let client = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport)
+            let account = AccountController(client: client, configured: true, loadSavedIdentity: { cachedUser })
+            var showedWelcome = false
+            let failure = CloudFailure.recoverable(.accountCheck, retryAfter: nil)
+
+            await transport.setAccountFailure(failure)
+            await transport.pauseAccountCheck()
+            let launch = Task { await account.attach(store) { showedWelcome = store.claimFirstLaunchWelcome() } }
+            await transport.waitForPausedAccountCheck()
+            XCTAssertEqual(showedWelcome, cachedUser == nil)
+            XCTAssertEqual(account.signedIn, cachedUser != nil)
+            XCTAssertEqual(store.replica.entries, initialReplica)
+
+            await transport.resumeAccountCheck()
+            await launch.value
+            XCTAssertEqual(store.error, failure.localizedDescription, "The welcome must not suppress a genuine account failure")
+            XCTAssertEqual(store.replica.entries, initialReplica)
+            let saves = await transport.saveCount()
+            XCTAssertEqual(saves, 0)
+        }
+    }
+
     @MainActor func testForegroundVerificationSupersedesLaunchWithoutAccountChangeAlert() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierAccountCheck-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
