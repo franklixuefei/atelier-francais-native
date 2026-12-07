@@ -281,8 +281,8 @@ struct SettingsView: View {
             Text(store.t("Open Settings → Accessibility → Read & Speak (called Spoken Content on older versions) → Voices. Select French and download a voice.",
                          "打开设置 → 辅助功能 → 阅读与朗读（旧版称为朗读内容）→ 语音，选择法语并下载一个语音。"))
             #endif
-            Text(store.t("For Automatic, try downloading Thomas (France). You can also choose any installed French voice manually.",
-                         "如需使用自动模式，请尝试下载 Thomas（法国）。也可以手动选择任何已安装的法语语音。"))
+            Text(store.t("For Automatic, look for a French (France) voice. You can choose any installed French voice manually, even if Automatic can't use it.",
+                         "如需使用自动模式，请查找法语（法国）语音。任何已安装的法语语音都可手动选择，即使自动模式无法使用。"))
             Text(store.t("Wait for the download to finish, then return here and refresh the voice list.", "等待下载完成，然后返回此处刷新语音列表。"))
             if let url = URL(string: voiceGuideURL) {
                 Link(store.t("Apple’s voice setup guide", "Apple 语音设置指南"), destination: url)
@@ -344,8 +344,8 @@ struct SettingsView: View {
                 store.t("No French device voices are installed. Download a voice, then refresh the list.",
                         "尚未安装法语设备语音。请下载一个语音，然后刷新列表。")
             case .noAutomaticFranceVoice:
-                store.t("Automatic has no eligible French (France) voice. Try installing Thomas (France), or choose an installed French voice manually.",
-                        "没有可供自动模式使用的法语（法国）语音。请尝试安装 Thomas（法国），或手动选择已安装的法语语音。")
+                store.t("Automatic has no eligible French (France) voice. Download a French (France) voice and refresh, or choose any installed French voice manually.",
+                        "没有可供自动模式使用的法语（法国）语音。请下载法语（法国）语音后刷新列表，或手动选择任一已安装的法语语音。")
             case .automaticVoicePolicyUnavailable:
                 store.t("Automatic voice setup is unavailable. Choose an installed French voice manually or update Atelier.",
                         "自动语音设置不可用。请手动选择已安装的法语语音，或更新 Atelier。")
