@@ -58,12 +58,15 @@ final class StudyTests: XCTestCase {
         XCTAssertTrue(VocabularyPronunciation.index([valid, valid], words: course.words).isEmpty)
     }
 
-    func testDailyGoalInputAcceptsDecimalDigitsAndRejectsInvalidOrOverflowingText() {
-        XCTAssertEqual(DailyGoal.parse(" 45 "), 45)
-        XCTAssertEqual(DailyGoal.parse("４５"), 45)
-        XCTAssertEqual(DailyGoal.parse(String(Int.max)), Int.max)
-        for input in ["", "0", "-1", "2.5", "1e3", "1,000", "１２ab", String(Int.max) + "0"] {
-            XCTAssertNil(DailyGoal.parse(input), input)
+    func testDailyGoalInputDistinguishesInvalidFromOverflowingText() {
+        XCTAssertEqual(DailyGoal.parse(" 45 "), .success(45))
+        XCTAssertEqual(DailyGoal.parse("００４５"), .success(45))
+        XCTAssertEqual(DailyGoal.parse(String(Int.max)), .success(Int.max))
+        let overflow = String(UInt(Int.max) + 1)
+        XCTAssertEqual(DailyGoal.parse(overflow), .failure(.tooLarge))
+        XCTAssertEqual(DailyGoal.parse(String(Int.max) + "0"), .failure(.tooLarge))
+        for input in ["", "0", "-1", "2.5", "1e3", "1,000", "１２ab", overflow + "x"] {
+            XCTAssertEqual(DailyGoal.parse(input), .failure(.notPositiveInteger), input)
         }
     }
 

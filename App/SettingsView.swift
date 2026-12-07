@@ -10,7 +10,7 @@ struct SettingsView: View {
     @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
     @State private var vocabulary: String?
     @State private var conjugation: String?
-    @State private var showValidation = false
+    @State private var goalInputErrors: [DailyGoal: DailyGoal.InputError] = [:]
     @State private var savedTiming: StudyStore.GoalTiming?
     @FocusState private var focusedGoal: DailyGoal?
 
@@ -101,9 +101,15 @@ struct SettingsView: View {
 
     private var hasGoalDraft: Bool { vocabulary != nil || conjugation != nil }
     private var saveGoalsTitle: String { store.t("Save goals", "保存目标") }
-    private var goalValidationMessage: String {
-        store.t("Enter a positive whole number. If it's too large, try a smaller one.",
-                "请输入正整数。如果数字太大，请输入较小的数字。")
+    private var goalValidationMessage: String? {
+        switch focusedGoal.flatMap({ goalInputErrors[$0] }) ?? goalInputErrors[.vocabulary] ?? goalInputErrors[.conjugation] {
+        case .notPositiveInteger:
+            store.t("Enter a positive whole number.", "请输入正整数。")
+        case .tooLarge:
+            store.t("Number too large. Try a smaller one.", "数字太大，请输入较小的数字。")
+        case nil:
+            nil
+        }
     }
 
     #if os(iOS)
@@ -120,8 +126,8 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var focusedGoalValidation: some View {
-        if showValidation {
-            Text(store.t("Use positive whole numbers", "请输入正整数"))
+        if let goalValidationMessage {
+            Text(goalValidationMessage)
                 .font(.footnote)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -143,7 +149,7 @@ struct SettingsView: View {
         if let savedTiming, !hasGoalDraft {
             Label(confirmation(for: savedTiming), systemImage: "checkmark.circle")
                 .font(.footnote).foregroundStyle(.secondary)
-        } else if showValidation {
+        } else if let goalValidationMessage {
             Text(goalValidationMessage).font(.footnote).foregroundStyle(.red)
         }
     }
@@ -174,6 +180,7 @@ struct SettingsView: View {
                 set: {
                     draft.wrappedValue = $0
                     savedTiming = nil
+                    if goalInputErrors[goal] != nil { _ = validateGoalDraft($0, for: goal) }
                 }
             ))
             .labelsHidden()
@@ -192,12 +199,11 @@ struct SettingsView: View {
 
     private func saveGoals() {
         guard hasGoalDraft else { return }
-        let wordGoal = vocabulary.flatMap(DailyGoal.parse)
-        let verbGoal = conjugation.flatMap(DailyGoal.parse)
-        guard (vocabulary == nil || wordGoal != nil), (conjugation == nil || verbGoal != nil) else {
-            showValidation = true
+        let wordGoal = vocabulary.flatMap { validateGoalDraft($0, for: .vocabulary) }
+        let verbGoal = conjugation.flatMap { validateGoalDraft($0, for: .conjugation) }
+        if !goalInputErrors.isEmpty {
             #if os(iOS)
-            AccessibilityNotification.Announcement(goalValidationMessage).post()
+            if let goalValidationMessage { AccessibilityNotification.Announcement(goalValidationMessage).post() }
             #endif
             return
         }
@@ -210,10 +216,21 @@ struct SettingsView: View {
         }
     }
 
+    private func validateGoalDraft(_ draft: String, for goal: DailyGoal) -> Int? {
+        switch DailyGoal.parse(draft) {
+        case .success(let value):
+            goalInputErrors[goal] = nil
+            return value
+        case .failure(let error):
+            goalInputErrors[goal] = error
+            return nil
+        }
+    }
+
     private func clearGoalDrafts() {
         vocabulary = nil
         conjugation = nil
-        showValidation = false
+        goalInputErrors = [:]
         savedTiming = nil
         focusedGoal = nil
     }
