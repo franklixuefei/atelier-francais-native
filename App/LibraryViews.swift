@@ -119,7 +119,12 @@ struct LessonPreview: View {
                     }
                 }
             }
-        }.navigationTitle(lesson.level)
+        }
+        #if os(macOS)
+        .studyLibraryMeasure()
+        .environment(\.defaultMinListRowHeight, 36)
+        #endif
+        .navigationTitle(lesson.level)
     }
 }
 struct ConjugationView: View {

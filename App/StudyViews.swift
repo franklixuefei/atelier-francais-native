@@ -44,6 +44,9 @@ struct VocabularyView: View {
             }
         }
         .studyLibraryMeasure()
+        #if os(macOS)
+        .environment(\.defaultMinListRowHeight, 36)
+        #endif
         .navigationTitle(Destination.vocabulary.title(store))
     }
     private var previousDrills: [String] {
@@ -103,13 +106,25 @@ extension View {
         modifier(StudyLibraryMeasure())
     }
 }
-private struct StudyLibraryMeasure: ViewModifier {
+struct StudyLibraryMeasure: ViewModifier {
+    static let maximumWidth: CGFloat = 760
+
     func body(content: Content) -> some View {
         GeometryReader { geometry in
-            content.contentMargins(.horizontal, max(16, (geometry.size.width - 760) / 2), for: .scrollContent)
+            content.contentMargins(.horizontal, max(16, (geometry.size.width - Self.maximumWidth) / 2), for: .scrollContent)
         }
     }
 }
+
+#if os(macOS)
+@MainActor func macStudyActionRow<Actions: View>(@ViewBuilder _ actions: () -> Actions) -> some View {
+    ViewThatFits(in: .horizontal) {
+        HStack(spacing: 12, content: actions).fixedSize(horizontal: true, vertical: false)
+        VStack(alignment: .leading, spacing: 8, content: actions)
+    }
+}
+#endif
+
 struct DrillView: View {
     var mode: String
     var sessionKey: String? = nil
@@ -313,6 +328,9 @@ struct TextsView: View {
             }
         }
         .studyLibraryMeasure()
+        #if os(macOS)
+        .environment(\.defaultMinListRowHeight, 36)
+        #endif
         .navigationTitle(Destination.texts.title(store))
     }
     private func readingLink(_ activity: Activity, title: String, plan: DayPlan) -> some View {
@@ -380,16 +398,22 @@ struct ReaderView: View {
                         ForEach(checks) { check in SelfCheckView(check: check, namespace: positionKey, assignment: assignment) }
                     }
                     if let assignment {
-                        HStack {
-                            Button(store.completed(activity) ? store.t("Undo mark as read", "取消已读标记") : store.t("Mark as read", "标记为已读")) { store.toggleRead(activity, in: assignment) }
-                                .buttonStyle(.borderedProminent)
-                            if daily { Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }.disabled(store.completed(.reading)) }
-                        }
+                        #if os(macOS)
+                        macStudyActionRow { completionActions(assignment) }
+                        #else
+                        HStack { completionActions(assignment) }
+                        #endif
                     }
                 }
                 .scrollTargetLayout()
+                #if os(macOS)
+                .padding(.vertical, 24)
+                .frame(maxWidth: 712, alignment: .leading)
+                .padding(.horizontal, 16)
+                #else
                 .padding(24)
                 .frame(maxWidth: 760)
+                #endif
                 .frame(maxWidth: .infinity, alignment: .center)
             }
             .scrollPosition(id: $position, anchor: .top)
@@ -426,6 +450,13 @@ struct ReaderView: View {
             .pronunciationToolbar()
         } else { NoDayView() }
     }
+
+    @ViewBuilder private func completionActions(_ assignment: StudyAssignment) -> some View {
+        Button(store.completed(activity) ? store.t("Undo mark as read", "取消已读标记") : store.t("Mark as read", "标记为已读")) { store.toggleRead(activity, in: assignment) }
+            .buttonStyle(.borderedProminent)
+        if daily { Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }.disabled(store.completed(.reading)) }
+    }
+
     private func stopReaderPlayback() {
             if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
     }
