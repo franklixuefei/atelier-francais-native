@@ -74,8 +74,10 @@
             ATELIER_CLOUD_ENABLED = NO;
             INFOPLIST_KEY_AtelierCloudEnabled = "$(ATELIER_CLOUD_ENABLED)";
             INFOPLIST_KEY_AtelierCloudContainer = "iCloud.com.franklixuefei.AtelierFrancais";
+            "DEBUG_INFORMATION_FORMAT[sdk=macosx*]" = "dwarf-with-dsym";
             ENABLE_USER_SCRIPT_SANDBOXING = YES;
             GENERATE_INFOPLIST_FILE = YES;
+            "INFOPLIST_FILE[sdk=iphone*]" = "AtelierFrancais.xcodeproj/Info-iOS.plist";
             INFOPLIST_KEY_CFBundleDisplayName = "Atelier français";
             INFOPLIST_KEY_LSApplicationCategoryType = "public.app-category.education";
             INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
