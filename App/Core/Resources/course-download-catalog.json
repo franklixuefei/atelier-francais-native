@@ -1,0 +1,24 @@
+{
+  "formatVersion": 1,
+  "directory": "App/Core/Resources/course-packs",
+  "packs": [
+    {
+      "id": "atelier-a1-extended",
+      "filename": "atelier-a1-extended.json",
+      "title": { "en": "A1 Extended", "zh": "A1 拓展" },
+      "revision": 1,
+      "commit": "061efefc6e54be7969804974e31f53d44143c166",
+      "sha256": "47e77a6a30a76cbec7c53e3856d37bc4e58e4d6b6db08f65444078b26c9686b0",
+      "blob": "8bbbe703385ab139ca4f9712986efd21ae691c83"
+    },
+    {
+      "id": "atelier-a2-b1-extended",
+      "filename": "atelier-a2-b1-extended.json",
+      "title": { "en": "A2 and B1 Extended", "zh": "A2 与 B1 拓展" },
+      "revision": 1,
+      "commit": "061efefc6e54be7969804974e31f53d44143c166",
+      "sha256": "dd99eb4390e80350cce823fe9ae385485e4ed0136b282d88cd3da98e7b928d88",
+      "blob": "80d72be13fe4dc12f1e6c17cf3c972377b3980b3"
+    }
+  ]
+}

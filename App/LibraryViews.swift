@@ -12,7 +12,10 @@ struct LessonsView: View {
                 Picker(store.t("Level", "级别"), selection: $level) {
                     ForEach(["All", "A1", "A2", "B1"], id: \.self) { Text($0).tag($0) }
                 }
-                Button(store.t("Import text-only course pack", "导入纯文本课程包")) { importing = true }
+                Button(store.t("Import from Files", "从文件导入")) { importing = true }
+                NavigationLink(store.t("Download from GitHub", "从 GitHub 下载")) {
+                    CourseDownloadsView { candidate = $0 }
+                }
             }
             ForEach(store.availablePaths.filter { path in
                 level == "All" || path.lessons.contains { id in store.availableLessons.first { $0.id == id }?.level == level }
@@ -41,19 +44,25 @@ struct LessonsView: View {
                 let url = try result.get()
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
-                candidate = try CoursePack(data: Data(contentsOf: url), store: store)
-            } catch { store.error = error.localizedDescription }
+                candidate = try CoursePack(data: CoursePack.readFile(url), store: store)
+            } catch {
+                store.error = (error as? CourseImportError)?.message(store.language) ?? error.localizedDescription
+            }
         }
         .sheet(item: $candidate) { pack in
             NavigationStack {
                 List {
                     Text(pack.title.text(store.language)).font(.title2)
                     Text(pack.author)
-                    Text("\(pack.lessons.count) lessons · \(pack.paths.count) paths · revision \(pack.revision)")
+                    Text(store.t("\(pack.lessons.count) lessons · \(pack.paths.count) paths · revision \(pack.revision)",
+                                 "\(pack.lessons.count) 节课程 · \(pack.paths.count) 条路径 · 版本 \(pack.revision)"))
                     Text(store.t("Install only material you have rights to use. This native importer accepts new text-only JSON packs; ZIP/audio and replacing installed packs are not supported yet.",
                                  "仅安装你有权使用的材料。原生导入器支持新的纯文本 JSON 包，尚不支持 ZIP、音频或替换已有课程包。"))
                     Button(store.t("Install pack", "安装课程包")) {
-                        do { try pack.install(in: store); candidate = nil } catch { store.error = error.localizedDescription }
+                        do { try pack.install(in: store); candidate = nil }
+                        catch {
+                            store.error = (error as? CourseImportError)?.message(store.language) ?? error.localizedDescription
+                        }
                     }.buttonStyle(.borderedProminent)
                     Button(store.t("Cancel", "取消")) { candidate = nil }
                 }.navigationTitle(store.t("Import preview", "导入预览"))
@@ -61,6 +70,99 @@ struct LessonsView: View {
         }
     }
 }
+
+private struct CourseDownloadsView: View {
+    let onPreview: (CoursePack) -> Void
+    @EnvironmentObject private var store: StudyStore
+    @State private var catalog: CourseDownloadCatalog?
+    @State private var refreshID = 0
+    @State private var refreshing = false
+    @State private var refreshNotice: String?
+    @State private var requested: CourseDownloadCatalog.Pack?
+
+    var body: some View {
+        List {
+            Text(store.t("Download a public text-only course without signing in to GitHub. Nothing is uploaded; downloaded courses are installed locally only after you confirm.",
+                         "从 GitHub 下载公开的纯文本课程，无需登录。应用不会上传内容；确认后才会在本机安装课程。"))
+                .foregroundStyle(.secondary)
+            Button(store.t("Refresh list", "刷新列表")) { refreshID += 1 }
+                .disabled(refreshing || requested != nil)
+            if refreshing {
+                Text(store.t("Checking for courses…", "正在检查课程…")).foregroundStyle(.secondary)
+            } else if let refreshNotice {
+                Text(refreshNotice).foregroundStyle(.secondary)
+                Text(catalog != nil
+                    ? store.t("Showing the previous list.", "正在显示之前的列表。")
+                    : store.t("Import from Files is still available.", "仍可从文件导入。"))
+                    .foregroundStyle(.secondary)
+            }
+            if let catalog {
+                ForEach(catalog.packs) { entry in
+                    let blocker = entry.knownPackID.flatMap { CoursePack.importBlocker(for: $0, store: store) }
+                    if let blocker {
+                        VStack(alignment: .leading) {
+                            Text(entry.displayName(store.language))
+                            Text(blocker.message(store.language)).font(.footnote)
+                        }
+                        .foregroundStyle(.primary)
+                        .accessibilityElement(children: .combine)
+                    } else {
+                        Button { requested = entry } label: {
+                            VStack(alignment: .leading) {
+                                Text(entry.displayName(store.language))
+                                if requested?.id == entry.id {
+                                    Text(store.t("Downloading…", "正在下载…")).font(.footnote)
+                                }
+                            }
+                        }
+                        .disabled(requested != nil)
+                    }
+                }
+                if catalog.packs.isEmpty { Text(store.t("No courses are available to download.", "没有可下载的课程。")) }
+            }
+        }
+        .navigationTitle(store.t("Download from GitHub", "从 GitHub 下载"))
+        .task(id: refreshID) { await refreshCatalog() }
+        .task(id: requested?.id) {
+            guard let entry = requested else { return }
+            defer { if requested?.id == entry.id { requested = nil } }
+            do {
+                let pack = try await CourseDownloads().preview(entry, in: store)
+                try Task.checkCancellation()
+                onPreview(pack)
+            } catch {
+                if !Task.isCancelled {
+                    store.error = (error as? CourseImportError)?.message(store.language) ??
+                        (error as? CourseDownloadError)?.message(store.language) ?? error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func refreshCatalog() async {
+        let known = try? CourseDownloadCatalog.load()
+        if catalog == nil { catalog = known }
+        refreshing = true
+        defer { refreshing = false }
+        do {
+            let result = try await CourseDownloads().refreshCatalog(keeping: catalog, known: known)
+            try Task.checkCancellation()
+            switch result {
+            case .updated(let updated):
+                catalog = updated
+                refreshNotice = nil
+            case .unavailable(let previous, let rateLimited):
+                catalog = previous
+                refreshNotice = rateLimited
+                    ? CourseDownloadError.rateLimited.message(store.language)
+                    : store.t("Couldn’t refresh the GitHub course list.", "无法刷新 GitHub 课程列表。")
+            }
+        } catch {
+            if !Task.isCancelled { refreshNotice = error.localizedDescription }
+        }
+    }
+}
+
 struct PathView: View {
     let path: LearningPath
     @EnvironmentObject private var store: StudyStore
