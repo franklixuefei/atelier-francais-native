@@ -130,9 +130,79 @@ final class BundledCourseTests: XCTestCase {
         }
     }
 
-    private func manualPackData() throws -> Data {
+    @MainActor func testA2B1ExpansionUsesFourIndependentPathsWithoutChangingFreshA1() throws {
+        try withProfile { directory, defaults in
+            let store = StudyStore(directory: directory, defaults: defaults)
+            XCTAssertNil(store.error)
+            XCTAssertEqual(store.pathID, official)
+            XCTAssertEqual(store.plan?.lesson.id, "original/a1-01")
+            let legacy = try XCTUnwrap(store.curriculum)
+            let expanded = "official:atelier-a2-b1-extended/"
+            let added = store.availablePaths.filter { $0.id.hasPrefix(expanded) }
+            XCTAssertEqual(added.map(\.id), ["a2", "b1", "a2-to-b1", "travel"].map { expanded + $0 })
+            XCTAssertEqual(added.map(\.label.en), ["A2 Extended", "B1 Extended", "A2 → B1 Bridge", "French for travel · Extended"])
+            let expected = [
+                ["original/a2-01", "original/a2-02", "original/a2-03", "a2-04", "a2-05", "a2-06", "a2-07"],
+                ["b1-starter/b1-01", "b1-starter/b1-02", "b1-03", "b1-04", "b1-05", "b1-06"],
+                ["original/a2-01", "original/a2-02", "original/a2-03", "a2-07", "b1-starter/b1-01", "b1-starter/b1-02", "b1-03", "b1-04"],
+                ["original/a2-01", "original/a1-03", "original/a1-02", "original/a2-02", "a2-04", "b1-starter/b1-02", "b1-03"],
+            ]
+            XCTAssertEqual(added.map(\.lessons), expected.map { $0.map { $0.contains("/") ? $0 : expanded + $0 } })
+            let ids = Set(store.availableLessons.map(\.id))
+            XCTAssertTrue(added.flatMap(\.lessons).allSatisfy(ids.contains))
+            XCTAssertEqual(store.availableLessons.filter { $0.id.hasPrefix(expanded) }.count, 8)
+            let originalPaths = store.availablePaths.filter { !BundledCourseCatalog.owns($0.id) }
+            XCTAssertEqual(originalPaths.map(\.id), legacy.paths.map(\.id))
+            XCTAssertEqual(originalPaths.map(\.lessons), legacy.paths.map(\.lessons))
+
+            let bridge = try XCTUnwrap(added.first { $0.id == expanded + "a2-to-b1" })
+            store.start(path: bridge, at: expanded + "b1-03", today: true)
+            let plan = try XCTUnwrap(store.plan)
+            XCTAssertEqual(plan.lesson.id, expanded + "b1-03")
+            XCTAssertFalse(plan.words.isEmpty)
+            XCTAssertFalse(plan.prompts.isEmpty)
+            XCTAssertNotNil(store.reading)
+            store.review(plan.words[0])
+            XCTAssertFalse(try CloudProjection.export(store.replica, curriculum: legacy).entries.keys.contains { $0.contains(plan.id) })
+        }
+    }
+
+    @MainActor func testPreviouslyImportedA2B1StaysSelectedAndKeepsItsOwnProgress() throws {
+        try withProfile { directory, defaults in
+            defaults.set("existing-replica", forKey: "replicaDevice")
+            let store = StudyStore(directory: directory, defaults: defaults)
+            let legacy = try XCTUnwrap(store.curriculum)
+            let before = try CloudProjection.export(store.replica, curriculum: legacy)
+            let bytes = try manualPackData("atelier-a2-b1-extended")
+            let manual = try CoursePack(data: bytes, origin: .imported, existingLessons: legacy.lessons,
+                                        verbIDs: Set(legacy.verbs.map(\.id)))
+            try store.commit { replica in
+                for lesson in manual.lessons { try replica.set("course/lesson/\(lesson.id)", lesson, device: store.device) }
+                for path in manual.paths { try replica.set("course/path/\(path.id)", path, device: store.device) }
+                try replica.set("course/credit/\(manual.id)", manual.credit, device: store.device)
+            }
+            let path = try XCTUnwrap(store.availablePaths.first { $0.id == "\(manual.id)/b1" })
+            store.start(path: path, at: "\(manual.id)/b1-03", today: true)
+            let plan = try XCTUnwrap(store.plan)
+            store.review(plan.words[0])
+            let entries = store.replica.entries
+            let reloaded = StudyStore(directory: directory, defaults: defaults)
+            XCTAssertEqual(reloaded.pathID, path.id)
+            XCTAssertEqual(reloaded.plan, plan)
+            XCTAssertEqual(reloaded.replica.entries, entries)
+            XCTAssertTrue(reloaded.isReviewed(plan.words[0]))
+            XCTAssertTrue(reloaded.availablePaths.contains { $0.id == "official:\(path.id)" })
+            XCTAssertThrowsError(try CoursePack(data: bytes, store: reloaded))
+            let wire = try CloudProjection.export(reloaded.replica, curriculum: legacy)
+            let originalPlanKey = try XCTUnwrap(before.entries.keys.first { $0.contains("/plan/") })
+            XCTAssertEqual(wire.entries[originalPlanKey], before.entries[originalPlanKey])
+            XCTAssertFalse(wire.entries.keys.contains { $0.hasPrefix("course/") || $0.contains(plan.id) })
+        }
+    }
+
+    private func manualPackData(_ name: String = "atelier-a1-extended") throws -> Data {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        return try Data(contentsOf: root.appendingPathComponent("App/Core/Resources/course-packs/atelier-a1-extended.json"))
+        return try Data(contentsOf: root.appendingPathComponent("App/Core/Resources/course-packs/\(name).json"))
     }
 
     @MainActor private func withProfile(_ body: (URL, UserDefaults) throws -> Void) throws {
