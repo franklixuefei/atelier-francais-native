@@ -468,7 +468,13 @@ struct ReaderView: View {
             .tint(colorScheme == .dark ? .white : .black)
             .foregroundStyle(colorScheme == .dark ? .black : .white)
             #endif
-        if daily { Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }.disabled(store.completed(.reading)) }
+        if daily {
+            Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }
+                #if os(macOS)
+                .tint(.primary)
+                #endif
+                .disabled(store.completed(.reading))
+        }
     }
 
     private func stopReaderPlayback() {
