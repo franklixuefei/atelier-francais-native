@@ -217,6 +217,7 @@ final class StoreTests: XCTestCase {
         }
         let calendar = Calendar.current
         var today = calendar.startOfDay(for: Date())
+        defaults.set("legacy-device", forKey: "replicaDevice")
         let store = StudyStore(directory: directory, defaults: defaults, now: { today })
         let original = try XCTUnwrap(store.plan)
         XCTAssertEqual(original.words.count, 8)

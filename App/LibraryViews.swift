@@ -5,7 +5,7 @@ struct LessonsView: View {
     @EnvironmentObject private var store: StudyStore
     @State private var level = "All"
     @State private var importing = false
-    @State private var candidate: CourseImport?
+    @State private var candidate: CoursePack?
     var body: some View {
         List {
             Section {
@@ -20,7 +20,7 @@ struct LessonsView: View {
                 Section {
                     NavigationLink { PathView(path: path) } label: {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(path.label.text(store.language)).font(.headline)
+                            Text(store.pathLabel(path)).font(.headline)
                             if let summary = path.summary { Text(summary.text(store.language)).foregroundStyle(.secondary) }
                             Text("\(path.lessons.count) " + store.t("lessons", "课"))
                         }.padding(.vertical, 6)
@@ -28,9 +28,9 @@ struct LessonsView: View {
                 }
             }
             Section(store.t("Content and rights", "内容与权利")) {
-                Text(store.t("Nine original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course. Pronunciation uses credited human recordings and your device's French voice.",
-                             "九课原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。发音使用注明来源的真人录音及设备法语语音。"))
-                ForEach(store.curriculum?.packs ?? []) { credit in
+                Text(store.t("Original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course. Pronunciation uses credited human recordings and your device's French voice.",
+                             "原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。发音使用注明来源的真人录音及设备法语语音。"))
+                ForEach((store.curriculum?.packs ?? []) + (store.bundledCourses?.credits ?? [])) { credit in
                     VStack(alignment: .leading) { Text(credit.title.text(store.language)); Text(credit.author).font(.footnote).foregroundStyle(.secondary) }
                 }
             }
@@ -41,7 +41,7 @@ struct LessonsView: View {
                 let url = try result.get()
                 let access = url.startAccessingSecurityScopedResource()
                 defer { if access { url.stopAccessingSecurityScopedResource() } }
-                candidate = try CourseImport(data: Data(contentsOf: url), store: store)
+                candidate = try CoursePack(data: Data(contentsOf: url), store: store)
             } catch { store.error = error.localizedDescription }
         }
         .sheet(item: $candidate) { pack in
@@ -67,9 +67,13 @@ struct PathView: View {
     var body: some View {
         List {
             Section {
-                Text(path.label.text(store.language)).font(.title2)
+                Text(store.pathLabel(path)).font(.title2)
                 if let summary = path.summary { Text(summary.text(store.language)) }
-                Button(store.t("Use this path from my next study day", "从下个学习日使用此路径")) { store.set("pref/path", path.id) }
+                if BundledCourseCatalog.owns(path.id) {
+                    Text(store.t("Available offline. Progress on this path stays on this device.",
+                                 "可离线学习。此路径的进度仅保存在本机。")).foregroundStyle(.secondary)
+                }
+                Button(store.t("Use this path from my next study day", "从下个学习日使用此路径")) { store.selectPath(path.id) }
                 if store.plan == nil || !store.hasWork && store.dayPlans.allSatisfy({ $0.date == StudyPlanner.dateKey() }) {
                     Button(store.t("Start this path today", "今天开始此路径")) { store.start(path: path, today: true) }
                 }
@@ -89,7 +93,7 @@ struct PathView: View {
                     }
                 }
             }
-        }.navigationTitle(path.label.text(store.language))
+        }.navigationTitle(store.pathLabel(path))
     }
 }
 struct LessonPreview: View {
@@ -327,7 +331,7 @@ struct CompanionView: View {
                 NavigationLink(record.title) { CompanionEditor(record: record) }
             }
             if store.availablePaths.contains(where: { $0.id == "companion" }) {
-                Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.set("pref/path", "companion") }
+                Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.selectPath("companion") }
             }
         }.navigationTitle(usesCompactTitle ? Destination.companion.compactTitle(store) : Destination.companion.title(store))
             .sheet(isPresented: $newRecord) {

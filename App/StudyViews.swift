@@ -344,7 +344,7 @@ struct ReaderView: View {
             let positionKey = self.positionKey
             let paragraphs = daily ? (store.reading?.sentences.map { [Example(fr: $0, en: "", zh: "")] } ?? []) : lesson.text.paragraphs
             let passage = ReadingPassage(paragraphs: paragraphs.map { $0.map(\.fr) }, separator: daily ? " " : "\n\n")
-            let words = daily ? store.curriculum?.words ?? [] : lesson.words
+            let words = daily ? (store.curriculum?.words ?? []) + (store.bundledCourses?.lessons.flatMap(\.words) ?? []) : lesson.words
             let linkedExcerpts = passage.excerpts.map { linkedText($0, words: words) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
@@ -448,6 +448,9 @@ struct ReaderView: View {
     func source(_ lesson: Lesson) -> String {
         if ["original", "b1-starter"].contains(lesson.packId) {
             return store.t("Original Atelier français text · AI-assisted", "Atelier français 原创文本 · AI 辅助")
+        }
+        if let credit = store.bundledCourses?.credits.first(where: { $0.id == lesson.packId }) {
+            return credit.title.text(store.language) + " · " + credit.author
         }
         let credit: PackCredit? = store.read("course/credit/\(lesson.packId)", fallback: Optional<PackCredit>.none)
         if let credit { return credit.title.text(store.language) + " · " + credit.author }

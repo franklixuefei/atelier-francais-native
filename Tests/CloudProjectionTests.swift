@@ -7,6 +7,8 @@ final class CloudProjectionTests: XCTestCase {
         let leftName = UUID().uuidString, rightName = UUID().uuidString
         let leftDefaults = try XCTUnwrap(UserDefaults(suiteName: leftName))
         let rightDefaults = try XCTUnwrap(UserDefaults(suiteName: rightName))
+        leftDefaults.set("legacy-left", forKey: "replicaDevice")
+        rightDefaults.set("legacy-right", forKey: "replicaDevice")
         defer {
             try? FileManager.default.removeItem(at: root)
             leftDefaults.removePersistentDomain(forName: leftName)
@@ -74,7 +76,8 @@ final class CloudProjectionTests: XCTestCase {
     @MainActor func testStaleSelectionCannotResurrectAnUntouchedRetiredQueue() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierRetirement-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = StudyStore(directory: directory)
+        let defaults = try legacyDefaults(directory)
+        let store = StudyStore(directory: directory, defaults: defaults)
         let old = try XCTUnwrap(store.plan)
         let course = try XCTUnwrap(store.curriculum)
         var stale = try CloudProjection.export(store.replica, curriculum: course)
@@ -85,7 +88,7 @@ final class CloudProjectionTests: XCTestCase {
                         expectedGeneration: store.generation)
         XCTAssertEqual(store.plan, replacement)
         XCTAssertEqual(store.todayAlternatives.map(\.id), [replacement.id])
-        let reloaded = StudyStore(directory: directory)
+        let reloaded = StudyStore(directory: directory, defaults: defaults)
         XCTAssertEqual(reloaded.plan, replacement)
         reloaded.selectPlan(old)
         XCTAssertEqual(reloaded.plan, replacement)
@@ -94,7 +97,7 @@ final class CloudProjectionTests: XCTestCase {
     @MainActor func testConcurrentExpansionAndStaleWireCannotShrinkTheSamePlan() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierAppend-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = StudyStore(directory: directory)
+        let store = StudyStore(directory: directory, defaults: try legacyDefaults(directory))
         let context = try XCTUnwrap(store.assignment)
         let plan = try XCTUnwrap(store.plan)
         let course = try XCTUnwrap(store.curriculum)
@@ -116,7 +119,7 @@ final class CloudProjectionTests: XCTestCase {
     @MainActor func testPersonalMaterialIsNeverEncodedAndReceiveKeepsLocalNotes() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierPrivacyTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = StudyStore(directory: directory)
+        let store = StudyStore(directory: directory, defaults: try legacyDefaults(directory))
         let course = try XCTUnwrap(store.curriculum)
         let plan = try XCTUnwrap(store.plan)
         let sentinel = "PRIVATE_NOTES_DRAFT_LOOKUP_IMPORTED_PASSAGE"
@@ -165,7 +168,7 @@ final class CloudProjectionTests: XCTestCase {
     @MainActor func testProjectionRejectsInvalidGoalsAndRejectsOversizedQueues() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierCloudGoals-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = StudyStore(directory: directory)
+        let store = StudyStore(directory: directory, defaults: try legacyDefaults(directory))
         let course = try XCTUnwrap(store.curriculum)
         let plan = try XCTUnwrap(store.plan)
         let key = "\(store.prefix)/plan/\(plan.id)"
@@ -210,5 +213,13 @@ final class CloudProjectionTests: XCTestCase {
         XCTAssertTrue(store.hasWork)
         store.start(path: path, today: true)
         XCTAssertEqual(store.plan?.id, fresh.id)
+    }
+
+    private func legacyDefaults(_ directory: URL) throws -> UserDefaults {
+        let suite = directory.lastPathComponent
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defaults.set("legacy-device", forKey: "replicaDevice")
+        addTeardownBlock { defaults.removePersistentDomain(forName: suite) }
+        return defaults
     }
 }
