@@ -52,7 +52,7 @@ Full local Codable replicas retain personal material for offline study and optio
 
 This is a substantial native port, **not full functional parity or a production-ready release**:
 
-- Course import supports a validated preview and atomic install of **new text-only `.json` packs**. ZIP/audio packs, revision replacement, compatible path-update migration and their detailed web warnings are not implemented.
+- Course import supports a validated preview and atomic install of **new text-only `.json` packs**. See the [native course pack guide, schema, and extension packs](course-packs/README.md). ZIP/audio packs, revision replacement, compatible path-update migration and their detailed web warnings are not implemented.
 - Companion records can be edited, imported/exported and used as a daily path, but native companion JSON is its own schema; **web exports/browser IndexedDB are not migrated**. Native notes appear as learner notes, not textbook passages. Companion-entry deletion/reordering continuity is simpler than the web implementation.
 - Mistake feedback is accent-sensitive but less granular than the web's multi-issue classification. Sprint uses typed recall rather than the web's word-game presentation.
 - Reader position is paragraph-level, not character-level. Word meaning links cover authored marked targets, not arbitrary French selection.

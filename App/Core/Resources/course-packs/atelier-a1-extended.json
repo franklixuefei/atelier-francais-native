@@ -1,0 +1,367 @@
+{
+  "format": "atelier-francais/course-pack",
+  "formatVersion": 1,
+  "id": "atelier-a1-extended",
+  "revision": 1,
+  "title": { "en": "A1 Extended", "zh": "A1 拓展" },
+  "author": "Atelier Français — original text, AI-assisted",
+  "media": [],
+  "paths": [
+    {
+      "id": "a1",
+      "label": { "en": "A1 Extended", "zh": "A1 拓展" },
+      "summary": {
+        "en": "Continue after the four original A1 lessons: book an appointment, find your way, describe your day, and make plans with a friend.",
+        "zh": "完成四节原创 A1 课程后，继续练习预约、问路、介绍日常生活，以及和朋友约时间。"
+      },
+      "focus": { "en": "Everyday French", "zh": "日常法语" },
+      "lessons": [
+        "original/a1-01",
+        "original/a1-02",
+        "original/a1-03",
+        "original/a1-04",
+        "a1-05",
+        "a1-06",
+        "a1-07",
+        "a1-08"
+      ]
+    }
+  ],
+  "lessons": [
+    {
+      "id": "a1-05",
+      "number": 5,
+      "level": "A1",
+      "title": "Un rendez-vous à la bibliothèque",
+      "topic": { "en": "Dates, times, and appointments", "zh": "日期、时间与预约" },
+      "practises": {
+        "en": "Ask for an appointment, say when you are free, and confirm the date and time.",
+        "zh": "提出预约，说出自己什么时候有空，并确认日期和时间。"
+      },
+      "words": [
+        {
+          "id": "rendez-vous", "fr": "rendez-vous", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "appointment", "zh": "预约；约定的会面" },
+          "example": { "fr": "Je voudrais prendre un rendez-vous.", "en": "I’d like to make an appointment.", "zh": "我想预约。" }
+        },
+        {
+          "id": "bibliotheque", "fr": "bibliothèque", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "library", "zh": "图书馆" },
+          "example": { "fr": "Je vais à la bibliothèque à seize heures.", "en": "I’m going to the library at four p.m.", "zh": "我下午四点去图书馆。" }
+        },
+        {
+          "id": "carte", "fr": "carte", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "card", "zh": "卡；卡片" },
+          "example": { "fr": "J’ai une carte de bibliothèque.", "en": "I have a library card.", "zh": "我有一张借书证。" }
+        },
+        {
+          "id": "mardi", "fr": "mardi", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "Tuesday", "zh": "星期二" },
+          "example": { "fr": "Le rendez-vous est mardi.", "en": "The appointment is on Tuesday.", "zh": "预约在星期二。" }
+        },
+        {
+          "id": "juin", "fr": "juin", "pos": "noun", "gender": "m",
+          "meaning": { "en": "June", "zh": "六月" },
+          "example": { "fr": "Nous sommes le 10 juin.", "en": "It’s June 10.", "zh": "今天是六月十日。" }
+        },
+        {
+          "id": "matin", "fr": "matin", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "morning", "zh": "早上；上午" },
+          "example": { "fr": "Je travaille le matin.", "en": "I work in the morning.", "zh": "我上午工作。" }
+        },
+        {
+          "id": "libre", "fr": "libre", "pos": "adj", "feminine": "libre",
+          "meaning": { "en": "free, available", "zh": "有空的" },
+          "example": { "fr": "Je suis libre mercredi.", "en": "I’m free on Wednesday.", "zh": "我星期三有空。" }
+        },
+        {
+          "id": "heure", "fr": "heure", "pos": "noun", "article": "l'", "gender": "f",
+          "meaning": { "en": "hour; time on the clock", "zh": "小时；钟点" },
+          "example": { "fr": "À quelle heure est le rendez-vous ?", "en": "What time is the appointment?", "zh": "预约在几点？" }
+        }
+      ],
+      "text": {
+        "title": "Un rendez-vous à la bibliothèque",
+        "paragraphs": [
+          [
+            { "fr": "Nora appelle la [[bibliothèque|bibliotheque]].", "en": "Nora calls the library.", "zh": "诺拉给图书馆打电话。" },
+            { "fr": "« Bonjour, je voudrais prendre un [[rendez-vous|rendez-vous]] pour une [[carte|carte]] de bibliothèque. »", "en": "“Hello, I’d like to make an appointment to get a library card.”", "zh": "“您好，我想预约办一张借书证。”" }
+          ],
+          [
+            { "fr": "« [[Mardi|mardi]] 9 [[juin|juin]], à neuf [[heures|heure]] ? »", "en": "“Tuesday, June 9, at nine?”", "zh": "“六月九日，星期二，九点可以吗？”" },
+            { "fr": "« Je travaille le [[matin|matin]]. Je suis [[libre|libre]] mercredi. »", "en": "“I work in the morning. I’m free on Wednesday.”", "zh": "“我上午要工作。我星期三有空。”" }
+          ],
+          [
+            { "fr": "« Mercredi 10 juin, à seize heures ? »", "en": "“Wednesday, June 10, at four p.m.?”", "zh": "“六月十日，星期三，下午四点可以吗？”" },
+            { "fr": "« Oui, mercredi 10 juin à seize heures. Merci ! »", "en": "“Yes, Wednesday, June 10, at four p.m. Thank you!”", "zh": "“可以，六月十日星期三下午四点。谢谢！”" }
+          ]
+        ]
+      },
+      "verbs": ["vouloir", "prendre", "etre"],
+      "grammar": ["questions", "etre-avoir"],
+      "selfCheck": [
+        {
+          "id": "confirm-time",
+          "prompt": { "en": "When is Nora’s appointment? Give the day, date, and time in French.", "zh": "诺拉的预约是什么时候？用法语说出星期几、日期和时间。" },
+          "model": { "fr": "Le rendez-vous est le mercredi 10 juin à seize heures.", "en": "The appointment is on Wednesday, June 10, at four p.m.", "zh": "预约在六月十日星期三下午四点。" }
+        },
+        {
+          "id": "offer-time",
+          "prompt": { "en": "Ask for a library appointment. Tell them you are free on Thursday at ten a.m.", "zh": "向图书馆提出预约，并告诉对方你星期四上午十点有空。" },
+          "model": { "fr": "Bonjour, je voudrais prendre un rendez-vous. Je suis libre jeudi à dix heures du matin.", "en": "Hello, I’d like to make an appointment. I’m free on Thursday at ten a.m.", "zh": "您好，我想预约。我星期四上午十点有空。" }
+        }
+      ]
+    },
+    {
+      "id": "a1-06",
+      "number": 6,
+      "level": "A1",
+      "title": "En bus jusqu’à la piscine",
+      "topic": { "en": "Directions and public transport", "zh": "问路与公共交通" },
+      "practises": {
+        "en": "Ask where a place is and follow a simple bus route and walking directions.",
+        "zh": "询问一个地方在哪里，听懂简单的公交路线和步行指引。"
+      },
+      "words": [
+        {
+          "id": "piscine", "fr": "piscine", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "swimming pool", "zh": "游泳池" },
+          "example": { "fr": "Où est la piscine ?", "en": "Where is the swimming pool?", "zh": "游泳池在哪里？" }
+        },
+        {
+          "id": "bus", "fr": "bus", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "bus", "zh": "公交车" },
+          "example": { "fr": "Je prends le bus 4.", "en": "I’m taking the number 4 bus.", "zh": "我坐四路公交车。" }
+        },
+        {
+          "id": "arret", "fr": "arrêt", "pos": "noun", "article": "l'", "gender": "m",
+          "meaning": { "en": "stop (for a bus or tram)", "zh": "车站（公交车或有轨电车）" },
+          "example": { "fr": "L’arrêt est devant la gare.", "en": "The stop is in front of the train station.", "zh": "车站在火车站前面。" }
+        },
+        {
+          "id": "gare", "fr": "gare", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "train station", "zh": "火车站" },
+          "example": { "fr": "Le bus part de la gare.", "en": "The bus leaves from the train station.", "zh": "公交车从火车站出发。" }
+        },
+        {
+          "id": "descendre", "fr": "descendre", "pos": "verb",
+          "meaning": { "en": "to get off (a bus, train, etc.)", "zh": "下车" },
+          "example": { "fr": "Descendez à l’arrêt Place des Lilas.", "en": "Get off at the Place des Lilas stop.", "zh": "请在丁香广场站下车。" }
+        },
+        {
+          "id": "tout-droit", "fr": "tout droit", "pos": "adv",
+          "meaning": { "en": "straight ahead", "zh": "一直往前" },
+          "example": { "fr": "Après l’arrêt, allez tout droit.", "en": "After the stop, go straight ahead.", "zh": "过了车站后一直往前走。" }
+        },
+        {
+          "id": "tourner", "fr": "tourner", "pos": "verb",
+          "meaning": { "en": "to turn", "zh": "转弯" },
+          "example": { "fr": "Tournez à droite après la gare.", "en": "Turn right after the train station.", "zh": "经过火车站后右转。" }
+        },
+        {
+          "id": "a-droite", "fr": "à droite", "pos": "adv",
+          "meaning": { "en": "to the right, on the right", "zh": "向右；在右边" },
+          "example": { "fr": "La piscine est à droite.", "en": "The swimming pool is on the right.", "zh": "游泳池在右边。" }
+        }
+      ],
+      "text": {
+        "title": "En bus jusqu’à la piscine",
+        "paragraphs": [
+          [
+            { "fr": "Samir est à la [[gare|gare]].", "en": "Samir is at the train station.", "zh": "萨米尔在火车站。" },
+            { "fr": "« Excusez-moi, où est la [[piscine|piscine]] ? »", "en": "“Excuse me, where is the swimming pool?”", "zh": "“打扰一下，请问游泳池在哪里？”" }
+          ],
+          [
+            { "fr": "« Prenez le [[bus|bus]] 4. L’[[arrêt|arret]] est devant la gare. »", "en": "“Take the number 4 bus. The stop is in front of the train station.”", "zh": "“坐四路公交车。车站就在火车站前面。”" },
+            { "fr": "« Et je [[descends|descendre]] où ? »", "en": "“And where do I get off?”", "zh": "“那我在哪一站下车？”" }
+          ],
+          [
+            { "fr": "« Descendez à l’arrêt Place des Lilas. Ensuite, allez [[tout droit|tout-droit]]. »", "en": "“Get off at the Place des Lilas stop. Then go straight ahead.”", "zh": "“在丁香广场站下车。然后一直往前走。”" },
+            { "fr": "« [[Tournez|tourner]] [[à droite|a-droite]] au premier croisement. La piscine est à côté de la pharmacie. »", "en": "“Turn right at the first intersection. The swimming pool is next to the pharmacy.”", "zh": "“在第一个路口右转。游泳池就在药店旁边。”" }
+          ]
+        ]
+      },
+      "verbs": ["aller", "prendre"],
+      "grammar": ["questions", "contractions"],
+      "selfCheck": [
+        {
+          "id": "bus-and-stop",
+          "prompt": { "en": "Which bus does Samir take, and where does he get off? Answer in French.", "zh": "萨米尔坐几路公交车，在哪里下车？用法语回答。" },
+          "model": { "fr": "Il prend le bus 4 et il descend à l’arrêt Place des Lilas.", "en": "He takes the number 4 bus and gets off at the Place des Lilas stop.", "zh": "他坐四路公交车，在丁香广场站下车。" }
+        },
+        {
+          "id": "give-directions",
+          "prompt": { "en": "From Place des Lilas, tell someone in French to go straight, then turn right at the first intersection.", "zh": "用法语告诉对方：从丁香广场一直往前走，然后在第一个路口右转。" },
+          "model": { "fr": "Allez tout droit, puis tournez à droite au premier croisement.", "en": "Go straight ahead, then turn right at the first intersection.", "zh": "一直往前走，然后在第一个路口右转。" }
+        }
+      ]
+    },
+    {
+      "id": "a1-07",
+      "number": 7,
+      "level": "A1",
+      "title": "Ma journée, du matin au soir",
+      "topic": { "en": "Daily routines", "zh": "日常作息" },
+      "practises": {
+        "en": "Describe a typical day in order and say when you do things.",
+        "zh": "按顺序介绍平常的一天，说出各项活动的时间。"
+      },
+      "words": [
+        {
+          "id": "se-lever", "fr": "se lever", "pos": "verb",
+          "meaning": { "en": "to get up", "zh": "起床" },
+          "example": { "fr": "Je me lève à sept heures.", "en": "I get up at seven.", "zh": "我七点起床。" }
+        },
+        {
+          "id": "petit-dejeuner", "fr": "petit déjeuner", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "breakfast", "zh": "早餐" },
+          "example": { "fr": "Je prends mon petit déjeuner à la maison.", "en": "I have breakfast at home.", "zh": "我在家吃早餐。" }
+        },
+        {
+          "id": "a-pied", "fr": "à pied", "pos": "adv",
+          "meaning": { "en": "on foot", "zh": "步行" },
+          "example": { "fr": "Je vais au travail à pied.", "en": "I walk to work.", "zh": "我走路去上班。" }
+        },
+        {
+          "id": "commencer", "fr": "commencer", "pos": "verb", "verb": "commencer",
+          "meaning": { "en": "to start, to begin", "zh": "开始" },
+          "example": { "fr": "Je commence à neuf heures.", "en": "I start at nine.", "zh": "我九点开始。" }
+        },
+        {
+          "id": "midi", "fr": "midi", "pos": "noun", "gender": "m",
+          "meaning": { "en": "noon", "zh": "中午十二点" },
+          "example": { "fr": "Nous mangeons à midi.", "en": "We eat at noon.", "zh": "我们中午十二点吃饭。" }
+        },
+        {
+          "id": "rentrer", "fr": "rentrer", "pos": "verb",
+          "meaning": { "en": "to go back, to go home", "zh": "返回；回家" },
+          "example": { "fr": "Je rentre à la maison à dix-huit heures.", "en": "I go home at six p.m.", "zh": "我下午六点回家。" }
+        },
+        {
+          "id": "soir", "fr": "soir", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "evening", "zh": "晚上" },
+          "example": { "fr": "Le soir, je lis un peu.", "en": "In the evening, I read a little.", "zh": "晚上我会看一会儿书。" }
+        },
+        {
+          "id": "se-coucher", "fr": "se coucher", "pos": "verb",
+          "meaning": { "en": "to go to bed", "zh": "上床睡觉" },
+          "example": { "fr": "Je me couche à vingt-deux heures.", "en": "I go to bed at ten p.m.", "zh": "我晚上十点上床睡觉。" }
+        }
+      ],
+      "text": {
+        "title": "Ma journée, du matin au soir",
+        "paragraphs": [
+          [
+            { "fr": "Du lundi au vendredi, je [[me lève|se-lever]] à sept heures.", "en": "From Monday to Friday, I get up at seven.", "zh": "从星期一到星期五，我早上七点起床。" },
+            { "fr": "Je prends mon [[petit déjeuner|petit-dejeuner]] à la maison. Ensuite, je vais au travail [[à pied|a-pied]].", "en": "I have breakfast at home. Then I walk to work.", "zh": "我在家吃早餐，然后走路去上班。" }
+          ],
+          [
+            { "fr": "Je [[commence|commencer]] à neuf heures. À [[midi|midi]], je mange avec une collègue.", "en": "I start at nine. At noon, I eat with a coworker.", "zh": "我九点开始工作。中午十二点，我和一位同事一起吃饭。" },
+            { "fr": "Je [[rentre|rentrer]] chez moi à dix-huit heures.", "en": "I go home at six p.m.", "zh": "我下午六点回家。" }
+          ],
+          [
+            { "fr": "Le [[soir|soir]], je lis un peu et je [[me couche|se-coucher]] à vingt-deux heures.", "en": "In the evening, I read a little and go to bed at ten p.m.", "zh": "晚上我看一会儿书，十点上床睡觉。" },
+            { "fr": "Le samedi, je ne travaille pas. Je me lève à neuf heures.", "en": "On Saturdays, I don’t work. I get up at nine.", "zh": "星期六我不上班，早上九点起床。" }
+          ]
+        ]
+      },
+      "verbs": ["aller", "commencer", "lire", "prendre"],
+      "grammar": ["present-group1", "possessives", "negation"],
+      "selfCheck": [
+        {
+          "id": "compare-mornings",
+          "prompt": { "en": "When does the speaker get up on weekdays and on Saturdays? Answer as the speaker.", "zh": "说话的人平日和星期六分别几点起床？用第一人称回答。" },
+          "model": { "fr": "Du lundi au vendredi, je me lève à sept heures. Le samedi, je me lève à neuf heures.", "en": "From Monday to Friday, I get up at seven. On Saturdays, I get up at nine.", "zh": "从星期一到星期五，我七点起床。星期六我九点起床。" }
+        },
+        {
+          "id": "describe-routine",
+          "prompt": { "en": "Write three short sentences about your day: when you get up, what you do next, and when you go to bed.", "zh": "用三句简短的法语介绍你的一天：几点起床、接着做什么、几点上床睡觉。" },
+          "model": { "fr": "Je me lève à huit heures. Ensuite, je prends mon petit déjeuner. Je me couche à vingt-trois heures.", "en": "I get up at eight. Then I have breakfast. I go to bed at eleven p.m.", "zh": "我八点起床，然后吃早餐。我晚上十一点上床睡觉。" }
+        }
+      ]
+    },
+    {
+      "id": "a1-08",
+      "number": 8,
+      "level": "A1",
+      "title": "Tu viens samedi ?",
+      "topic": { "en": "Invitations and short messages", "zh": "邀请与简短留言" },
+      "practises": {
+        "en": "Read an invitation, find the meeting details, and write a short reply.",
+        "zh": "读懂邀请，找出见面的时间和地点，并写一条简短回复。"
+      },
+      "words": [
+        {
+          "id": "pique-nique", "fr": "pique-nique", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "picnic", "zh": "野餐" },
+          "example": { "fr": "On fait un pique-nique samedi.", "en": "We’re having a picnic on Saturday.", "zh": "我们星期六去野餐。" }
+        },
+        {
+          "id": "parc", "fr": "parc", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "park", "zh": "公园" },
+          "example": { "fr": "Le pique-nique est au parc des Tilleuls.", "en": "The picnic is at Parc des Tilleuls.", "zh": "野餐地点在椴树公园。" }
+        },
+        {
+          "id": "samedi", "fr": "samedi", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "Saturday", "zh": "星期六" },
+          "example": { "fr": "Tu peux venir samedi ?", "en": "Can you come on Saturday?", "zh": "你星期六能来吗？" }
+        },
+        {
+          "id": "venir", "fr": "venir", "pos": "verb", "verb": "venir",
+          "meaning": { "en": "to come", "zh": "来" },
+          "example": { "fr": "Oui, je peux venir.", "en": "Yes, I can come.", "zh": "可以，我能来。" }
+        },
+        {
+          "id": "entree", "fr": "entrée", "pos": "noun", "article": "l'", "gender": "f",
+          "meaning": { "en": "entrance", "zh": "入口" },
+          "example": { "fr": "On se retrouve à l’entrée du parc.", "en": "Let’s meet at the park entrance.", "zh": "我们在公园入口见吧。" }
+        },
+        {
+          "id": "apporter", "fr": "apporter", "pos": "verb",
+          "meaning": { "en": "to bring (something)", "zh": "带来（某物）" },
+          "example": { "fr": "J’apporte des pommes.", "en": "I’ll bring some apples.", "zh": "我带些苹果来。" }
+        },
+        {
+          "id": "boisson", "fr": "boisson", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "drink, beverage", "zh": "饮料" },
+          "example": { "fr": "Tu peux apporter une boisson ?", "en": "Can you bring a drink?", "zh": "你能带点饮料来吗？" }
+        },
+        {
+          "id": "a-samedi", "fr": "à samedi", "pos": "interj",
+          "meaning": { "en": "see you on Saturday", "zh": "星期六见" },
+          "example": { "fr": "Merci et à samedi !", "en": "Thanks, and see you on Saturday!", "zh": "谢谢，星期六见！" }
+        }
+      ],
+      "text": {
+        "title": "Tu viens samedi ?",
+        "paragraphs": [
+          [
+            { "fr": "Éva : Salut, Yanis ! On fait un [[pique-nique|pique-nique]] [[samedi|samedi]] au [[parc|parc]] des Tilleuls.", "en": "Éva: Hi, Yanis! We’re having a picnic on Saturday at Parc des Tilleuls.", "zh": "埃娃：嗨，亚尼斯！我们星期六在椴树公园野餐。" },
+            { "fr": "On se retrouve à l’[[entrée|entree]] à midi. Tu peux [[venir|venir]] ?", "en": "Let’s meet at the entrance at noon. Can you come?", "zh": "我们中午十二点在入口见。你能来吗？" }
+          ],
+          [
+            { "fr": "Yanis : Salut ! Oui, je peux venir. J’[[apporte|apporter]] des sandwichs.", "en": "Yanis: Hi! Yes, I can come. I’ll bring some sandwiches.", "zh": "亚尼斯：嗨！可以，我能来。我带些三明治。" },
+            { "fr": "Tu peux apporter une [[boisson|boisson]] ?", "en": "Can you bring a drink?", "zh": "你能带饮料来吗？" }
+          ],
+          [
+            { "fr": "Éva : Oui, j’apporte du jus de pomme. [[À samedi|a-samedi]] !", "en": "Éva: Yes, I’ll bring apple juice. See you on Saturday!", "zh": "埃娃：可以，我带苹果汁。星期六见！" }
+          ]
+        ]
+      },
+      "verbs": ["venir", "pouvoir", "faire"],
+      "grammar": ["questions", "negation", "partitive"],
+      "selfCheck": [
+        {
+          "id": "find-meeting-details",
+          "prompt": { "en": "In French, tell a friend when and where Éva and Yanis are meeting.", "zh": "用法语告诉朋友，埃娃和亚尼斯什么时候、在哪里见面。" },
+          "model": { "fr": "Ils se retrouvent samedi à midi à l’entrée du parc des Tilleuls.", "en": "They’re meeting on Saturday at noon at the entrance to Parc des Tilleuls.", "zh": "他们星期六中午十二点在椴树公园入口见面。" }
+        },
+        {
+          "id": "reply-to-invitation",
+          "prompt": { "en": "Reply to Éva in a short French message. Thank her, say you can’t come at noon, and ask if you can come at one p.m.", "zh": "给埃娃写一条简短的法语回复。先道谢，再说你中午十二点不能来，问下午一点来可不可以。" },
+          "model": { "fr": "Salut Éva, merci ! Je ne peux pas venir à midi. Je peux venir à treize heures ?", "en": "Hi Éva, thanks! I can’t come at noon. Can I come at one p.m.?", "zh": "嗨，埃娃，谢谢！我中午十二点来不了。我可以下午一点来吗？" }
+        }
+      ]
+    }
+  ]
+}

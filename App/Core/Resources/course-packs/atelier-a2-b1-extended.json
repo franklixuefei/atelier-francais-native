@@ -1,0 +1,679 @@
+{
+  "format": "atelier-francais/course-pack",
+  "formatVersion": 1,
+  "id": "atelier-a2-b1-extended",
+  "revision": 1,
+  "title": { "en": "A2 and B1 Extended", "zh": "A2 与 B1 拓展" },
+  "author": "Atelier Français — original text, AI-assisted",
+  "media": [],
+  "paths": [
+    {
+      "id": "a2",
+      "label": { "en": "A2 Extended", "zh": "A2 拓展" },
+      "summary": {
+        "en": "Build on the three original A2 lessons: adjust a booking, tell a short story, exchange an item, and explain a choice.",
+        "zh": "在三节原创 A2 课程的基础上，练习调整预订、讲述经历、换货和说明选择的理由。"
+      },
+      "focus": { "en": "Everyday tasks and short connected stories", "zh": "日常沟通与简短连贯的叙述" },
+      "lessons": ["original/a2-01", "original/a2-02", "original/a2-03", "a2-04", "a2-05", "a2-06", "a2-07"]
+    },
+    {
+      "id": "b1",
+      "label": { "en": "B1 Extended", "zh": "B1 拓展" },
+      "summary": {
+        "en": "Continue after B1 Starter: deal with an unexpected change, read a local news brief, negotiate a compromise, and pitch a project.",
+        "zh": "完成 B1 入门后，继续练习应对意外、阅读本地简讯、商量折中方案和介绍项目提案。"
+      },
+      "focus": { "en": "Independent decisions and explanations", "zh": "独立处理问题并说明理由" },
+      "lessons": ["b1-starter/b1-01", "b1-starter/b1-02", "b1-03", "b1-04", "b1-05", "b1-06"]
+    },
+    {
+      "id": "a2-to-b1",
+      "label": { "en": "A2 → B1 Bridge", "zh": "A2 → B1 衔接" },
+      "summary": {
+        "en": "Move from describing events and giving a simple reason to weighing options, responding to a disruption, and explaining a view.",
+        "zh": "从描述经历、给出简单理由，过渡到权衡选项、应对意外和阐述观点。"
+      },
+      "focus": { "en": "From simple reasons to supported viewpoints", "zh": "从简单理由到有依据的观点" },
+      "lessons": ["original/a2-01", "original/a2-02", "original/a2-03", "a2-07", "b1-starter/b1-01", "b1-starter/b1-02", "b1-03", "b1-04"]
+    },
+    {
+      "id": "travel",
+      "label": { "en": "French for travel · Extended", "zh": "旅行法语 · 拓展" },
+      "summary": {
+        "en": "Start with visits, cafés, and markets, then practise late check-in, compare ways to travel, and recover from a cancellation.",
+        "zh": "从安排游览、在咖啡馆点单和逛市场开始，继续练习晚到入住、比较出行方式和应对行程取消。"
+      },
+      "focus": { "en": "From travel basics to changing plans", "zh": "从旅行基本沟通到应对行程变动" },
+      "lessons": ["original/a2-01", "original/a1-03", "original/a1-02", "original/a2-02", "a2-04", "b1-starter/b1-02", "b1-03"]
+    }
+  ],
+  "lessons": [
+    {
+      "id": "a2-04",
+      "number": 4,
+      "level": "A2",
+      "title": "Une arrivée après la fermeture",
+      "topic": { "en": "Late arrival at a guesthouse", "zh": "晚到旅馆" },
+      "practises": {
+        "en": "Explain a change to your arrival time, understand where to collect a key, and confirm arrangements in a short message.",
+        "zh": "说明抵达时间有变，弄清去哪儿取钥匙，并用简短消息确认安排。"
+      },
+      "words": [
+        {
+          "id": "reservation", "fr": "réservation", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "booking, reservation", "zh": "预订" },
+          "example": { "fr": "J’ai une réservation pour deux nuits.", "en": "I have a booking for two nights.", "zh": "我预订了两晚。" }
+        },
+        {
+          "id": "retard", "fr": "retard", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "delay, lateness", "zh": "延误；迟到" },
+          "example": { "fr": "Mon train a vingt minutes de retard.", "en": "My train is twenty minutes late.", "zh": "我坐的火车晚点二十分钟。" }
+        },
+        {
+          "id": "accueil", "fr": "accueil", "pos": "noun", "article": "l'", "gender": "m",
+          "meaning": { "en": "reception, front desk", "zh": "接待处；前台" },
+          "example": { "fr": "L’accueil ferme à vingt et une heures.", "en": "Reception closes at nine p.m.", "zh": "前台晚上九点关闭。" }
+        },
+        {
+          "id": "cle", "fr": "clé", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "key", "zh": "钥匙" },
+          "example": { "fr": "Voici la clé de votre chambre.", "en": "Here is your room key.", "zh": "这是您房间的钥匙。" }
+        },
+        {
+          "id": "entree-laterale", "fr": "entrée latérale", "pos": "noun", "article": "l'", "gender": "f",
+          "meaning": { "en": "side entrance", "zh": "侧门；侧入口" },
+          "example": { "fr": "L’entrée latérale est à gauche du bâtiment.", "en": "The side entrance is on the left of the building.", "zh": "侧门在大楼左边。" }
+        },
+        {
+          "id": "prevenir", "fr": "prévenir", "pos": "verb",
+          "meaning": { "en": "to let someone know", "zh": "提前告知；通知" },
+          "example": { "fr": "Je vous préviens si je suis en retard.", "en": "I’ll let you know if I’m running late.", "zh": "如果我要晚到，会告诉您。" }
+        },
+        {
+          "id": "sur-place", "fr": "sur place", "pos": "adv",
+          "meaning": { "en": "on site, there", "zh": "在现场；在当地" },
+          "example": { "fr": "Il y a toujours quelqu’un sur place.", "en": "There’s always someone on site.", "zh": "现场一直有人。" }
+        }
+      ],
+      "text": {
+        "title": "Une arrivée après la fermeture",
+        "paragraphs": [
+          [
+            { "fr": "Bonjour, j’ai une [[réservation|reservation]] pour ce soir au nom de Leïla Morel. Mon train a du [[retard|retard]], alors je vais arriver vers vingt-deux heures.", "en": "Hello, I have a booking for tonight under the name Leïla Morel. My train is delayed, so I’ll arrive around ten p.m.", "zh": "您好，我用莱拉·莫雷尔的名字预订了今晚的房间。火车晚点了，所以我大约晚上十点到。" },
+            { "fr": "Est-ce que je peux encore entrer à cette heure-là ?", "en": "Can I still get in at that time?", "zh": "那个时间我还能进去吗？" }
+          ],
+          [
+            { "fr": "Bonjour, l’[[accueil|accueil]] ferme à vingt et une heures, mais notre collègue reste [[sur place|sur-place]] jusqu’à vingt-trois heures.", "en": "Hello, the front desk closes at nine p.m., but our colleague stays on site until eleven p.m.", "zh": "您好，前台晚上九点关闭，不过我们的同事会留到晚上十一点。" },
+            { "fr": "Sonnez à l’[[entrée latérale|entree-laterale]] : notre collègue vous donnera la [[clé|cle]].", "en": "Ring the bell at the side entrance: our colleague will give you the key.", "zh": "请按侧门的门铃，我们的同事会把钥匙交给您。" }
+          ],
+          [
+            { "fr": "Merci ! Je sonnerai à l’entrée latérale vers vingt-deux heures. Je vous [[préviendrai|prevenir]] si je pense arriver après vingt-trois heures.", "en": "Thank you! I’ll ring the bell at the side entrance around ten p.m. I’ll let you know if I think I’ll arrive after eleven p.m.", "zh": "谢谢！我大约晚上十点按侧门的门铃。如果预计晚上十一点以后才到，我会告诉您。" }
+          ]
+        ]
+      },
+      "verbs": ["avoir", "arriver", "pouvoir", "entrer"],
+      "grammar": ["questions", "present-group3"],
+      "selfCheck": [
+        {
+          "id": "key-arrangements",
+          "prompt": { "en": "Where can Leïla get her key, and until what time? Answer in French.", "zh": "莱拉可以在哪里取钥匙，最晚到几点？用法语回答。" },
+          "model": { "fr": "Elle peut sonner à l’entrée latérale et prendre la clé jusqu’à vingt-trois heures.", "en": "She can ring the bell at the side entrance and collect the key until eleven p.m.", "zh": "她可以按侧门的门铃取钥匙，最晚到晚上十一点。" }
+        },
+        {
+          "id": "confirm-late-arrival",
+          "prompt": { "en": "Write a polite French message. Your bus is late, you’ll arrive around 10:30 p.m., and you want to confirm where to ring.", "zh": "写一条礼貌的法语消息：公交车晚点了，你大约晚上十点半到，想确认该在哪里按门铃。" },
+          "model": { "fr": "Bonsoir, mon bus a du retard. Je vais arriver vers vingt-deux heures trente. Est-ce que je dois sonner à l’entrée latérale ? Merci.", "en": "Good evening, my bus is delayed. I’ll arrive around 10:30 p.m. Should I ring the bell at the side entrance? Thank you.", "zh": "晚上好，我坐的公交车晚点了。我大约晚上十点半到。请问我需要按侧门的门铃吗？谢谢。" }
+        }
+      ]
+    },
+    {
+      "id": "a2-05",
+      "number": 5,
+      "level": "A2",
+      "title": "Mon premier atelier de réparation",
+      "topic": { "en": "Telling a story about learning to repair a bike", "zh": "讲述第一次学修自行车的经历" },
+      "practises": {
+        "en": "Tell a short past story in order: what went wrong, who helped, and what you managed to do.",
+        "zh": "按顺序讲述一段过去的经历：出了什么问题、谁帮了忙、最后你做成了什么。"
+      },
+      "words": [
+        {
+          "id": "atelier", "fr": "atelier", "pos": "noun", "article": "l'", "gender": "m",
+          "meaning": { "en": "workshop", "zh": "工作坊；工坊" },
+          "example": { "fr": "L’atelier est ouvert le samedi.", "en": "The workshop is open on Saturdays.", "zh": "工坊每周六开放。" }
+        },
+        {
+          "id": "roue", "fr": "roue", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "wheel", "zh": "车轮" },
+          "example": { "fr": "La roue arrière ne tourne pas bien.", "en": "The back wheel doesn’t turn smoothly.", "zh": "后轮转得不顺。" }
+        },
+        {
+          "id": "a-plat", "fr": "à plat", "pos": "expr",
+          "meaning": { "en": "flat (of a tyre)", "zh": "瘪了的（指轮胎）" },
+          "example": { "fr": "Mon pneu est à plat.", "en": "My tyre is flat.", "zh": "我的轮胎瘪了。" }
+        },
+        {
+          "id": "benevole", "fr": "bénévole", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "volunteer (same noun with la for a woman)", "zh": "志愿者（女性用 la bénévole）" },
+          "example": { "fr": "Une bénévole m’a montré les outils.", "en": "A volunteer showed me the tools.", "zh": "一位女志愿者给我看了工具。" }
+        },
+        {
+          "id": "gonfler", "fr": "gonfler", "pos": "verb",
+          "meaning": { "en": "to inflate, pump up", "zh": "充气；给轮胎打气" },
+          "example": { "fr": "J’ai gonflé le pneu.", "en": "I pumped up the tyre.", "zh": "我给轮胎打了气。" }
+        },
+        {
+          "id": "reussir", "fr": "réussir", "pos": "verb", "verb": "reussir",
+          "meaning": { "en": "to succeed; to manage to do something", "zh": "成功；设法做成某事" },
+          "example": { "fr": "J’ai réussi à réparer mon vélo.", "en": "I managed to fix my bike.", "zh": "我成功修好了自行车。" }
+        },
+        {
+          "id": "a-mon-tour", "fr": "à mon tour", "pos": "adv",
+          "meaning": { "en": "in my turn; it’s my turn", "zh": "轮到我；现在该我了" },
+          "example": { "fr": "À mon tour d’essayer !", "en": "My turn to try!", "zh": "轮到我试试了！" }
+        }
+      ],
+      "text": {
+        "title": "Mon premier atelier de réparation",
+        "paragraphs": [
+          [
+            { "fr": "Samedi, j’ai voulu aller au marché à vélo, mais mon pneu arrière était [[à plat|a-plat]]. J’ai poussé mon vélo jusqu’à un [[atelier|atelier]] près de chez moi.", "en": "On Saturday I wanted to cycle to the market, but my back tyre was flat. I pushed my bike to a workshop near my home.", "zh": "星期六我本想骑车去市场，可后轮胎瘪了。我把自行车推到了家附近的一家工坊。" },
+            { "fr": "Un [[bénévole|benevole]] m’a prêté des outils et m’a montré quoi faire.", "en": "A volunteer lent me some tools and showed me what to do.", "zh": "一位志愿者借给我工具，还示范了怎么做。" }
+          ],
+          [
+            { "fr": "D’abord, j’ai retiré la [[roue|roue]]. Ensuite, j’ai changé la chambre à air et j’ai [[gonflé|gonfler]] le pneu.", "en": "First, I took the wheel off. Then I changed the inner tube and pumped up the tyre.", "zh": "我先拆下车轮，然后换了内胎，给轮胎打了气。" },
+            { "fr": "Ce n’était pas facile, mais j’ai [[réussi|reussir]] à tout remettre en place.", "en": "It wasn’t easy, but I managed to put everything back in place.", "zh": "这并不容易，但我还是把所有零件都装回去了。" }
+          ],
+          [
+            { "fr": "Enfin, j’ai fait un petit tour pour essayer le vélo. Samedi prochain, je veux retourner à l’atelier pour aider quelqu’un [[à mon tour|a-mon-tour]].", "en": "Finally, I went for a short ride to try out the bike. Next Saturday I want to go back to the workshop and help someone in turn.", "zh": "最后，我骑了一小圈试车。下星期六我想回到工坊，这次换我帮别人。" }
+          ]
+        ]
+      },
+      "verbs": ["faire", "vouloir", "reussir", "mettre"],
+      "grammar": ["passe-compose", "etre-avoir"],
+      "selfCheck": [
+        {
+          "id": "put-events-in-order",
+          "prompt": { "en": "In French, explain why the speaker went to the workshop and name two things they did there, in order.", "zh": "用法语说明说话的人为什么去工坊，并按顺序说出在那里做的两件事。" },
+          "model": { "fr": "J’ai poussé mon vélo jusqu’à l’atelier parce que mon pneu était à plat. D’abord, j’ai retiré la roue. Ensuite, j’ai changé la chambre à air.", "en": "I pushed my bike to the workshop because my tyre was flat. First I took off the wheel. Then I changed the inner tube.", "zh": "我的轮胎瘪了，所以我把自行车推到了工坊。我先拆下车轮，然后换了内胎。" }
+        },
+        {
+          "id": "tell-a-past-story",
+          "prompt": { "en": "Write three short French sentences about a time you fixed or tried something. Say what happened, what you did next, and how it ended.", "zh": "用三句简短的法语讲一次你修理东西或尝试做事的经历：发生了什么、接着做了什么、结果怎样。" },
+          "model": { "fr": "Hier, j’ai cassé une tasse. Ensuite, j’ai demandé de l’aide à mon frère. Finalement, nous avons réparé la tasse ensemble.", "en": "Yesterday I broke a cup. Then I asked my brother for help. In the end, we fixed the cup together.", "zh": "昨天我打坏了一个杯子。后来我请哥哥帮忙。最后，我们一起把杯子修好了。" }
+        }
+      ]
+    },
+    {
+      "id": "a2-06",
+      "number": 6,
+      "level": "A2",
+      "title": "Une taille au-dessus",
+      "topic": { "en": "Exchanging a piece of clothing", "zh": "在店里换衣服" },
+      "practises": {
+        "en": "Politely request an exchange, show the receipt, and ask about another size or colour.",
+        "zh": "礼貌提出换货，出示小票，并询问有没有其他尺码或颜色。"
+      },
+      "words": [
+        {
+          "id": "veste", "fr": "veste", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "jacket", "zh": "外套；夹克" },
+          "example": { "fr": "J’ai acheté une veste verte.", "en": "I bought a green jacket.", "zh": "我买了一件绿色外套。" }
+        },
+        {
+          "id": "echanger", "fr": "échanger", "pos": "verb",
+          "meaning": { "en": "to exchange, swap", "zh": "更换；交换" },
+          "example": { "fr": "Je voudrais échanger cet article.", "en": "I’d like to exchange this item.", "zh": "我想换一下这件商品。" }
+        },
+        {
+          "id": "taille", "fr": "taille", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "size (of clothing)", "zh": "尺码（指衣服）" },
+          "example": { "fr": "Vous avez cette veste en taille M ?", "en": "Do you have this jacket in size M?", "zh": "这件外套有 M 码吗？" }
+        },
+        {
+          "id": "ticket-de-caisse", "fr": "ticket de caisse", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "receipt", "zh": "购物小票" },
+          "example": { "fr": "Je garde le ticket de caisse.", "en": "I’m keeping the receipt.", "zh": "我留着购物小票。" }
+        },
+        {
+          "id": "essayer", "fr": "essayer", "pos": "verb",
+          "meaning": { "en": "to try on; to try", "zh": "试穿；尝试" },
+          "example": { "fr": "Je peux essayer cette veste ?", "en": "Can I try on this jacket?", "zh": "这件外套我能试穿吗？" }
+        },
+        {
+          "id": "cabine", "fr": "cabine d’essayage", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "fitting room", "zh": "试衣间" },
+          "example": { "fr": "La cabine d’essayage est au fond.", "en": "The fitting room is at the back.", "zh": "试衣间在店里面。" }
+        },
+        {
+          "id": "difference", "fr": "différence", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "difference; price difference", "zh": "差别；差价" },
+          "example": { "fr": "Il y a cinq euros de différence.", "en": "There’s a five-euro difference.", "zh": "差价是五欧元。" }
+        }
+      ],
+      "text": {
+        "title": "Une taille au-dessus",
+        "paragraphs": [
+          [
+            { "fr": "« Bonjour, j’ai acheté cette [[veste|veste]] ici mardi. Elle est trop petite. Est-ce que je peux l’[[échanger|echanger]] contre une [[taille|taille]] au-dessus ? »", "en": "“Hello, I bought this jacket here on Tuesday. It’s too small. Can I exchange it for the next size up?”", "zh": "“您好，我星期二在这儿买了这件外套。它太小了，能换大一码吗？”" },
+            { "fr": "« Oui, vous avez le [[ticket de caisse|ticket-de-caisse]] ? » « Oui, le voici. »", "en": "“Yes. Do you have the receipt?” “Yes, here it is.”", "zh": "“可以。您有购物小票吗？”“有，给您。”" }
+          ],
+          [
+            { "fr": "« Je n’ai plus de veste verte dans cette taille, mais j’ai le même modèle en bleu. Vous voulez l’[[essayer|essayer]] ? »", "en": "“I’m out of green jackets in that size, but I have the same style in blue. Would you like to try it on?”", "zh": "“这个尺码的绿色外套卖完了，不过同款还有蓝色。您想试穿吗？”" },
+            { "fr": "« Oui, merci. Où est la [[cabine d’essayage|cabine]] ? » « Au fond, à droite. »", "en": "“Yes, please. Where’s the fitting room?” “At the back, on the right.”", "zh": "“好的，谢谢。试衣间在哪儿？”“在最里面，右手边。”" }
+          ],
+          [
+            { "fr": "« La bleue me va bien. Est-ce qu’il y a une [[différence|difference]] de prix ? »", "en": "“The blue one fits me well. Is there a difference in price?”", "zh": "“蓝色这件很合身。价格有差别吗？”" },
+            { "fr": "« Non, c’est le même prix. » « Parfait, je la prends. Merci ! »", "en": "“No, it’s the same price.” “Great, I’ll take it. Thank you!”", "zh": "“不用，两件价格一样。”“太好了，那我就换这件。谢谢！”" }
+          ]
+        ]
+      },
+      "verbs": ["acheter", "pouvoir", "vouloir", "devoir", "prendre"],
+      "grammar": ["questions", "adjective-agreement", "negation"],
+      "selfCheck": [
+        {
+          "id": "exchange-details",
+          "prompt": { "en": "What does the customer take in the end, and do they pay extra? Answer in French.", "zh": "顾客最后换了哪件衣服？需要补差价吗？用法语回答。" },
+          "model": { "fr": "La personne prend la veste bleue, une taille au-dessus. Elle ne paie rien de plus.", "en": "The customer takes the blue jacket in the next size up. They don’t pay anything extra.", "zh": "顾客换了一件大一码的蓝色外套，不用补差价。" }
+        },
+        {
+          "id": "request-an-exchange",
+          "prompt": { "en": "Ask politely in French to exchange a black jacket for a smaller one. Mention that you have the receipt.", "zh": "用法语礼貌地提出，把黑色外套换成小一码的，并说明你有小票。" },
+          "model": { "fr": "Bonjour, j’ai le ticket de caisse. Est-ce que je peux échanger cette veste noire contre une taille en dessous, s’il vous plaît ?", "en": "Hello, I have the receipt. Could I exchange this black jacket for the next size down, please?", "zh": "您好，我有购物小票。请问这件黑色外套能换小一码吗？" }
+        }
+      ]
+    },
+    {
+      "id": "a2-07",
+      "number": 7,
+      "level": "A2",
+      "title": "Quel cours choisir ?",
+      "topic": { "en": "Choosing a course and explaining why", "zh": "选一门课并说明理由" },
+      "practises": {
+        "en": "Compare two short notices for time and cost, give a simple reason for a preference, and ask a follow-up question.",
+        "zh": "比较两则短通知的时间和费用，简单说明自己的选择，并提出一个后续问题。"
+      },
+      "words": [
+        {
+          "id": "debutant", "fr": "débutant", "pos": "noun", "article": "le", "gender": "m", "feminine": "débutante",
+          "meaning": { "en": "beginner", "zh": "初学者" },
+          "example": { "fr": "Le cours est ouvert aux débutants.", "en": "The class is open to beginners.", "zh": "这门课向初学者开放。" }
+        },
+        {
+          "id": "seance", "fr": "séance", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "session (of a class or activity)", "zh": "一次课；一场活动" },
+          "example": { "fr": "La séance dure une heure.", "en": "The session lasts one hour.", "zh": "这次课持续一个小时。" }
+        },
+        {
+          "id": "materiel", "fr": "matériel", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "equipment, supplies", "zh": "设备；所需物品或材料" },
+          "example": { "fr": "Le matériel est compris dans le prix.", "en": "Supplies are included in the price.", "zh": "费用已经包含材料。" }
+        },
+        {
+          "id": "inscription", "fr": "inscription", "pos": "noun", "article": "l'", "gender": "f",
+          "meaning": { "en": "registration, sign-up", "zh": "报名；登记" },
+          "example": { "fr": "L’inscription se fait à l’accueil.", "en": "You sign up at reception.", "zh": "请在接待处报名。" }
+        },
+        {
+          "id": "ca-me-dit", "fr": "ça me dit", "pos": "interj",
+          "meaning": { "en": "that sounds good to me (informal)", "zh": "我挺想去的；我感兴趣（口语）" },
+          "example": { "fr": "Un cours de dessin ? Ça me dit !", "en": "A drawing class? That sounds good to me!", "zh": "绘画课？我挺感兴趣！" }
+        },
+        {
+          "id": "emprunter", "fr": "emprunter", "pos": "verb",
+          "meaning": { "en": "to borrow", "zh": "借用" },
+          "example": { "fr": "Est-ce que je peux emprunter un appareil ?", "en": "Can I borrow a camera?", "zh": "我能借用一台相机吗？" }
+        },
+        {
+          "id": "parce-que", "fr": "parce que", "pos": "expr",
+          "meaning": { "en": "because", "zh": "因为" },
+          "example": { "fr": "Je choisis le samedi parce que je travaille le mercredi.", "en": "I’ll choose Saturday because I work on Wednesdays.", "zh": "我选星期六，因为我星期三要上班。" }
+        }
+      ],
+      "text": {
+        "title": "Quel cours choisir ?",
+        "paragraphs": [
+          [
+            { "fr": "Au centre de quartier : cours de dessin pour [[débutants|debutant]], mercredi à dix-huit heures. Quatre [[séances|seance]] pour vingt euros, [[matériel|materiel]] compris.", "en": "At the neighbourhood centre: beginners’ drawing class, Wednesday at six p.m. Four sessions for twenty euros, supplies included.", "zh": "社区中心：初级绘画课，星期三下午六点。四次课共二十欧元，包含材料。" },
+            { "fr": "Cours de photo pour débutants, samedi à dix heures. Deux séances pour douze euros. [[Inscription|inscription]] à l’accueil.", "en": "Beginners’ photography class, Saturday at ten a.m. Two sessions for twelve euros. Sign up at reception.", "zh": "初级摄影课，星期六上午十点。两次课共十二欧元。请在接待处报名。" }
+          ],
+          [
+            { "fr": "« Le dessin, [[ça me dit|ca-me-dit]] bien, mais je travaille le mercredi », dit Omar. « Je vais choisir la photo [[parce que|parce-que]] je suis libre le samedi. »", "en": "“I’d really like to do drawing, but I work on Wednesdays,” Omar says. “I’ll choose photography because I’m free on Saturdays.”", "zh": "奥马尔说：“我挺想学画画的，可我星期三要上班。我选摄影课吧，因为我星期六有空。”" }
+          ],
+          [
+            { "fr": "Omar écrit au centre : « Bonjour, je voudrais m’inscrire au cours de photo. Est-ce que je peux [[emprunter|emprunter]] un appareil sur place ? Merci. »", "en": "Omar writes to the centre: “Hello, I’d like to sign up for the photography class. Can I borrow a camera there? Thank you.”", "zh": "奥马尔给中心写信：“您好，我想报名参加摄影课。请问能在现场借一台相机吗？谢谢。”" }
+          ]
+        ]
+      },
+      "verbs": ["choisir", "pouvoir", "vouloir", "lire"],
+      "grammar": ["questions", "present-group2", "contractions"],
+      "selfCheck": [
+        {
+          "id": "choose-saturday-class",
+          "prompt": { "en": "What does Omar choose, why, and how much does the whole course cost? Answer in French.", "zh": "奥马尔选了什么课，为什么？整门课多少钱？用法语回答。" },
+          "model": { "fr": "Il choisit la photo parce qu’il est libre le samedi. Le cours coûte douze euros pour deux séances.", "en": "He chooses photography because he is free on Saturdays. The course costs twelve euros for two sessions.", "zh": "他选了摄影课，因为星期六有空。两次课共十二欧元。" }
+        },
+        {
+          "id": "explain-a-preference",
+          "prompt": { "en": "Choose one course for yourself. Give a reason and ask the centre one practical question in French.", "zh": "给自己选一门课。用法语说明理由，再向中心问一个实际问题。" },
+          "model": { "fr": "Je choisis le dessin parce que j’aime dessiner. Est-ce que je dois apporter quelque chose à la première séance ?", "en": "I’m choosing drawing because I like to draw. Do I need to bring anything to the first session?", "zh": "我选绘画课，因为我喜欢画画。第一次上课我需要带什么东西吗？" }
+        }
+      ]
+    },
+    {
+      "id": "b1-03",
+      "number": 3,
+      "level": "B1",
+      "title": "Le dernier train est supprimé",
+      "topic": { "en": "Finding another route after a cancellation", "zh": "列车取消后寻找替代路线" },
+      "practises": {
+        "en": "Explain an unexpected travel problem, weigh two alternatives against a deadline, and confirm the new route.",
+        "zh": "说明旅途中遇到的意外，结合时间限制权衡两个方案，并确认新的路线。"
+      },
+      "words": [
+        {
+          "id": "supprime", "fr": "supprimé", "pos": "adj", "feminine": "supprimée",
+          "meaning": { "en": "cancelled (of a service)", "zh": "取消的（指班次）" },
+          "example": { "fr": "Le dernier train est supprimé.", "en": "The last train is cancelled.", "zh": "末班列车取消了。" }
+        },
+        {
+          "id": "correspondance", "fr": "correspondance", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "connection, transfer", "zh": "换乘；接驳班次" },
+          "example": { "fr": "Nous avons dix minutes pour la correspondance.", "en": "We have ten minutes to make the connection.", "zh": "我们只有十分钟换乘。" }
+        },
+        {
+          "id": "car-de-remplacement", "fr": "car de remplacement", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "replacement coach or bus", "zh": "替代大巴；接驳车" },
+          "example": { "fr": "Le car de remplacement part devant la gare.", "en": "The replacement coach leaves from in front of the station.", "zh": "替代大巴从火车站门前出发。" }
+        },
+        {
+          "id": "detour", "fr": "détour", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "detour, indirect route", "zh": "绕行；绕路" },
+          "example": { "fr": "Le détour ajoute trente minutes au trajet.", "en": "The detour adds thirty minutes to the trip.", "zh": "绕行让路程多花三十分钟。" }
+        },
+        {
+          "id": "valable", "fr": "valable", "pos": "adj", "feminine": "valable",
+          "meaning": { "en": "valid, accepted for use", "zh": "有效的；可以使用的" },
+          "example": { "fr": "Ce billet est valable jusqu’à minuit.", "en": "This ticket is valid until midnight.", "zh": "这张票在午夜前有效。" }
+        },
+        {
+          "id": "sans-supplement", "fr": "sans supplément", "pos": "adv",
+          "meaning": { "en": "at no extra charge", "zh": "无需额外付费" },
+          "example": { "fr": "Vous pouvez changer de train sans supplément.", "en": "You can change trains at no extra charge.", "zh": "您可以改乘其他列车，不用加钱。" }
+        },
+        {
+          "id": "quai", "fr": "quai", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "platform (at a station)", "zh": "站台（火车站）" },
+          "example": { "fr": "Le train part du quai quatre.", "en": "The train leaves from platform four.", "zh": "列车从四号站台发车。" }
+        }
+      ],
+      "text": {
+        "title": "Le dernier train est supprimé",
+        "paragraphs": [
+          [
+            { "fr": "À la gare, une annonce indique que le dernier train direct pour Valmont est [[supprimé|supprime]]. Imani doit arriver avant vingt-trois heures, car son hébergement ferme à cette heure-là.", "en": "At the station, an announcement says the last direct train to Valmont is cancelled. Imani has to arrive before eleven p.m. because her accommodation closes then.", "zh": "在火车站，广播通知开往瓦尔蒙的最后一班直达列车取消。伊玛妮必须在晚上十一点前抵达，因为她住的地方那时关门。" },
+            { "fr": "Au guichet, elle demande : « Y a-t-il un autre moyen d’arriver à temps ? Ça ne me dérange pas s’il y a une [[correspondance|correspondance]]. »", "en": "At the ticket window she asks, “Is there another way to arrive on time? I don’t mind if I need to change trains.”", "zh": "她在售票窗口问：“还有别的办法按时到吗？需要换乘的话，我也可以。”" }
+          ],
+          [
+            { "fr": "L’agent lui propose un [[car de remplacement|car-de-remplacement]] à vingt et une heures. Il est direct, mais à cause d’un [[détour|detour]], il arrivera à vingt-trois heures vingt.", "en": "The agent offers her a replacement coach at nine p.m. It’s direct, but because of a detour, it won’t arrive until 11:20 p.m.", "zh": "工作人员建议她坐晚上九点的替代大巴。大巴直达，但因为要绕路，晚上十一点二十才到。" },
+            { "fr": "Il y a aussi un train à vingt et une heures quinze. Il faut changer à Belrive, mais l’arrivée est prévue à vingt-deux heures quarante.", "en": "There is also a train at 9:15 p.m. She has to change at Belrive, but the scheduled arrival is 10:40 p.m.", "zh": "还有一班晚上九点一刻的列车。需要在贝尔里夫换乘，但预计晚上十点四十到达。" }
+          ],
+          [
+            { "fr": "« Je préfère le train avec changement. Mon billet est-il toujours [[valable|valable]] ? » « Oui, [[sans supplément|sans-supplement]]. Le premier train part du [[quai|quai]] quatre. »", "en": "“I’d rather take the train with a change. Is my ticket still valid?” “Yes, at no extra charge. The first train leaves from platform four.”", "zh": "“我还是坐需要换乘的列车吧。原来的票还能用吗？”“能用，不用加钱。第一班车从四号站台出发。”" },
+            { "fr": "Imani répète l’heure et le numéro du quai avant de partir.", "en": "Imani repeats the time and platform number before she leaves.", "zh": "伊玛妮临走前复述了一遍发车时间和站台号码。" }
+          ]
+        ]
+      },
+      "verbs": ["devoir", "pouvoir", "prendre", "partir"],
+      "grammar": ["questions", "present-group3", "contractions"],
+      "selfCheck": [
+        {
+          "id": "weigh-two-routes",
+          "prompt": { "en": "Why doesn’t Imani take the direct coach? In French, compare both routes and mention her deadline.", "zh": "伊玛妮为什么不坐直达大巴？用法语比较两条路线，并说明她最晚要几点到。" },
+          "model": { "fr": "Elle doit arriver avant vingt-trois heures. Le car est direct, mais il arrive à vingt-trois heures vingt. Il faut changer de train à Belrive, mais l’arrivée à Valmont est prévue à vingt-deux heures quarante.", "en": "She has to arrive before eleven p.m. The coach is direct, but it arrives at 11:20 p.m. She has to change trains at Belrive, but the scheduled arrival in Valmont is 10:40 p.m.", "zh": "她必须在晚上十一点前到。大巴虽然直达，但十一点二十才到。坐火车需要在贝尔里夫换乘，但预计晚上十点四十到达瓦尔蒙。" }
+        },
+        {
+          "id": "confirm-the-route",
+          "prompt": { "en": "Confirm the departure details, change of train, and whether you need to pay more. Speak to the agent in French.", "zh": "用法语向工作人员确认出发时间和站台、换乘地点，以及要不要加钱。" },
+          "model": { "fr": "Si j’ai bien compris, je pars du quai quatre à vingt et une heures quinze et je change à Belrive. Je peux garder le même billet sans payer plus, c’est bien ça ?", "en": "If I’ve understood correctly, I leave from platform four at 9:15 p.m. and change at Belrive. I can use the same ticket without paying extra, is that right?", "zh": "如果我没理解错，我晚上九点一刻从四号站台出发，在贝尔里夫换乘。我可以用原来的票，不用加钱，对吗？" }
+        }
+      ]
+    },
+    {
+      "id": "b1-04",
+      "number": 4,
+      "level": "B1",
+      "title": "Un dimanche de plus à la médiathèque",
+      "topic": { "en": "Reading a local news brief and weighing the evidence", "zh": "读本地简讯并判断依据是否充分" },
+      "practises": {
+        "en": "Pick out a pilot programme’s key facts, distinguish a reported number from a viewpoint, and give a reasoned recommendation.",
+        "zh": "找出试点安排的关键信息，区分报道中的数字和个人观点，并给出有理由的建议。"
+      },
+      "words": [
+        {
+          "id": "mediatheque", "fr": "médiathèque", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "public media library", "zh": "多媒体图书馆" },
+          "example": { "fr": "La médiathèque prête aussi des films.", "en": "The media library lends out films too.", "zh": "多媒体图书馆也外借影片。" }
+        },
+        {
+          "id": "a-titre-dessai", "fr": "à titre d’essai", "pos": "adv",
+          "meaning": { "en": "on a trial basis", "zh": "作为试点；试行" },
+          "example": { "fr": "Le service ouvre le dimanche à titre d’essai.", "en": "The service is opening on Sundays on a trial basis.", "zh": "这项服务试行周日开放。" }
+        },
+        {
+          "id": "bilan", "fr": "bilan", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "assessment, review of results", "zh": "总结；成效评估" },
+          "example": { "fr": "On fera le bilan après trois mois.", "en": "We’ll review the results after three months.", "zh": "我们三个月后再总结成效。" }
+        },
+        {
+          "id": "frequentation", "fr": "fréquentation", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "attendance, visitor numbers", "zh": "到访情况；客流量" },
+          "example": { "fr": "La fréquentation varie selon le jour.", "en": "Visitor numbers vary depending on the day.", "zh": "到访人数因日期而异。" }
+        },
+        {
+          "id": "en-revanche", "fr": "en revanche", "pos": "adv",
+          "meaning": { "en": "however, on the other hand", "zh": "不过；另一方面" },
+          "example": { "fr": "La salle est grande. En revanche, elle est assez bruyante.", "en": "The room is big. On the other hand, it’s rather noisy.", "zh": "房间很大，不过有点吵。" }
+        },
+        {
+          "id": "renfort", "fr": "renfort", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "additional support or staff", "zh": "增援；额外人手" },
+          "example": { "fr": "L’équipe a besoin de renfort le week-end.", "en": "The team needs extra staff at weekends.", "zh": "团队周末需要额外人手。" }
+        },
+        {
+          "id": "maintenir", "fr": "maintenir", "pos": "verb",
+          "meaning": { "en": "to keep, continue (a service)", "zh": "维持；继续提供（服务）" },
+          "example": { "fr": "La ville veut maintenir ce service.", "en": "The town wants to keep this service running.", "zh": "市政府希望保留这项服务。" }
+        }
+      ],
+      "text": {
+        "title": "Un dimanche de plus à la médiathèque",
+        "paragraphs": [
+          [
+            { "fr": "La [[médiathèque|mediatheque]] du quartier ouvre le premier dimanche de chaque mois, de dix à treize heures, [[à titre d’essai|a-titre-dessai]]. L’expérience dure trois mois.", "en": "The neighbourhood media library is opening on the first Sunday of each month, from ten a.m. to one p.m., on a trial basis. The trial lasts three months.", "zh": "社区多媒体图书馆试行在每月第一个星期日开放，时间是上午十点到下午一点。试行期为三个月。" },
+            { "fr": "Lors des deux premières ouvertures, l’équipe a compté quarante-huit puis soixante-trois entrées. Le [[bilan|bilan]] est prévu après la troisième ouverture.", "en": "On the first two Sundays, the team counted forty-eight visits, then sixty-three. They plan to review the results after the third Sunday.", "zh": "前两次周日开放分别记录到四十八和六十三人次。团队计划在第三次开放后总结成效。" }
+          ],
+          [
+            { "fr": "Pour Yasmine, une habituée, le dimanche est plus pratique : elle travaille le samedi. [[En revanche|en-revanche]], un employé dit que l’équipe manque de temps pour ranger les livres après la fermeture.", "en": "For Yasmine, a regular visitor, Sunday is more convenient: she works on Saturdays. On the other hand, an employee says the team runs short of time to put books away after closing.", "zh": "常客亚斯明觉得星期日更方便，因为她星期六要上班。不过，一位员工说，团队闭馆后没有足够时间整理图书。" },
+            { "fr": "Selon lui, il faudrait du [[renfort|renfort]] si l’ouverture du dimanche devenait permanente.", "en": "In his view, they would need extra staff if Sunday openings became permanent.", "zh": "他认为，如果周日开放成为常态，就需要增加人手。" }
+          ],
+          [
+            { "fr": "La ville n’a pas encore décidé de [[maintenir|maintenir]] ces horaires. Elle veut comparer la [[fréquentation|frequentation]] des trois dimanches et demander aux employés combien de temps prend le rangement.", "en": "The town hasn’t yet decided whether to keep these hours. It wants to compare attendance across the three Sundays and ask employees how long putting books away takes.", "zh": "市政府尚未决定是否保留这个开放时段。它想比较三个星期日的到访情况，再问员工整理图书需要多长时间。" }
+          ]
+        ]
+      },
+      "verbs": ["lire", "faire", "vouloir", "devoir"],
+      "grammar": ["passe-compose", "negation", "contractions"],
+      "selfCheck": [
+        {
+          "id": "fact-and-view",
+          "prompt": { "en": "In French, state one measured fact and one person’s view from the news brief. Say whose view it is.", "zh": "用法语说出简讯里一个有数字依据的事实和一个人的观点，并说明是谁的观点。" },
+          "model": { "fr": "L’équipe a compté soixante-trois entrées le deuxième dimanche. Selon Yasmine, l’ouverture du dimanche est plus pratique, car elle travaille le samedi.", "en": "The team counted sixty-three visits on the second Sunday. In Yasmine’s view, Sunday opening is more convenient because she works on Saturdays.", "zh": "团队在第二个开放的星期日记录到六十三人次。亚斯明认为周日开放更方便，因为她星期六要上班。" }
+        },
+        {
+          "id": "make-a-recommendation",
+          "prompt": { "en": "In three French sentences, recommend what the town should do. Use one fact and name something it still needs to know.", "zh": "用三句法语向市政府提出建议。用一个事实支持你的建议，并指出还有什么需要了解。" },
+          "model": { "fr": "À mon avis, la ville devrait terminer l’essai avant de décider. Les entrées sont passées de quarante-huit à soixante-trois, mais deux dimanches ne suffisent pas. Il reste à savoir combien de temps l’équipe passe à ranger les livres.", "en": "In my opinion the town should finish the trial before deciding. Visits increased from forty-eight to sixty-three, but two Sundays aren’t enough. They still need to find out how much time the team spends putting books away.", "zh": "我认为市政府应该先完成试点再作决定。到访人次从四十八增至六十三，但仅凭两个星期日的数据还不够。还需要了解团队整理图书要花多长时间。" }
+        }
+      ]
+    },
+    {
+      "id": "b1-05",
+      "number": 5,
+      "level": "B1",
+      "title": "Un coin calme, mais pour qui ?",
+      "topic": { "en": "Negotiating how to share a room", "zh": "商量怎样共用一个房间" },
+      "practises": {
+        "en": "Identify each person’s needs, disagree without dismissing them, and offer a compromise both can try.",
+        "zh": "听懂双方的需求，有礼貌地表达不同意见，并提出一个双方都能尝试的折中方案。"
+      },
+      "words": [
+        {
+          "id": "salle-commune", "fr": "salle commune", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "common room, shared room", "zh": "公共活动室；共用房间" },
+          "example": { "fr": "La salle commune est ouverte à tout le groupe.", "en": "The common room is open to the whole group.", "zh": "公共活动室向整个小组开放。" }
+        },
+        {
+          "id": "se-concentrer", "fr": "se concentrer", "pos": "verb",
+          "meaning": { "en": "to concentrate, focus", "zh": "集中注意力" },
+          "example": { "fr": "J’ai du mal à me concentrer quand on parle.", "en": "I find it hard to concentrate when people are talking.", "zh": "有人说话时，我很难集中注意力。" }
+        },
+        {
+          "id": "a-voix-haute", "fr": "à voix haute", "pos": "adv",
+          "meaning": { "en": "out loud, aloud", "zh": "出声地；大声地" },
+          "example": { "fr": "Nous lisons le dialogue à voix haute.", "en": "We read the dialogue out loud.", "zh": "我们出声读这段对话。" }
+        },
+        {
+          "id": "creneau", "fr": "créneau", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "time slot", "zh": "时段；可用时间" },
+          "example": { "fr": "Il reste un créneau après dix-huit heures.", "en": "There’s one time slot left after six p.m.", "zh": "下午六点以后还剩一个时段。" }
+        },
+        {
+          "id": "a-condition-que", "fr": "à condition que", "pos": "expr",
+          "meaning": { "en": "provided that, on condition that", "zh": "前提是；只要" },
+          "example": { "fr": "D’accord, à condition que la salle reste propre.", "en": "All right, provided the room stays clean.", "zh": "可以，前提是房间保持整洁。" }
+        },
+        {
+          "id": "compromis", "fr": "compromis", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "compromise", "zh": "折中方案" },
+          "example": { "fr": "Cherchons un compromis qui convient à tout le monde.", "en": "Let’s look for a compromise that works for everyone.", "zh": "我们找一个大家都能接受的折中方案吧。" }
+        },
+        {
+          "id": "afficher", "fr": "afficher", "pos": "verb",
+          "meaning": { "en": "to put up, display (a notice)", "zh": "张贴；公示" },
+          "example": { "fr": "On affiche les horaires sur la porte.", "en": "We put the hours up on the door.", "zh": "我们把时间安排贴在门上。" }
+        }
+      ],
+      "text": {
+        "title": "Un coin calme, mais pour qui ?",
+        "paragraphs": [
+          [
+            { "fr": "Dans un centre de formation, deux groupes utilisent la même [[salle commune|salle-commune]]. Mina prépare un examen, mais elle n’arrive pas à [[se concentrer|se-concentrer]] quand d’autres personnes parlent.", "en": "At a training centre, two groups use the same common room. Mina is preparing for an exam, but she can’t concentrate when other people are talking.", "zh": "在一所培训中心，两个小组共用一间活动室。米娜在备考，可别人说话时，她没法集中注意力。" },
+            { "fr": "Rachid, lui, doit répéter une présentation [[à voix haute|a-voix-haute]] avec son groupe. Il ne peut pas le faire dans le couloir, où les gens passent sans arrêt.", "en": "Rachid, meanwhile, needs to practise a presentation out loud with his group. He can’t do it in the corridor, where people are constantly passing by.", "zh": "拉希德则需要和组员一起出声练习汇报。走廊里一直有人经过，没法在那里练。" }
+          ],
+          [
+            { "fr": "« Je comprends que vous ayez besoin de répéter, mais il nous faut un [[créneau|creneau]] sans bruit », dit Mina. « Le créneau de dix-sept à dix-huit heures vous irait pour le travail en groupe ? »", "en": "“I understand that you need to rehearse, but we need a quiet time slot,” Mina says. “Would five to six p.m. work for your group?”", "zh": "米娜说：“我理解你们需要排练，可我们也需要一段安静的时间。你们能在下午五点到六点做小组练习吗？”" },
+            { "fr": "« Oui, [[à condition que|a-condition-que]] la salle ne ferme pas avant dix-huit heures », répond Rachid.", "en": "“Yes, as long as the room doesn’t close before six,” Rachid replies.", "zh": "拉希德回答：“可以，前提是活动室六点前不关门。”" }
+          ],
+          [
+            { "fr": "Ils trouvent un [[compromis|compromis]] : travail au calme avant dix-sept heures et répétitions de dix-sept à dix-huit heures.", "en": "They reach a compromise: quiet work before five, and rehearsals from five to six.", "zh": "他们达成折中方案：五点前安静学习，五点到六点排练。" },
+            { "fr": "Ils vont [[afficher|afficher]] les horaires sur la porte et essayer cette solution pendant une semaine.", "en": "They’ll post the schedule on the door and try this arrangement for a week.", "zh": "他们打算把时间安排贴在门上，把这个方案试行一周。" }
+          ]
+        ]
+      },
+      "verbs": ["pouvoir", "devoir", "aller", "avoir"],
+      "grammar": ["questions", "negation", "present-group3"],
+      "selfCheck": [
+        {
+          "id": "explain-both-needs",
+          "prompt": { "en": "Summarise Mina’s and Rachid’s needs and their agreement in French without taking sides.", "zh": "用法语概括米娜和拉希德各自的需求和最终约定，不偏向任何一方。" },
+          "model": { "fr": "Mina a besoin de silence pour réviser. Rachid doit répéter avec son groupe. Ils se mettent d’accord pour partager la salle selon l’heure : silence avant dix-sept heures, répétitions ensuite.", "en": "Mina needs quiet to study. Rachid has to rehearse with his group. They agree to share the room by time: quiet before five, rehearsals afterwards.", "zh": "米娜需要安静复习，拉希德需要和组员排练。他们同意分时段使用房间：五点前保持安静，五点后排练。" }
+        },
+        {
+          "id": "offer-a-compromise",
+          "prompt": { "en": "The room must close at 5:30 p.m. Acknowledge both needs and propose a revised timetable in French.", "zh": "活动室必须在下午五点半关门。用法语表示你理解双方的需求，然后提出一个调整后的时间安排。" },
+          "model": { "fr": "Je comprends qu’il vous faut du calme et que le groupe doit répéter. Comme la salle ferme à dix-sept heures trente, on pourrait travailler en silence jusqu’à seize heures trente, puis laisser le groupe répéter une heure.", "en": "I understand you need quiet and that the group needs to rehearse. Since the room closes at 5:30 p.m., we could work quietly until 4:30, then let the group rehearse for an hour.", "zh": "我理解你需要安静，也知道小组要排练。活动室五点半关门，我们可以安静学习到四点半，然后让小组排练一小时。" }
+        }
+      ]
+    },
+    {
+      "id": "b1-06",
+      "number": 6,
+      "level": "B1",
+      "title": "Un guide pour les nouveaux",
+      "topic": { "en": "Pitching a practical project", "zh": "介绍一个实用的项目提案" },
+      "practises": {
+        "en": "Pitch a project in a logical order: explain the need, propose concrete steps, give a reason for a choice, and ask for help.",
+        "zh": "有条理地介绍项目：说明需求、提出具体步骤、解释选择的理由，并请求协助。"
+      },
+      "words": [
+        {
+          "id": "repere", "fr": "repère", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "point of reference; practical orientation cue", "zh": "参照点；帮助熟悉环境的信息" },
+          "example": { "fr": "Le plan donne des repères aux nouveaux élèves.", "en": "The map helps new students find their bearings.", "zh": "这张地图能帮助新生熟悉环境。" }
+        },
+        {
+          "id": "recueillir", "fr": "recueillir", "pos": "verb",
+          "meaning": { "en": "to collect, gather (information)", "zh": "收集（信息）" },
+          "example": { "fr": "Nous recueillons les questions les plus fréquentes.", "en": "We gather the most common questions.", "zh": "我们收集最常见的问题。" }
+        },
+        {
+          "id": "utile", "fr": "utile", "pos": "adj", "feminine": "utile",
+          "meaning": { "en": "useful", "zh": "有用的；实用的" },
+          "example": { "fr": "Cette liste est utile le premier jour.", "en": "This list is useful on the first day.", "zh": "这份清单第一天就能用上。" }
+        },
+        {
+          "id": "version-papier", "fr": "version papier", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "printed version, paper copy", "zh": "纸质版" },
+          "example": { "fr": "Une version papier est disponible à l’accueil.", "en": "A paper copy is available at reception.", "zh": "接待处备有纸质版。" }
+        },
+        {
+          "id": "mettre-a-jour", "fr": "mettre à jour", "pos": "verb",
+          "meaning": { "en": "to update", "zh": "更新" },
+          "example": { "fr": "Il faut mettre à jour les horaires chaque mois.", "en": "We need to update the hours every month.", "zh": "我们每个月都需要更新时间表。" }
+        },
+        {
+          "id": "relecture", "fr": "relecture", "pos": "noun", "article": "la", "gender": "f",
+          "meaning": { "en": "proofreading; checking a text", "zh": "校对；复核文字" },
+          "example": { "fr": "La relecture prend moins d’une heure.", "en": "Proofreading takes less than an hour.", "zh": "校对花不到一个小时。" }
+        },
+        {
+          "id": "delai", "fr": "délai", "pos": "noun", "article": "le", "gender": "m",
+          "meaning": { "en": "time allowed, timeframe", "zh": "期限；可用的时间" },
+          "example": { "fr": "Nous avons un délai de deux semaines.", "en": "We have two weeks to get it done.", "zh": "我们有两周时间完成。" }
+        }
+      ],
+      "text": {
+        "title": "Un guide pour les nouveaux",
+        "paragraphs": [
+          [
+            { "fr": "Bonjour à toutes et à tous. Quand je suis arrivée au centre de formation, je ne savais ni où manger ni à qui poser mes questions. Je propose donc un petit guide pour donner des [[repères|repere]] aux nouveaux élèves.", "en": "Hello everyone. When I arrived at the training centre, I didn’t know where to eat or who to go to with my questions. So I’m proposing a short guide to help new students find their bearings.", "zh": "大家好。我刚到培训中心时，不知道去哪儿吃饭，也不知道有问题该问谁。所以我建议做一份小指南，帮助新生熟悉环境。" },
+            { "fr": "Notre but n’est pas de tout expliquer : il faut surtout répondre aux questions de la première semaine.", "en": "Our goal isn’t to explain everything: what matters most is answering first-week questions.", "zh": "我们不打算把所有事情都讲一遍，重点是解答新生第一周会遇到的问题。" }
+          ],
+          [
+            { "fr": "D’abord, nous allons [[recueillir|recueillir]] les questions des élèves. Ensuite, nous choisirons les réponses les plus [[utiles|utile]] et nous ajouterons un petit plan.", "en": "First, we’ll collect questions from students. Then we’ll choose the most useful answers and add a small map.", "zh": "我们先收集学生的问题，然后挑出最实用的答案，再加一张小地图。" },
+            { "fr": "Une [[version papier|version-papier]] à l’accueil aiderait les personnes qui n’ont pas encore accès au site. La version en ligne, elle, sera plus facile à [[mettre à jour|mettre-a-jour]].", "en": "A printed copy at reception would help people who don’t have access to the site yet. The online version, on the other hand, will be easier to update.", "zh": "在接待处放一份纸质版，对还不能访问网站的人有帮助。线上版则更容易更新。" }
+          ],
+          [
+            { "fr": "Le [[délai|delai]] est court : les nouveaux arrivent dans deux semaines. Qui peut participer à la [[relecture|relecture]] jeudi ? Si nous avons deux volontaires, nous pourrons déposer les premiers exemplaires lundi.", "en": "We don’t have much time: the new students arrive in two weeks. Who can help with proofreading on Thursday? If we have two volunteers, we’ll be able to put out the first copies on Monday.", "zh": "时间很紧：新生两周后就到了。谁能在星期四帮忙校对？如果有两位志愿者，我们就能在星期一把第一批纸质指南放到接待处。" }
+          ]
+        ]
+      },
+      "verbs": ["arriver", "choisir", "mettre", "pouvoir"],
+      "grammar": ["passe-compose", "negation", "questions"],
+      "selfCheck": [
+        {
+          "id": "outline-the-pitch",
+          "prompt": { "en": "Sum up the purpose, first step, and reason for keeping a printed version. Answer in French.", "zh": "用法语概括项目目的、第一步和保留纸质版的理由。" },
+          "model": { "fr": "Le guide doit aider les nouveaux à se repérer. D’abord, l’équipe va recueillir les questions. La version papier servira aux élèves qui n’ont pas encore accès au site.", "en": "The guide is meant to help new students find their bearings. First, the team will collect questions. The printed version will be useful to students who don’t yet have access to the site.", "zh": "这份指南是为了帮新生熟悉环境。团队首先会收集问题。纸质版方便还不能访问网站的学生使用。" }
+        },
+        {
+          "id": "pitch-a-project",
+          "prompt": { "en": "In four or five French sentences, pitch a project to help a new group. Name the problem, give two steps, explain one choice, and ask for a contribution.", "zh": "用四五句法语介绍一个帮助新成员的项目。说明问题、给出两个步骤、解释一项选择的理由，并向大家征求协助。" },
+          "model": { "fr": "Les nouveaux membres ont du mal à trouver le matériel. D’abord, nous allons noter où se trouve chaque objet. Ensuite, nous ferons un plan que nous laisserons près de la porte, pour qu’il soit visible dès l’entrée. Est-ce que quelqu’un peut vérifier le plan avec moi vendredi ?", "en": "New members have trouble finding the equipment. First we’ll note where each item is. Then we’ll make a map and leave it by the door, so it’s visible as soon as people come in. Can someone check the map with me on Friday?", "zh": "新成员不容易找到器材。我们先记下每件东西放在哪里，再画一张平面图贴在门边，让大家一进门就能看见。星期五有人能和我一起核对这张图吗？" }
+        }
+      ]
+    }
+  ]
+}
