@@ -1,0 +1,99 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Atelier français native text-only course pack (v1)",
+  "type": "object",
+  "required": ["format", "formatVersion", "id", "revision", "title", "author", "lessons", "paths"],
+  "properties": {
+    "format": { "const": "atelier-francais/course-pack" },
+    "formatVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/scopedID", "not": { "enum": ["original", "b1-starter", "companion"] } },
+    "revision": { "$ref": "#/$defs/integer", "minimum": 1 },
+    "title": { "$ref": "#/$defs/translation" },
+    "author": { "type": "string", "minLength": 1 },
+    "media": { "type": ["array", "null"], "maxItems": 0 },
+    "lessons": { "type": "array", "minItems": 1, "maxItems": 60, "items": { "$ref": "#/$defs/lesson" } },
+    "paths": { "type": "array", "minItems": 1, "maxItems": 12, "items": { "$ref": "#/$defs/path" } }
+  },
+  "$defs": {
+    "scopedID": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,46}[a-z0-9]$", "minLength": 2, "maxLength": 48 },
+    "integer": { "type": "integer", "minimum": -9223372036854775808, "maximum": 9223372036854775807 },
+    "translation": {
+      "type": "object",
+      "required": ["en", "zh"],
+      "properties": { "en": { "type": "string" }, "zh": { "type": "string" } }
+    },
+    "example": {
+      "type": "object",
+      "required": ["fr", "en", "zh"],
+      "properties": { "fr": { "type": "string" }, "en": { "type": "string" }, "zh": { "type": "string" } }
+    },
+    "word": {
+      "type": "object",
+      "required": ["id", "fr", "pos", "meaning", "example"],
+      "properties": {
+        "id": { "type": "string" },
+        "fr": { "type": "string", "minLength": 1 },
+        "pos": { "type": "string" },
+        "article": { "type": ["string", "null"] },
+        "gender": { "type": ["string", "null"] },
+        "feminine": { "type": ["string", "null"] },
+        "verb": { "type": ["string", "null"] },
+        "tags": { "type": ["array", "null"], "items": { "type": "string" } },
+        "meaning": {
+          "$ref": "#/$defs/translation",
+          "properties": { "en": { "minLength": 1 }, "zh": { "minLength": 1 } }
+        },
+        "example": { "$ref": "#/$defs/example" }
+      }
+    },
+    "lessonText": {
+      "type": "object",
+      "required": ["title", "paragraphs"],
+      "properties": {
+        "title": { "type": "string" },
+        "paragraphs": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "array", "items": { "$ref": "#/$defs/example" } }
+        }
+      }
+    },
+    "selfCheck": {
+      "type": "object",
+      "required": ["id", "prompt", "model"],
+      "properties": {
+        "id": { "type": "string" },
+        "prompt": { "$ref": "#/$defs/translation" },
+        "model": { "$ref": "#/$defs/example" }
+      }
+    },
+    "lesson": {
+      "type": "object",
+      "required": ["id", "level", "title", "topic", "words", "text", "verbs"],
+      "properties": {
+        "id": { "$ref": "#/$defs/scopedID" },
+        "level": { "enum": ["A1", "A2", "B1"] },
+        "number": { "anyOf": [{ "$ref": "#/$defs/integer" }, { "type": "null" }] },
+        "title": { "type": "string", "minLength": 1 },
+        "topic": { "$ref": "#/$defs/translation" },
+        "practises": { "anyOf": [{ "$ref": "#/$defs/translation" }, { "type": "null" }] },
+        "words": { "type": "array", "minItems": 1, "maxItems": 60, "items": { "$ref": "#/$defs/word" } },
+        "text": { "$ref": "#/$defs/lessonText" },
+        "verbs": { "type": "array", "items": { "type": "string" } },
+        "grammar": { "type": ["array", "null"], "items": { "type": "string" } },
+        "selfCheck": { "type": ["array", "null"], "items": { "$ref": "#/$defs/selfCheck" } }
+      }
+    },
+    "path": {
+      "type": "object",
+      "required": ["id", "label", "lessons"],
+      "properties": {
+        "id": { "type": "string" },
+        "label": { "$ref": "#/$defs/translation" },
+        "summary": { "anyOf": [{ "$ref": "#/$defs/translation" }, { "type": "null" }] },
+        "focus": { "anyOf": [{ "$ref": "#/$defs/translation" }, { "type": "null" }] },
+        "lessons": { "type": "array", "minItems": 1, "maxItems": 120, "items": { "type": "string" } }
+      }
+    }
+  }
+}
