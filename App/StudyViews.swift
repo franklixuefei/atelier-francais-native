@@ -341,6 +341,9 @@ struct TextsView: View {
 struct ReaderView: View {
     var daily: Bool
     var preview: Lesson? = nil
+    #if !os(macOS)
+    @Environment(\.colorScheme) private var colorScheme
+    #endif
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @State private var translation = false
@@ -382,9 +385,11 @@ struct ReaderView: View {
                         }
                         SpeechButtons(text: passage.plain, showsVoiceRecovery: false, style: .passage,
                                       target: PronunciationTarget(scope: playbackScope))
+                            .tint(.primary)
                         SettingsView.VoiceRecoveryNotice(showsRetry: needsVoiceRetry)
                         if !daily { Toggle(store.t("Show translations", "显示翻译"), isOn: $translation) }
-                        Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。")).font(.footnote).foregroundStyle(.secondary)
+                        Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。"))
+                            .font(.footnote)
                     }.id(-1)
                     ForEach(passage.excerpts.indices, id: \.self) { index in
                         ReadingExcerptView(passage: passage, index: index, scope: playbackScope,
@@ -453,8 +458,23 @@ struct ReaderView: View {
 
     @ViewBuilder private func completionActions(_ assignment: StudyAssignment) -> some View {
         Button(store.completed(activity) ? store.t("Undo mark as read", "取消已读标记") : store.t("Mark as read", "标记为已读")) { store.toggleRead(activity, in: assignment) }
+            #if os(macOS)
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            .tint(.primary)
+            .foregroundStyle(.primary)
+            #else
             .buttonStyle(.borderedProminent)
-        if daily { Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }.disabled(store.completed(.reading)) }
+            .tint(colorScheme == .dark ? .white : .black)
+            .foregroundStyle(colorScheme == .dark ? .black : .white)
+            #endif
+        if daily {
+            Button(store.t("Switch reading", "换一篇")) { store.switchReading(in: assignment) }
+                #if os(macOS)
+                .tint(.primary)
+                #endif
+                .disabled(store.completed(.reading))
+        }
     }
 
     private func stopReaderPlayback() {
@@ -471,6 +491,7 @@ struct ReaderView: View {
                 components.host = "lookup"
                 components.queryItems = [URLQueryItem(name: "id", value: word.id)]
                 rendered[range].link = components.url
+                rendered[range].swiftUI.foregroundColor = .primary
                 rendered[range].underlineStyle = .single
             }
             return rendered
@@ -504,10 +525,11 @@ private struct ReadingExcerptView: View {
         let rendered = active.map { linkedText.highlightingSpeech($0) } ?? linkedText
         VStack(alignment: .leading, spacing: 8) {
             Text(rendered).font(.title3).lineSpacing(7).textSelection(.enabled)
-            if let translation { Text(translation).foregroundStyle(.secondary) }
+            if let translation { Text(translation) }
             SpeechButtons(text: excerpt.plain, showsVoiceRecovery: false, style: .excerpt(listenTitle: listenTitle),
                           target: PronunciationTarget(scope: scope, excerpt: index),
                           isNarratingExcerpt: active != nil && speech.lastTarget?.excerpt == nil)
+                .tint(.primary)
         }
     }
 
