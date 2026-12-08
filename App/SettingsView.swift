@@ -29,8 +29,9 @@ struct SettingsView: View {
                     Text(store.t("Light", "浅色")).tag("light")
                     Text(store.t("Dark", "深色")).tag("dark")
                 }
-                Picker(store.t("Next study day's path", "下个学习日的路径"), selection: binding("pref/path", store.pathID)) {
-                    ForEach(store.availablePaths) { path in Text(path.label.text(store.language)).tag(path.id) }
+                Picker(store.t("Next study day's path", "下个学习日的路径"),
+                       selection: Binding(get: { store.pathID }, set: store.selectPath)) {
+                    ForEach(store.availablePaths) { path in Text(store.pathLabel(path)).tag(path.id) }
                 }
                 Text(store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。")).font(.footnote).foregroundStyle(.secondary)
             }

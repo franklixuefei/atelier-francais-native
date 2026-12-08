@@ -6,6 +6,7 @@ import AtelierSpeech
 @MainActor
 final class StudyStore: ObservableObject {
     @Published private(set) var curriculum: Curriculum?
+    private(set) var bundledCourses: BundledCourseCatalog?
     @Published private(set) var replica = Replica()
     @Published private(set) var plan: DayPlan?
     @Published private(set) var scope = "guest"
@@ -21,6 +22,7 @@ final class StudyStore: ObservableObject {
     private let defaults: UserDefaults
     private let now: () -> Date
     private static let quickStartKey = "quickStartOffered"
+    private static let officialPathKey = "pref/officialPath"
 
     init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init) {
         self.defaults = defaults
@@ -34,8 +36,11 @@ final class StudyStore: ObservableObject {
             defaults.object(forKey: Self.quickStartKey) == nil
         defaults.set(device, forKey: "replicaDevice")
         do {
-            curriculum = try Curriculum.load()
-            try activate("guest")
+            let legacy = try Curriculum.load()
+            curriculum = legacy
+            do { bundledCourses = try BundledCourseCatalog.load(legacy: legacy) }
+            catch { self.error = "Additional bundled courses could not be loaded: \(error.localizedDescription)" }
+            try activate("guest", initialOfficialPath: offersQuickStart ? bundledCourses?.defaultPathID : nil)
         } catch { self.error = error.localizedDescription }
     }
     func claimFirstLaunchWelcome() -> Bool {
@@ -59,6 +64,10 @@ final class StudyStore: ObservableObject {
     }
     private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
     func activate(_ newScope: String) throws {
+        try activate(newScope, initialOfficialPath: nil)
+    }
+
+    private func activate(_ newScope: String, initialOfficialPath: String?) throws {
         generation = UUID()
         writable = false
         plan = nil
@@ -66,12 +75,13 @@ final class StudyStore: ObservableObject {
         scope = newScope
         localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        if FileManager.default.fileExists(atPath: file.path) {
+        let existing = FileManager.default.fileExists(atPath: file.path)
+        if existing {
             replica = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
             try validate(replica)
         }
         writable = true
-        try ensureDay()
+        try ensureDay(initialOfficialPath: existing ? nil : initialOfficialPath)
     }
     private func validate(_ replica: Replica) throws {
         guard replica.entries.allSatisfy({ $0.key == $0.value.key && $0.value.stamp.counter >= 0 && $0.value.stamp.millis >= 0 && $0.key.utf8.count < 4096 }) else {
@@ -183,7 +193,7 @@ final class StudyStore: ObservableObject {
         replacement.prompts = StudyPlanner.prompts(current.lesson, count: conjugation)
         try state.set("\(prefix)/plan/\(replacement.id)", replacement, device: device)
         try state.set(PlanMarker.retired.key(prefix, current.id), true, device: device)
-        try state.set("\(prefix)/selected/\(current.date)", replacement.id, device: device)
+        try writeSelection(for: replacement, in: &state)
         try state.set(PlanMarker.replaces.key(prefix, replacement.id), current.id, device: device)
         // Browsing and choosing a passage carry no answers, so preserve them for the same lesson.
         for path in ["last", "reading", "readingSeed"] {
@@ -212,7 +222,13 @@ final class StudyStore: ObservableObject {
         localVoiceID = identifier
         defaults.set(identifier, forKey: "voice-\(Self.digest(scope))")
     }
-    var pathID: String { read("pref/path", fallback: "original/a1") }
+    var pathID: String {
+        let official: String? = read(Self.officialPathKey, fallback: nil)
+        if let official, bundledCourses?.paths.contains(where: { $0.id == official }) == true {
+            return official
+        }
+        return read("pref/path", fallback: "original/a1")
+    }
     var epoch: String { read("progress/epoch", fallback: "initial") }
     var prefix: String { "study/\(epoch)" }
     func t(_ en: String, _ zh: String) -> String { language == "zh" ? zh : en }
@@ -253,7 +269,8 @@ final class StudyStore: ObservableObject {
         // Keep local, started work open while receiving an offline alternative or retirement.
         let currentAssignment = assignment
         let date = plan?.date ?? studyDate
-        let preserveLocal = currentAssignment != nil && hasWork
+        let preserveLocal = currentAssignment != nil && hasWork &&
+            plan.map { !BundledCourseCatalog.owns($0.pathID) } == true
         try commit { state in
             state.merge(remote)
             // This pointer stays local to the profile. A merged selection can't move an open, started lesson.
@@ -278,7 +295,29 @@ final class StudyStore: ObservableObject {
         try data.write(to: directory.appendingPathComponent("base-\(Self.digest(scope)).json"), options: .atomic)
     }
     private var studyDate: String { StudyPlanner.dateKey(now()) }
+
+    private func officialSelectionKey(for date: String) -> String { "\(prefix)/officialSelection/\(date)" }
+
+    private func writeSelection(for plan: DayPlan, in state: inout Replica) throws {
+        let officialKey = officialSelectionKey(for: plan.date)
+        if BundledCourseCatalog.owns(plan.pathID) {
+            // An official plan may use legacy lesson IDs, but never replaces the synced day pointer.
+            try state.set(officialKey, plan.id, device: device)
+        } else {
+            state.entries.removeValue(forKey: officialKey)
+            try state.set("\(prefix)/selected/\(plan.date)", plan.id, device: device)
+        }
+    }
+
     private func refreshPlan(for date: String) {
+        let officialID: String? = read(officialSelectionKey(for: date), fallback: nil)
+        if let officialID,
+           let official: DayPlan = read("\(prefix)/plan/\(officialID)", fallback: Optional<DayPlan>.none),
+           official.date == date, BundledCourseCatalog.owns(official.pathID),
+           !isRetired(officialID) || hasRecordedWork(in: official) {
+            plan = withExtraWords(official)
+            return
+        }
         let retainedID: String? = read("\(prefix)/localSelection/\(date)", fallback: nil)
         if let retainedID,
            let current: DayPlan = read("\(prefix)/plan/\(retainedID)", fallback: Optional<DayPlan>.none),
@@ -331,25 +370,33 @@ final class StudyStore: ObservableObject {
         do {
             try commit {
                 let key = "\(prefix)/localSelection/\(selected.date)"
-                if isRetired(selected.id) {
+                if BundledCourseCatalog.owns(selected.pathID) {
+                    try writeSelection(for: selected, in: &$0)
+                } else if isRetired(selected.id) {
                     // Reopening preserved offline work is an explicit, device-local choice.
+                    $0.entries.removeValue(forKey: officialSelectionKey(for: selected.date))
                     try $0.set(key, selected.id, device: device)
                 } else {
                     $0.entries.removeValue(forKey: key)
-                    try $0.set("\(prefix)/selected/\(selected.date)", selected.id, device: device)
+                    try writeSelection(for: selected, in: &$0)
                 }
             }
         } catch { self.error = error.localizedDescription }
     }
-    func ensureDay(forceNew: Bool = false) throws {
+    func ensureDay() throws {
+        try ensureDay(initialOfficialPath: nil)
+    }
+
+    private func ensureDay(forceNew: Bool = false, initialOfficialPath: String? = nil) throws {
         let date = studyDate
         refreshPlan(for: date)
-        guard plan == nil, let curriculum else { return }
+        guard forceNew || plan == nil, let curriculum else { return }
         if !forceNew, let existing = todayAlternatives.first {
             selectPlan(existing)
             return
         }
-        guard let path = availablePaths.first(where: { $0.id == pathID }) else { throw ContentError.invalid }
+        let chosenPathID = initialOfficialPath ?? pathID
+        guard let path = availablePaths.first(where: { $0.id == chosenPathID }) else { throw ContentError.invalid }
         let position: PathPosition? = try replica.get("\(prefix)/position/\(path.id)")
         guard let lessonID = try StudyPlanner.nextLesson(path: path, position: position, date: date) else { return }
         guard let lesson = availableLessons.first(where: { $0.id == lessonID }) else { throw ContentError.invalid }
@@ -366,11 +413,34 @@ final class StudyStore: ObservableObject {
                               prompts: StudyPlanner.prompts(lesson, count: verbGoal),
                               vocabGoal: vocabGoal, verbGoal: verbGoal, reading: reading)
         try commit {
+            if let initialOfficialPath { try writePathPreference(initialOfficialPath, in: &$0) }
             try $0.set("\(prefix)/plan/\(id)", newPlan, device: device)
-            try $0.set("\(prefix)/selected/\(date)", id, device: device)
+            try writeSelection(for: newPlan, in: &$0)
             try $0.set("\(prefix)/position/\(path.id)", PathPosition(lessonID: lessonID, date: date), device: device)
         }
     }
+
+    func selectPath(_ id: String) {
+        do {
+            guard availablePaths.contains(where: { $0.id == id }) else { throw ContentError.invalid }
+            try commit { try writePathPreference(id, in: &$0) }
+        } catch { self.error = error.localizedDescription }
+    }
+
+    func pathLabel(_ path: LearningPath) -> String {
+        let label = path.label.text(language)
+        return replica.entries["course/path/\(path.id)"]?.value != nil ? t("\(label) (Imported)", "\(label)（导入）") : label
+    }
+
+    private func writePathPreference(_ id: String, in state: inout Replica) throws {
+        if BundledCourseCatalog.owns(id) {
+            try state.set(Self.officialPathKey, id, device: device)
+        } else {
+            state.entries.removeValue(forKey: Self.officialPathKey)
+            try state.set("pref/path", id, device: device)
+        }
+    }
+
     func start(path: LearningPath, at lessonID: String? = nil, today: Bool) {
         do {
             let date = studyDate
@@ -379,13 +449,17 @@ final class StudyStore: ObservableObject {
             }
             let first = lessonID ?? path.lessons[0]
             try commit {
-                try $0.set("pref/path", path.id, device: device)
+                try writePathPreference(path.id, in: &$0)
                 try $0.set("\(prefix)/position/\(path.id)", PathPosition(lessonID: first, date: nil), device: device)
                 if today {
-                    if let plan, plan.pathID != path.id {
+                    if let plan, plan.pathID != path.id,
+                       !BundledCourseCatalog.owns(path.id) || BundledCourseCatalog.owns(plan.pathID) {
                         try $0.set("\(prefix)/position/\(plan.pathID)", PathPosition(lessonID: plan.lesson.id, date: nil), device: device)
                     }
-                    $0.delete("\(prefix)/selected/\(date)", device: device)
+                    if !BundledCourseCatalog.owns(path.id) {
+                        $0.entries.removeValue(forKey: officialSelectionKey(for: date))
+                        $0.delete("\(prefix)/selected/\(date)", device: device)
+                    }
                 }
             }
             if today { try ensureDay(forceNew: true) }
@@ -536,13 +610,13 @@ final class StudyStore: ObservableObject {
                     paragraphs: [[Example(fr: record.notes, en: "Your notes, not a bundled textbook passage.", zh: "你的笔记，并非应用提供的教材课文。")]]),
                    verbs: ["etre", "avoir"], grammar: [], selfCheck: nil)
         }
-        return (curriculum?.lessons ?? []) + imported + companion
+        return (curriculum?.lessons ?? []) + (bundledCourses?.lessons ?? []) + imported + companion
     }
     var availablePaths: [LearningPath] {
         let imported: [LearningPath] = replica.entries.keys.filter { $0.hasPrefix("course/path/") }
             .compactMap { read($0, fallback: Optional<LearningPath>.none) }
         let companion = availableLessons.filter { $0.packId == "companion" }.map(\.id)
-        return (curriculum?.paths ?? []) + imported + (companion.isEmpty ? [] : [
+        return (bundledCourses?.paths ?? []) + (curriculum?.paths ?? []) + imported + (companion.isEmpty ? [] : [
             LearningPath(id: "companion", label: Translation(en: "你好法语 companion", zh: "你好法语伴学"),
                          summary: Translation(en: "Only the references and words you entered.", zh: "仅包含你添加的参考和词汇。"), lessons: companion)
         ])
