@@ -70,6 +70,11 @@ struct QuickStartView: View {
 
     private var introduction: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if onStart != nil {
+                WelcomeCatArtwork()
+                    .frame(width: 156, height: 156)
+                    .padding(.bottom, 4)
+            }
             Text(onStart == nil ? store.t("How to use Atelier", "如何使用 Atelier") :
                     store.t("Welcome to Atelier", "欢迎使用 Atelier"))
                 .font(.largeTitle.weight(.semibold))
@@ -81,7 +86,6 @@ struct QuickStartView: View {
             }
         }
     }
-
     private func guideStep<Sample: View, Explanation: View>(_ number: Int, _ title: String,
         @ViewBuilder sample: () -> Sample, @ViewBuilder explanation: () -> Explanation) -> some View {
         VStack(alignment: .leading, spacing: 12) {

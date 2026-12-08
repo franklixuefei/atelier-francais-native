@@ -8,8 +8,8 @@ let package = Package(
     dependencies: [.package(path: "Modules/AtelierCloud"), .package(path: "Modules/AtelierSpeech")],
     targets: [
         .target(name: "AtelierCore", dependencies: [.product(name: "AtelierCloud", package: "AtelierCloud"), .product(name: "AtelierSpeech", package: "AtelierSpeech")], path: "App",
-                exclude: ["AtelierApp.swift", "StudyViews.swift", "LibraryViews.swift", "SettingsView.swift", "QuickStartView.swift", "Assets.xcassets", "PrivacyInfo.xcprivacy", "iOS.entitlements", "macOS.entitlements"],
-                sources: ["Core/Content.swift", "Core/BundledCourseCatalog.swift", "Core/StudyState.swift", "Core/ReadingEngine.swift", "Core/ReadingText.swift", "Core/QuickStartSample.swift", "CloudProjection.swift", "StudyStore.swift", "CourseImport.swift", "AccountController.swift", "AppSpeechPolicy.swift"],
+                exclude: ["AtelierApp.swift", "StudyViews.swift", "LibraryViews.swift", "SettingsView.swift", "QuickStartView.swift", "LaunchIntroView.swift", "Assets.xcassets", "PrivacyInfo.xcprivacy", "iOS.entitlements", "macOS.entitlements"],
+                sources: ["Core/Content.swift", "Core/BundledCourseCatalog.swift", "Core/StudyState.swift", "Core/ReadingEngine.swift", "Core/ReadingText.swift", "Core/QuickStartSample.swift", "Core/WelcomeCatReveal.swift", "CloudProjection.swift", "StudyStore.swift", "CourseImport.swift", "AccountController.swift", "AppSpeechPolicy.swift"],
                 resources: [.process("Core/Resources"), .process("Resources")]),
         .testTarget(name: "AtelierCoreTests", dependencies: [.target(name: "AtelierCore"), .product(name: "AtelierCloud", package: "AtelierCloud"), .product(name: "AtelierSpeech", package: "AtelierSpeech")], path: "Tests")
     ]

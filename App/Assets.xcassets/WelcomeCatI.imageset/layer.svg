@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <g id="motif">
+    <g id="hand-lettered-word" transform="translate(22.11 -19.64) scale(.995)" fill="#1054C1" aria-label="frAnçAis">
+      <g id="letter-i" transform="translate(901 166) scale(.98 1.05) rotate(19 13 48)" stroke="#1054C1" stroke-width="4" stroke-linejoin="round">
+        <path d="M 2,37 C 1,23 25,21 26,36 L 27,78 C 27,93 4,94 3,79 Z" />
+        <path transform="translate(0 -6)" d="M 1,10 C 0,3 7,-2 14,-2 C 21,-2 27,4 27,11 C 26,18 20,22 13,22 C 6,21 1,18 1,10 Z" />
+      </g>
+    </g>
+  </g>
+</svg>

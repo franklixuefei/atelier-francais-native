@@ -14,6 +14,7 @@ struct AtelierApp: App {
     @State private var pronunciation = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load())
     @StateObject private var account = AccountController()
     @State private var appliedVoice: String?
+    @State private var launchIntro = LaunchIntroClaim()
 
     var body: some SwiftUI.Scene {
         studyWindow
@@ -27,7 +28,7 @@ struct AtelierApp: App {
     }
 
     private var studyWindow: some SwiftUI.Scene {
-        WindowGroup { studyEnvironment(RootView()) }
+        WindowGroup { studyEnvironment(RootView(launchIntro: launchIntro)) }
         #if os(macOS)
         .defaultSize(width: 1060, height: 760)
         #endif
@@ -168,10 +169,16 @@ extension EnvironmentValues {
 }
 
 struct RootView: View {
+    let launchIntro: LaunchIntroClaim
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @EnvironmentObject private var account: AccountController
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @State private var appeared = false
+    @State private var showingLaunchIntro = false
+    @State private var welcomeReady = false
     @State private var selected: Destination? = .today
     @State private var search = false
     @State private var showingWelcome = false
@@ -209,6 +216,18 @@ struct RootView: View {
                     }
                 }
                 #endif
+            }
+        }
+        .disabled(showingLaunchIntro && animatesLaunchIntro)
+        .accessibilityHidden(showingLaunchIntro && animatesLaunchIntro)
+        #if os(macOS)
+        .toolbar(showingLaunchIntro ? .hidden : .automatic, for: .windowToolbar)
+        #endif
+        .overlay {
+            if showingLaunchIntro {
+                LaunchIntroView(animated: animatesLaunchIntro, skipLabel: store.t("Skip", "跳过"),
+                                dismiss: finishLaunchIntro)
+                    .transition(.identity)
             }
         }
         .modifier(StudyErrorAlert(enabled: presentsRootErrors))
@@ -255,11 +274,16 @@ struct RootView: View {
                 Task { await account.refresh() }
             } else { speech.stop() }
         }
+        .onAppear {
+            if launchIntro.claim() { showingLaunchIntro = true }
+            appeared = true
+            showFirstLaunchWelcome()
+        }
         .task {
             await account.attach(store) {
-                if !Task.isCancelled, presentsRootErrors, store.claimFirstLaunchWelcome() {
-                    showingWelcome = true
-                }
+                guard !Task.isCancelled else { return }
+                welcomeReady = true
+                showFirstLaunchWelcome()
             }
         }
         .onChange(of: store.replica.entries) { _, _ in account.schedule() }
@@ -298,10 +322,24 @@ struct RootView: View {
 
     private var presentsRootErrors: Bool {
         #if os(iOS)
-        !search && !showingSettings && !showingWelcome
+        !showingLaunchIntro && !search && !showingSettings && !showingWelcome
         #else
-        !search && !showingWelcome
+        !showingLaunchIntro && !search && !showingWelcome
         #endif
+    }
+
+    private var animatesLaunchIntro: Bool { !reduceMotion && !voiceOver }
+
+    private func finishLaunchIntro() {
+        guard showingLaunchIntro else { return }
+        showingLaunchIntro = false
+        showFirstLaunchWelcome()
+    }
+
+    private func showFirstLaunchWelcome() {
+        guard appeared, welcomeReady, presentsRootErrors else { return }
+        welcomeReady = false
+        if store.claimFirstLaunchWelcome() { showingWelcome = true }
     }
 
     private var welcomeUsesSidebar: Bool {
