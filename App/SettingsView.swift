@@ -43,6 +43,9 @@ struct SettingsView: View {
                 Text(store.t("New goals apply today if you haven’t started studying, otherwise on your next study day. Each lesson uses only its own words and forms.",
                              "尚未开始学习时，目标今日生效；否则下个学习日生效。每课只分配该课已有的单词和动词变位。"))
             }
+            #if os(macOS)
+            .controlSize(.large)
+            #endif
             Section(store.t("Native French pronunciation", "原生法语发音")) {
                 HStack {
                     Text(store.t("Requested playback speed", "请求的朗读速度"))
@@ -56,11 +59,17 @@ struct SettingsView: View {
                     Text(store.t("Device voice preview", "设备语音试听")).font(.headline)
                     SpeechButtons(text: StudyStore.deviceVoicePreview, showsVoiceRecovery: false)
                 }
+                #if os(macOS)
+                .padding(.vertical, 6)
+                #endif
                 Text(store.t("Recorded words use their original speaker. Other prompts use an installed French voice.",
                              "有录音的单词使用原录音者的声音；其他内容使用已安装的法语语音。"))
                     .font(.footnote).foregroundStyle(.secondary)
                 Text(store.t("Your device voice choice stays on this device. Neither playback source needs a microphone or network.", "设备语音选择仅保存在本机。两种发音来源均不需要麦克风或网络。")).font(.footnote).foregroundStyle(.secondary)
             }
+            #if os(macOS)
+            .controlSize(.large)
+            #endif
             Section(store.t("Recording credits", "录音鸣谢")) {
                 Text(FrenchPronunciation.recordingCredits).font(.footnote).textSelection(.enabled)
             }

@@ -1132,21 +1132,27 @@ struct WordDetail: View {
     var body: some View {
         let wordTarget = PronunciationTarget(scope: playbackScope, excerpt: 0)
         let exampleTarget = PronunciationTarget(scope: playbackScope, excerpt: 1)
+        let meaning = Text(word.meaning.text(store.language)).font(.title3)
+        let grammar = Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+        let example = Text(highlighted(word.example.plain, target: exampleTarget)).font(.title3).textSelection(.enabled)
+        let translation = Text(word.example.translation(store.language)).foregroundStyle(.secondary)
         List {
             Section {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(highlighted(word.prompt, target: wordTarget)).font(.largeTitle.weight(.semibold))
-                    if let ipa = store.curriculum?.ipa(for: word) {
-                        Text(verbatim: ipa)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .accessibilityLabel(Text(verbatim: store.t("Pronunciation (IPA): \(ipa)", "发音（国际音标）：\(ipa)")))
+                #if os(macOS)
+                VStack(alignment: .leading, spacing: 10) {
+                    wordHeading(target: wordTarget)
+                    VStack(alignment: .leading, spacing: 4) {
+                        meaning
+                        grammar
                     }
                 }
-                .textSelection(.enabled)
-                Text(word.meaning.text(store.language)).font(.title3)
-                Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 8)
+                #else
+                wordHeading(target: wordTarget)
+                meaning
+                grammar
+                #endif
                 if let dismissWordCardHint {
                     VStack(alignment: .leading, spacing: 6) {
                         Text(store.t("Use Listen to hear the word when audio is available. Reviewed · Next counts it toward Today and moves on.",
@@ -1163,16 +1169,49 @@ struct WordDetail: View {
                           systemImage: store.isSaved(word) ? "bookmark.fill" : "bookmark")
                 }
             }
+            #if os(macOS)
+            .controlSize(.large)
+            #endif
             Section(store.t("Example", "例句")) {
-                Text(highlighted(word.example.plain, target: exampleTarget)).font(.title3).textSelection(.enabled)
-                Text(word.example.translation(store.language)).foregroundStyle(.secondary)
+                #if os(macOS)
+                VStack(alignment: .leading, spacing: 6) {
+                    example
+                    translation
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.vertical, 8)
+                #else
+                example
+                translation
+                #endif
                 SpeechButtons(text: word.example.plain, target: exampleTarget)
             }
-        }.navigationTitle(word.fr)
-            .pronunciationToolbar()
-            .onChange(of: word) { _, _ in
-                if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+            #if os(macOS)
+            .controlSize(.large)
+            #endif
+        }
+        #if os(macOS)
+        .studyLibraryMeasure()
+        #endif
+        .navigationTitle(word.fr)
+        .pronunciationToolbar()
+        .onChange(of: word) { _, _ in
+            if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+        }
+    }
+
+    private func wordHeading(target: PronunciationTarget) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(highlighted(word.prompt, target: target)).font(.largeTitle.weight(.semibold))
+            if let ipa = store.curriculum?.ipa(for: word) {
+                Text(verbatim: ipa)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(Text(verbatim: store.t("Pronunciation (IPA): \(ipa)", "发音（国际音标）：\(ipa)")))
             }
+        }
+        .textSelection(.enabled)
     }
 
     private func highlighted(_ text: String, target: PronunciationTarget) -> AttributedString {
@@ -1195,29 +1234,45 @@ struct DailyWordView: View {
             VStack(spacing: 0) {
                 WordDetail(word: plan.words[current], dismissWordCardHint: showsQuickStartHint && !dismissedQuickStartHint
                     ? { dismissedQuickStartHint = true } : nil)
-                HStack {
-                    Button(store.t("Previous", "上一个")) { index = max(0, current - 1) }.disabled(current == 0)
-                    Spacer()
-                    Text("\(current + 1) / \(plan.words.count)").monospacedDigit()
-                    Spacer()
-                    Button(store.t("Reviewed · Next", "已复习 · 下一个")) {
-                        guard store.isCurrent(assignment) else { return }
-                        store.review(plan.words[current], in: assignment)
-                        dismissedQuickStartHint = true
-                        index = min(current + 1, plan.words.count - 1)
-                    }.buttonStyle(.borderedProminent)
-                }.padding()
-                if store.completed(.vocab) {
-                    Text(store.t("Vocabulary complete", "单词学习已完成")).padding(.bottom)
+                #if os(macOS)
+                VStack(spacing: 0) {
+                    cardFooter(plan: plan, assignment: assignment, current: current)
                 }
-                if !plan.remainingWords.isEmpty {
-                    LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding([.horizontal, .bottom])
-                }
+                .controlSize(.large)
+                .frame(maxWidth: StudyLibraryMeasure.maximumWidth)
+                .frame(maxWidth: .infinity)
+                #else
+                cardFooter(plan: plan, assignment: assignment, current: current)
+                #endif
             }
             .id(plan.id)
         } else { NoDayView() }
+    }
+
+    @ViewBuilder private func cardFooter(plan: DayPlan, assignment: StudyAssignment, current: Int) -> some View {
+        let previous = Button(store.t("Previous", "上一个")) { index = max(0, current - 1) }.disabled(current == 0)
+        let count = Text("\(current + 1) / \(plan.words.count)").monospacedDigit()
+        let next = Button(store.t("Reviewed · Next", "已复习 · 下一个")) {
+            guard store.isCurrent(assignment) else { return }
+            store.review(plan.words[current], in: assignment)
+            dismissedQuickStartHint = true
+            index = min(current + 1, plan.words.count - 1)
+        }.buttonStyle(.borderedProminent)
+        #if os(macOS)
+        macStudyActionRow { previous; count; next }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding()
+        #else
+        HStack { previous; Spacer(); count; Spacer(); next }.padding()
+        #endif
+        if store.completed(.vocab) {
+            Text(store.t("Vocabulary complete", "单词学习已完成")).padding(.bottom)
+        }
+        if !plan.remainingWords.isEmpty {
+            LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.horizontal, .bottom])
+        }
     }
 }
 struct NoDayView: View {
