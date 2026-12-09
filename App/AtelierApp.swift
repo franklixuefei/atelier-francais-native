@@ -601,6 +601,7 @@ struct RootView: View {
 }
 struct TodayView: View {
     @EnvironmentObject private var store: StudyStore
+    @EnvironmentObject private var account: AccountController
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.colorScheme) private var colorScheme
     var body: some View {
@@ -628,7 +629,9 @@ struct TodayView: View {
                 let alternatives = store.todayAlternatives
                 if alternatives.count > 1 {
                     VStack(alignment: .leading, spacing: 12) {
-                        Text(store.t("Plans created offline on other devices", "其他设备离线创建的计划")).font(.headline)
+                        Text(account.configured
+                             ? store.t("Plans created offline on other devices", "其他设备离线创建的计划")
+                             : store.t("Other study plans", "其他学习计划")).font(.headline)
                         Text(store.t("Both plans and their answers are preserved. Choose the one to continue; answers never transfer to a different lesson.",
                                      "两个计划及其答案都已保留。选择继续的计划；答案不会套用到其他课程。")).font(.footnote)
                         ForEach(alternatives) { other in
@@ -668,7 +671,9 @@ struct TodayView: View {
             Text(store.t("Missed days advance one lesson, not one lesson per missed date.",
                          "跳过多日也只前进一课。"))
                 .font(.footnote).foregroundStyle(.secondary)
-            Text(store.syncMessage).font(.footnote).foregroundStyle(.secondary)
+            if account.configured {
+                Text(store.syncMessage).font(.footnote).foregroundStyle(.secondary)
+            }
             }
             .padding(geometry.size.width > 700 ? 36 : 24)
             .frame(maxWidth: 1120, alignment: .leading)

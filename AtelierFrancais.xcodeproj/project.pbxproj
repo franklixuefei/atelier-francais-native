@@ -70,6 +70,7 @@
             CODE_SIGN_STYLE = Automatic;
             CODE_SIGN_ENTITLEMENTS = "$(ATELIER_ENTITLEMENTS)";
             ATELIER_ENTITLEMENTS = "";
+            "ATELIER_ENTITLEMENTS[sdk=macosx*]" = "AtelierFrancais.xcodeproj/macOS-Local.entitlements";
             ATELIER_CLOUD_ENABLED = NO;
             ATELIER_CLOUD_CONTAINER = "iCloud.com.franklixuefei.AtelierFrancais";
             "DEBUG_INFORMATION_FORMAT[sdk=macosx*]" = "dwarf-with-dsym";
