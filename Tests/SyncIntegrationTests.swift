@@ -82,6 +82,30 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func failNextWrite(with failure: CloudFailure) { writeFailure = failure }
 }
 final class SyncIntegrationTests: XCTestCase {
+    @MainActor func testCloudOffStartupUsesGuestStudyWithoutLoadingAppleIdentity() async throws {
+        let suite = "AtelierLocalOnly-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
+        let plan = try XCTUnwrap(store.plan)
+        let account = AccountController(configured: false, loadSavedIdentity: {
+            XCTFail("Cloud-off startup should not access Apple identity")
+            return nil
+        })
+
+        var guestReady = false
+        await account.attach(store) { guestReady = true }
+
+        XCTAssertTrue(guestReady)
+        XCTAssertEqual(store.scope, "guest")
+        XCTAssertEqual(store.plan, plan)
+        XCTAssertNil(store.error)
+    }
+
     @MainActor func testNetworkFailureWithRetryAfterKeepsOfflineEditAndReportsPending() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOffline-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
