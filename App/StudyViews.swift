@@ -385,7 +385,9 @@ struct ReaderView: View {
                         }
                         SpeechButtons(text: passage.plain, showsVoiceRecovery: false, style: .passage,
                                       target: PronunciationTarget(scope: playbackScope))
+                            #if os(macOS)
                             .tint(.primary)
+                            #endif
                         SettingsView.VoiceRecoveryNotice(showsRetry: needsVoiceRetry)
                         if !daily { Toggle(store.t("Show translations", "显示翻译"), isOn: $translation) }
                         Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。"))
@@ -529,7 +531,9 @@ private struct ReadingExcerptView: View {
             SpeechButtons(text: excerpt.plain, showsVoiceRecovery: false, style: .excerpt(listenTitle: listenTitle),
                           target: PronunciationTarget(scope: scope, excerpt: index),
                           isNarratingExcerpt: active != nil && speech.lastTarget?.excerpt == nil)
+                #if os(macOS)
                 .tint(.primary)
+                #endif
         }
     }
 

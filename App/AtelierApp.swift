@@ -916,6 +916,13 @@ struct SpeechButtons: View {
         case excerpt(listenTitle: String)
     }
 
+    #if os(iOS)
+    // The normal system blue falls below text contrast on the bordered button's fill.
+    private static let playbackTint = Color(uiColor: UIColor { traits in
+        UIColor.systemBlue.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    })
+    #endif
+
     let text: String
     var concealsSource = false
     var showsVoiceRecovery = true
@@ -943,6 +950,9 @@ struct SpeechButtons: View {
                     HStack { playbackButton; audioOptions }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 4) { playbackButton; audioOptions }
                 }
+                #if os(iOS)
+                .tint(Self.playbackTint)
+                #endif
             case .excerpt:
                 HStack(spacing: 4) {
                     playbackButton
@@ -951,6 +961,9 @@ struct SpeechButtons: View {
                             .accessibilityHidden(true)
                     }
                 }
+                #if os(iOS)
+                .tint(Self.playbackTint)
+                #endif
             }
             if canPlay, matchesLast, case .failed(let failure) = speech.playbackState {
                 Text(concealsSource ? store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。") : errorMessage(failure))
