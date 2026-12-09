@@ -3,6 +3,7 @@ import AtelierSpeech
 
 struct SettingsView: View {
     @EnvironmentObject private var store: StudyStore
+    @EnvironmentObject private var account: AccountController
     @Environment(FrenchPronunciation.self) private var speech
     @State private var resetting = false
     @State private var exporting = false
@@ -75,10 +76,11 @@ struct SettingsView: View {
             }
             AccountSettingsView()
             Section(store.t("Your data", "你的数据")) {
-                Button(store.t("Export this profile's study backup", "导出此档案的学习备份")) { exporting = true }
+                Button(account.configured
+                       ? store.t("Export this profile's study backup", "导出此档案的学习备份")
+                       : store.t("Export study backup", "导出学习备份")) { exporting = true }
                 Button(store.t("Reset study progress", "重置学习进度"), role: .destructive) { resetting = true }
-                Text(store.t("Reset removes the active study history, drills, mistakes and readings from view; saved words, lookups, imported courses, companion records, grammar references and preferences remain. An epoch prevents old offline work from returning after sync.",
-                             "重置会清除当前可见的学习历史、练习、错误和阅读；保留收藏、查词、课程包、伴学记录、语法参考和偏好设置。新的进度纪元会防止旧离线进度在同步后恢复。"))
+                Text(resetExplanation)
                     .font(.footnote).foregroundStyle(.secondary)
             }
             Section(store.t("Native-port limits", "原生版本限制")) {
@@ -96,7 +98,10 @@ struct SettingsView: View {
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
         .onDisappear { speech.stop() }
-        .confirmationDialog(store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。"), isPresented: $resetting, titleVisibility: .visible) {
+        .confirmationDialog(account.configured
+                            ? store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。")
+                            : store.t("Reset study progress? Saved words and preferences stay.", "重置学习进度？保留收藏词汇和偏好。"),
+                            isPresented: $resetting, titleVisibility: .visible) {
             Button(store.t("Reset progress", "重置进度"), role: .destructive) { store.resetProgress() }
             Button(store.t("Cancel", "取消"), role: .cancel) { resetting = false }
         }
@@ -107,6 +112,14 @@ struct SettingsView: View {
     var backup: JSONDocument<Replica> { JSONDocument(value: store.replica) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
+    }
+
+    private var resetExplanation: String {
+        let local = store.t("Reset removes the active study history, drills, mistakes and readings from view; saved words, lookups, imported courses, companion records, grammar references and preferences remain.",
+                            "重置会清除当前可见的学习历史、练习、错误和阅读；保留收藏、查词、课程包、伴学记录、语法参考和偏好设置。")
+        return account.configured
+            ? local + store.t(" An epoch prevents old offline work from returning after sync.", "新的进度纪元会防止旧离线进度在同步后恢复。")
+            : local
     }
 
     private var hasGoalDraft: Bool { vocabulary != nil || conjugation != nil }
