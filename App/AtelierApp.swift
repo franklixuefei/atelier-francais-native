@@ -1106,10 +1106,22 @@ private extension View {
 
 struct SpeechSpeedPicker: View {
     @EnvironmentObject private var store: StudyStore
+    @Environment(FrenchPronunciation.self) private var speech
+
+    private var timingHint: String {
+        if speech.playbackSource == .humanRecording, speech.playbackState == .speaking {
+            return store.t("Changes the speed of the current recording.", "立即更改当前录音的播放速度。")
+        }
+        return store.t("Applies to the next Listen or Replay.", "应用于下一次朗读或重播。")
+    }
+
     var body: some View {
-        Picker(selection: Binding(get: { store.rate }, set: { store.set("pref/rate", $0) })) {
-            ForEach(PronunciationSpeed.allCases, id: \.rawValue) { speed in
-                Text("\(speed.rawValue.formatted())×").tag(speed.rawValue)
+        Picker(selection: Binding(get: { store.requestedSpeed }, set: { speed in
+            store.set("pref/rate", speed.rawValue)
+            if store.requestedSpeed == speed { speech.updateRecordingSpeed(speed) }
+        })) {
+            ForEach(PronunciationSpeed.allCases, id: \.self) { speed in
+                Text("\(speed.rawValue.formatted())×").tag(speed)
             }
         } label: {
             Label("\(store.rate.formatted())×", systemImage: "speedometer")
@@ -1117,7 +1129,8 @@ struct SpeechSpeedPicker: View {
         .pickerStyle(.menu)
         .accessibilityLabel(store.t("Requested playback speed", "请求的朗读速度"))
         .accessibilityValue("\(store.rate.formatted())×")
-        .help(store.t("Requested speed; timing varies by voice.", "请求的速度；实际时长因声音而异。"))
+        .accessibilityHint(timingHint)
+        .help(timingHint)
     }
 }
 extension View {

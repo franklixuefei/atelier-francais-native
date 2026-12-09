@@ -142,6 +142,14 @@ public final class FrenchPronunciation {
         }
     }
 
+    /// Retimes only the playing human recording. Does not start playback or change device speech.
+    public func updateRecordingSpeed(_ speed: PronunciationSpeed) {
+        guard playbackSource == .humanRecording, playbackState == .speaking,
+              speed != lastSpeed, let requestID = activeRequestID,
+              recordingDriver.updateSpeed(speed, requestID: requestID) else { return }
+        lastSpeed = speed
+    }
+
     /// Uses the last accepted text/speed and the currently selected voice.
     public func replay() {
         replay(speed: lastSpeed)

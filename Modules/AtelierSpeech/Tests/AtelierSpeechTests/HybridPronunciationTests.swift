@@ -19,6 +19,60 @@ struct HybridPronunciationTests {
         #expect(speech.spokenRange == nil)
     }
 
+    @Test func recordingSpeedChangesStayOnTheSameRequestAndKeepItsHighlight() throws {
+        let recording = FakeRecordingDriver()
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: recording)
+        let target = PronunciationTarget(scope: UUID())
+        speech.pronounce("le café", target: target)
+        let id = try #require(recording.requests.last?.id)
+        recording.emit(.started, id: id)
+        speech.updateRecordingSpeed(.verySlow)
+        speech.updateRecordingSpeed(.veryFast)
+        speech.updateRecordingSpeed(.veryFast)
+        #expect(recording.requests.map(\.id) == [id])
+        #expect(recording.speedChanges.map(\.id) == [id, id])
+        #expect(recording.speedChanges.map(\.speed) == [.verySlow, .veryFast])
+        #expect(recording.active)
+        #expect(speech.lastTarget == target && speech.lastSpeed == .veryFast)
+        #expect(speech.playbackState == .speaking)
+        #expect(speech.spokenRange == NSRange(location: 0, length: 7))
+
+        recording.emit(.finished, id: id)
+        speech.updateRecordingSpeed(.slow)
+        #expect(speech.playbackState == .idle && speech.spokenRange == nil)
+        #expect(recording.speedChanges.count == 2)
+        speech.replay()
+        #expect(recording.requests.count == 2)
+        #expect(recording.requests.last?.id != id)
+        #expect(recording.requests.last?.speed == .veryFast)
+    }
+
+    @Test func recordingSpeedUpdateCannotAlterDeviceSpeechOrInactiveRecording() throws {
+        let device = HybridSpeechDriver(withFrenchVoice: true)
+        let recording = FakeRecordingDriver()
+        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        speech.pronounce("bonjour")
+        let id = try #require(recording.requests.last?.id)
+        speech.updateRecordingSpeed(.fast)
+        recording.emit(.started, id: id)
+        recording.active = false
+        speech.updateRecordingSpeed(.fast)
+        #expect(speech.lastSpeed == .normal)
+        speech.stop()
+        speech.updateRecordingSpeed(.fast)
+        speech.pronounce("Une phrase.")
+        let deviceID = try #require(device.requests.last?.id)
+        device.emit(.started, id: deviceID)
+        device.emit(.willSpeak(NSRange(location: 0, length: 3)), id: deviceID)
+        speech.updateRecordingSpeed(.veryFast)
+        #expect(recording.speedChanges.isEmpty)
+        #expect(device.requests.map(\.id) == [deviceID])
+        #expect(speech.lastSpeed == .normal)
+        #expect(speech.spokenRange == NSRange(location: 0, length: 3))
+        speech.replay(speed: .veryFast)
+        #expect(device.requests.last?.speed == .veryFast)
+    }
+
     @Test(arguments: [
         (PronunciationSpeed.veryFast, PronunciationSpeed.fast),
         (.fast, .moderatelyFast),
@@ -297,12 +351,18 @@ private final class FakeRecordingDriver: RecordingDriver {
     }
     var onEvent: (@MainActor (UUID, SpeechEvent) -> Void)?
     var requests: [Request] = []
+    var speedChanges: [(id: UUID, speed: PronunciationSpeed)] = []
     var error: PronunciationError?
     var active = false
     func play(_ recording: Recording, speed: PronunciationSpeed, requestID: UUID) throws(PronunciationError) {
         if let error { throw error }
         requests.append(Request(id: requestID, recording: recording, speed: speed))
         active = true
+    }
+    func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) -> Bool {
+        guard active, requests.last?.id == requestID else { return false }
+        speedChanges.append((requestID, speed))
+        return true
     }
     func stop() {
         active = false
