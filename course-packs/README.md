@@ -20,4 +20,16 @@ The app's fallback pins point to known file paths at older immutable commits, so
 - **The schema** checks the native `atelier-francais/course-pack` header, version `1`, positive revision, pack and lesson ID shape, reserved pack IDs (`original`, `b1-starter`, and `companion`), field types, and limits: 1–60 lessons, 1–60 words per lesson, 1–12 paths, and 1–120 lesson references per path. Leave `media` absent, null, or empty. The importer ignores unknown fields; their presence doesn't enable features.
 - **The app** additionally checks the 2,000,000-byte file limit; duplicate pack, lesson, path, and per-lesson word IDs; and references to existing lessons and bundled verbs. Use a lesson's short ID for a lesson in the same pack and `pack-id/lesson-id` for a lesson already available in the app, such as `original/a1-01`. Path references are checked against the local library. Use stable IDs, keep paragraphs and translations meaningful, and use known IDs from the [bundled course](../App/Core/Resources/course.json) for verb and grammar references. Schema validation alone does not establish that the app can install a pack.
 
+## Before publishing a candidate
+
+Check the candidate with the [v1 schema](course-pack-v1.schema.json) in a Draft 2020-12 validator. Then, from the native repository root on Mac, run the offline native check with the exact file you plan to publish:
+
+```sh
+ATELIER_COURSE_PACK_FILE="/absolute/path/to/pack.json" swift test --filter CoursePackPublicationTests/testCandidateFile
+```
+
+The check uses the original UTF-8 bytes, enforces the import size limit, and uses the native decoder with the checked-in curriculum and bundled lessons. It also rejects unknown bundled grammar references. A pass prints the pack ID, revision, byte count, and SHA-256 for comparison with the file being published. It does not open the app, use a learner profile, or replace the schema check. Run `swift test --filter CoursePackPublicationTests` to check the current bundled files and the regression cases.
+
+For an existing pack, review the prior and candidate files separately (`git diff --no-index -- prior.json candidate.json`; exit 1 means they differ). Review stable IDs, removed or reordered lessons, exercise prompts and answers, passages, translations, and cross-references. A native validation pass does not make a semantic edit compatible, establish publisher trust, or prove that any learner progress can carry over.
+
 Manual imports are local, with no upload. V1 doesn't support replacing an installed pack with the same ID, ZIP/audio packs, signed official packs, or syncing imported material. Publishing a JSON file here doesn't automatically add it to an installed app.
