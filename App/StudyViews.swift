@@ -319,6 +319,9 @@ struct TextsView: View {
                         readingLink(.reading, title: store.reading?.title ?? plan.reading.title, plan: plan)
                     }
                 }
+                #if os(macOS)
+                .listSectionSeparator(.visible, edges: .bottom)
+                #endif
             }
             Section(store.t("Browse lesson previews", "浏览课程文本预览")) {
                 ForEach(store.availableLessons) { lesson in NavigationLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
@@ -327,9 +330,14 @@ struct TextsView: View {
                 Link(store.t("Advanced reading · RFI · external", "进阶阅读 · RFI · 外部网站"), destination: URL(string: "https://francaisfacile.rfi.fr/")!)
             }
         }
-        .studyLibraryMeasure()
         #if os(macOS)
+        .listStyle(.inset)
         .environment(\.defaultMinListRowHeight, 36)
+        .frame(maxWidth: StudyLibraryMeasure.maximumWidth)
+        .padding(.horizontal, 16)
+        .frame(maxWidth: .infinity)
+        #else
+        .studyLibraryMeasure()
         #endif
         .navigationTitle(Destination.texts.title(store))
     }
