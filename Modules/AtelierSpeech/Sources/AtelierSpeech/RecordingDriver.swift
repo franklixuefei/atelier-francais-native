@@ -5,6 +5,7 @@ import Foundation
 protocol RecordingDriver: AnyObject {
     var onEvent: (@MainActor (UUID, SpeechEvent) -> Void)? { get set }
     func play(_ recording: Recording, speed: PronunciationSpeed, requestID: UUID) throws(PronunciationError)
+    func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) -> Bool
     func stop()
 }
 
@@ -25,6 +26,10 @@ final class NativeRecordingDriver: RecordingDriver {
             throw .recordingUnavailable(prompt: recording.prompt)
         }
         onEvent?(requestID, .started)
+    }
+
+    func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) -> Bool {
+        session?.updateSpeed(speed, requestID: requestID) ?? false
     }
 
     static func makePlayer(recording: Recording, speed: PronunciationSpeed) throws(PronunciationError) -> AVAudioPlayer {
@@ -58,6 +63,12 @@ private final class NativeRecordingSession: NSObject, AVAudioPlayerDelegate {
         self.onEvent = onEvent
         super.init()
         player.delegate = self
+    }
+
+    func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) -> Bool {
+        guard requestID == self.requestID, player.isPlaying else { return false }
+        player.rate = Float(speed.rawValue)
+        return true
     }
 
     func stop() {
