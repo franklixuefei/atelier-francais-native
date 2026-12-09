@@ -101,16 +101,22 @@ private struct CourseDownloadsView: View {
                         .courseBrowserRowTarget()
                 }
                 .disabled(refreshing || requested != nil)
-                if refreshing {
-                    Text(store.t("Checking for courses…", "正在检查课程…")).foregroundStyle(.secondary)
-                } else if let refreshNotice {
-                    Text(refreshNotice).foregroundStyle(.secondary)
-                    Text(catalog != nil
-                        ? store.t("Showing the previous list.", "正在显示之前的列表。")
-                        : store.t("Import from Files is still available.", "仍可从文件导入。"))
-                        .foregroundStyle(.secondary)
+                #if !os(macOS)
+                refreshStatus
+                #endif
+            }
+            #if os(macOS)
+            if refreshing || refreshNotice != nil {
+                Section {
+                    VStack(alignment: .leading, spacing: 6) {
+                        refreshStatus
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.vertical, 12)
+                    .accessibilityElement(children: .combine)
                 }
             }
+            #endif
             if let catalog {
                 Section {
                     ForEach(catalog.packs) { entry in
@@ -149,6 +155,23 @@ private struct CourseDownloadsView: View {
                         (error as? CourseDownloadError)?.message(store.language) ?? error.localizedDescription
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var refreshStatus: some View {
+        if refreshing {
+            Text(store.t("Checking for courses…", "正在检查课程…")).foregroundStyle(.secondary)
+        } else if let refreshNotice {
+            Text(refreshNotice)
+                #if os(macOS)
+                .fontWeight(.semibold)
+                #else
+                .foregroundStyle(.secondary)
+                #endif
+            Text(catalog != nil
+                ? store.t("Showing the previous list.", "正在显示之前的列表。")
+                : store.t("Import from Files is still available.", "仍可从文件导入。"))
+                .foregroundStyle(.secondary)
         }
     }
 
