@@ -20,7 +20,7 @@ struct AtelierApp: App {
         studyWindow
         #if os(macOS)
         Settings {
-            studyEnvironment(NavigationStack { SettingsView() }.modifier(StudyErrorAlert()))
+            studyEnvironment(NavigationStack { SettingsView() }.modifier(StudyErrorAlert(store: store)))
                 .frame(minWidth: 460, minHeight: 540)
                 .environment(\.usesStudySidebar, true)
         }
@@ -100,7 +100,7 @@ private extension StudyStore {
 }
 
 private struct StudyErrorAlert: ViewModifier {
-    @EnvironmentObject private var store: StudyStore
+    @ObservedObject var store: StudyStore
     var enabled = true
     #if os(macOS)
     @Environment(\.appearsActive) private var isActive
@@ -230,21 +230,23 @@ struct RootView: View {
                     .transition(.identity)
             }
         }
-        .modifier(StudyErrorAlert(enabled: presentsRootErrors))
+        .modifier(StudyErrorAlert(store: store, enabled: presentsRootErrors))
         .sheet(isPresented: $search) {
-            NavigationStack { SearchView() }
-                .desktopSheetMinimum(width: 320, height: 440)
-                .modifier(StudyErrorAlert())
+            studySheet {
+                NavigationStack { SearchView() }
+                    .desktopSheetMinimum(width: 320, height: 440)
+            }
         }
         .sheet(isPresented: $showingWelcome, onDismiss: continueAfterWelcome) {
-            NavigationStack {
-                QuickStartView(onStart: {
-                    startingWelcomeStudy = true
-                    showingWelcome = false
-                })
+            studySheet {
+                NavigationStack {
+                    QuickStartView(onStart: {
+                        startingWelcomeStudy = true
+                        showingWelcome = false
+                    })
+                }
+                .desktopSheetMinimum(width: 500, height: 490)
             }
-            .desktopSheetMinimum(width: 500, height: 490)
-            .modifier(StudyErrorAlert())
             .environment(\.usesStudySidebar, welcomeUsesSidebar)
             #if os(iOS)
             .presentationDetents([.large])
@@ -252,14 +254,15 @@ struct RootView: View {
         }
         #if os(iOS)
         .sheet(isPresented: $showingSettings, onDismiss: openRequestedStudy) {
-            NavigationStack {
-                SettingsView().toolbar {
-                    ToolbarItem(placement: .cancellationAction) {
-                        Button(store.t("Done", "完成")) { showingSettings = false }
+            studySheet {
+                NavigationStack {
+                    SettingsView().toolbar {
+                        ToolbarItem(placement: .cancellationAction) {
+                            Button(store.t("Done", "完成")) { showingSettings = false }
+                        }
                     }
                 }
             }
-            .modifier(StudyErrorAlert())
             .environment(\.usesStudySidebar, settingsUsesSidebar)
             .environment(\.startWordCardsFromGuide, {
                 settingsRequestsStudy = true
@@ -312,6 +315,15 @@ struct RootView: View {
         }
         #endif
     }
+
+    private func studySheet<Content: View>(@ViewBuilder content: () -> Content) -> some View {
+        content()
+            .modifier(StudyErrorAlert(store: store))
+            .environmentObject(store)
+            .environment(speech)
+            .environmentObject(account)
+    }
+
     #if os(iOS)
     private func openRequestedStudy() {
         guard settingsRequestsStudy else { return }
