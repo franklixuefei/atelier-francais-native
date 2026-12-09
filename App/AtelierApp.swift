@@ -917,7 +917,7 @@ struct SpeechButtons: View {
     }
 
     #if os(iOS)
-    // The normal system blue falls below text contrast on the bordered button's fill.
+    // Keep the playback accent for glyphs and the native bordered fill.
     private static let playbackTint = Color(uiColor: UIColor { traits in
         UIColor.systemBlue.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
     })
@@ -994,6 +994,23 @@ struct SpeechButtons: View {
         }
     }
     private var playbackIcon: String { isPlaying ? "stop.fill" : "speaker.wave.2" }
+    @ViewBuilder private var titledPlaybackLabel: some View {
+        #if os(iOS)
+        Label {
+            let title = Text(playbackTitle)
+            if canPlay || isPlaying {
+                // The native tinted fill does not give the blue title enough contrast.
+                title.foregroundStyle(Color(uiColor: .label))
+            } else {
+                title
+            }
+        } icon: {
+            Image(systemName: playbackIcon)
+        }
+        #else
+        Label(playbackTitle, systemImage: playbackIcon)
+        #endif
+    }
     private func errorMessage(_ error: PronunciationError) -> String {
         switch error {
         case .automaticFranceVoiceUnavailable:
@@ -1016,7 +1033,7 @@ struct SpeechButtons: View {
         switch style {
         case .prompt, .passage:
             Button(action: togglePlayback) {
-                Label(playbackTitle, systemImage: playbackIcon)
+                titledPlaybackLabel
                     .labelStyle(.titleAndIcon)
                     .fixedSize(horizontal: false, vertical: true)
                     .audioTouchTarget()
