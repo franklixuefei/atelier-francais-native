@@ -43,7 +43,7 @@ struct VocabularyView: View {
                 NavigationLink(store.t("Look up a word", "查词")) { SearchView() }
             }
         }
-        .studyLibraryMeasure()
+        .studyLandingListMeasure()
         #if os(macOS)
         .environment(\.defaultMinListRowHeight, 36)
         #endif
@@ -104,6 +104,20 @@ struct StudyLinkLabel: View {
 extension View {
     func studyLibraryMeasure() -> some View {
         modifier(StudyLibraryMeasure())
+    }
+
+    @ViewBuilder
+    func studyLandingListMeasure() -> some View {
+        #if os(iOS)
+        if #available(iOS 27.1, *), ProcessInfo.processInfo.isiOSAppOnMac {
+            // Let List lay out its grouped rows in the adaptive tab's detail pane.
+            self
+        } else {
+            studyLibraryMeasure()
+        }
+        #else
+        studyLibraryMeasure()
+        #endif
     }
 }
 struct StudyLibraryMeasure: ViewModifier {
@@ -337,7 +351,7 @@ struct TextsView: View {
         .padding(.horizontal, 16)
         .frame(maxWidth: .infinity)
         #else
-        .studyLibraryMeasure()
+        .studyLandingListMeasure()
         #endif
         .navigationTitle(Destination.texts.title(store))
     }

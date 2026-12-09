@@ -307,7 +307,7 @@ struct ConjugationView: View {
                 }
             }
         }
-        .studyLibraryMeasure()
+        .studyLandingListMeasure()
         .navigationTitle(Destination.conjugation.title(store))
     }
 }
@@ -415,7 +415,7 @@ struct GrammarView: View {
                 }
             }
         }
-        .studyLibraryMeasure()
+        .studyLandingListMeasure()
         .navigationTitle(Destination.grammar.title(store))
     }
 }
