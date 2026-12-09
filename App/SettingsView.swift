@@ -19,6 +19,8 @@ struct SettingsView: View {
         Form {
             Section(store.t("Help", "帮助")) {
                 NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView() }
+                Link(store.t("Privacy policy", "隐私政策"), destination: URL(string: "https://franklixuefei.github.io/atelier-francais/privacy/")!)
+                Link(store.t("Support", "支持"), destination: URL(string: "https://franklixuefei.github.io/atelier-francais/support/")!)
             }
             Section(store.t("Preferences", "偏好设置")) {
                 Picker(store.t("Interface language", "界面语言"), selection: binding("pref/language", store.languagePreference)) {
