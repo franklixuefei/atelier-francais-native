@@ -386,14 +386,19 @@ struct ReaderView: View {
             let assignment = preview == nil ? store.assignment : nil
             let generation = store.generation
             let positionKey = self.positionKey
-            let paragraphs = daily ? (store.reading?.sentences.map { [Example(fr: $0, en: "", zh: "")] } ?? []) : lesson.text.paragraphs
-            let passage = ReadingPassage(paragraphs: paragraphs.map { $0.map(\.fr) }, separator: daily ? " " : "\n\n")
+            let dailyReading = daily ? store.reading : nil
+            let dailyTranslations = dailyReading.flatMap { reading in
+                store.curriculum.flatMap { ReadingEngine.translations(for: reading, curriculum: $0) }
+            }
+            let paragraphs = lesson.text.paragraphs
+            let french = daily ? (dailyReading?.sentences.map { [$0] } ?? []) : paragraphs.map { $0.map(\.fr) }
+            let passage = ReadingPassage(paragraphs: french, separator: daily ? " " : "\n\n")
             let words = daily ? (store.curriculum?.words ?? []) + (store.bundledCourses?.lessons.flatMap(\.words) ?? []) : lesson.words
             let linkedExcerpts = passage.excerpts.map { linkedText($0, words: words) }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 16) {
-                        Text(daily ? store.reading?.title ?? "" : lesson.text.title).font(.largeTitle.weight(.semibold))
+                        Text(daily ? dailyReading?.title ?? "" : lesson.text.title).font(.largeTitle.weight(.semibold))
                         if preview != nil {
                             Text(store.t("Preview · doesn't count toward Today", "预览 · 不计入今日进度"))
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -403,8 +408,8 @@ struct ReaderView: View {
                             source(lesson))
                             .font(.footnote).foregroundStyle(.secondary)
                         if daily {
-                            Text("\(store.reading?.level ?? "") · " + store.t("B1 uses A2 scenes.", "B1 使用 A2 场景。")).font(.footnote)
-                            if (store.reading?.learnerCount ?? 0) < 2 { Text(store.t("Starter scene: few studied words fit this passage yet.", "入门场景：目前适合此文章的已学词汇较少。")).font(.footnote) }
+                            Text("\(dailyReading?.level ?? "") · " + store.t("B1 uses A2 scenes.", "B1 使用 A2 场景。")).font(.footnote)
+                            if (dailyReading?.learnerCount ?? 0) < 2 { Text(store.t("Starter scene: few studied words fit this passage yet.", "入门场景：目前适合此文章的已学词汇较少。")).font(.footnote) }
                         }
                         SpeechButtons(text: passage.plain, showsVoiceRecovery: false, style: .passage,
                                       target: PronunciationTarget(scope: playbackScope))
@@ -412,14 +417,20 @@ struct ReaderView: View {
                             .tint(.primary)
                             #endif
                         SettingsView.VoiceRecoveryNotice(showsRetry: needsVoiceRetry)
-                        if !daily { Toggle(store.t("Show translations", "显示翻译"), isOn: $translation) }
+                        if !daily || dailyTranslations != nil {
+                            Toggle(store.t("Show translations", "显示翻译"), isOn: $translation)
+                        } else if dailyReading != nil {
+                            Text(store.t("Translations aren’t available for this reading.", "这篇阅读没有可用的翻译。"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
                         Text(store.t("Tap an underlined word to see its meaning without leaving the passage.", "点击带下划线的词语，即可不离开文章查看释义。"))
                             .font(.footnote)
                     }.id(-1)
                     ForEach(passage.excerpts.indices, id: \.self) { index in
+                        let translated = translation ? (daily ? dailyTranslations?[index].text(store.language) :
+                            paragraphs[index].map { $0.translation(store.language) }.joined(separator: " ")) : nil
                         ReadingExcerptView(passage: passage, index: index, scope: playbackScope,
-                            linkedText: linkedExcerpts[index], translation: translation && !daily ?
-                                paragraphs[index].map { $0.translation(store.language) }.joined(separator: " ") : nil,
+                            linkedText: linkedExcerpts[index], translation: translated,
                             listenTitle: daily ? store.t("Listen to sentence \(index + 1)", "听第 \(index + 1) 句") :
                                 store.t("Listen to paragraph \(index + 1)", "听第 \(index + 1) 段"))
                             .id(index)

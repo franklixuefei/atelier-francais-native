@@ -1,0 +1,207 @@
+{
+  "petit-dejeuner": {
+    "sentences": [
+      {"fr":"Ce matin, Marie se lève tôt.","en":"Marie gets up early this morning.","zh":"今天早上，玛丽起得很早。"},
+      {"fr":"Dans la cuisine, elle prépare {D1.part} et elle mange {F1.indef}.","en":"In the kitchen, she makes some {D1} and eats {F1}.","zh":"她在厨房准备{D1}，还吃了{F1}。"},
+      {"fr":"{^D1.def} est {Q1}.","en":"The {D1} is {Q1}.","zh":"{D1}{Q1}。"},
+      {"fr":"Son ami Ben arrive.","en":"Her friend Ben arrives.","zh":"她的朋友本来了。"},
+      {"fr":"« Tu veux {D1.part} aussi ? » demande Marie.","en":"“Would you like some {D1} too?” Marie asks.","zh":"玛丽问：“你也想喝点{D1}吗？”"},
+      {"fr":"« Non merci, je préfère {D2.def}. »","en":"“No, thanks. I prefer {D2}.”","zh":"“不了，谢谢。我更喜欢喝{D2}。”"},
+      {"fr":"Ils parlent de leur journée.","en":"They talk about their day.","zh":"他们聊了聊这一天的安排。"},
+      {"fr":"Marie travaille à neuf heures et Ben a un cours de français.","en":"Marie has work at nine, and Ben has a French class.","zh":"玛丽九点要上班，本有一节法语课。"},
+      {"fr":"Avant de partir, Ben achète {F2.part} pour midi.","en":"Before leaving, Ben buys some {F2} for lunch.","zh":"临走前，本买了些{F2}当午餐。"}
+    ],
+    "phrases": {
+      "D1": {
+        "original/a1-03:cafe":{"en":"coffee","zh":"咖啡"},
+        "original/a1-03:the":{"en":"tea","zh":"茶"}
+      },
+      "F1": {
+        "original/a1-02:pomme":{"en":"an apple","zh":"一个苹果"},
+        "original/a1-02:tomate":{"en":"a tomato","zh":"一个西红柿"},
+        "original/a1-03:croissant":{"en":"a croissant","zh":"一个羊角面包"}
+      },
+      "Q1": {"original/a1-03:chaud":{"en":"hot","zh":"是热的"}},
+      "D2": {
+        "original/a1-03:cafe":{"en":"coffee","zh":"咖啡"},
+        "original/a1-03:the":{"en":"tea","zh":"茶"},
+        "original/a1-03:eau":{"en":"water","zh":"水"}
+      },
+      "F2": {
+        "original/a1-02:pain":{"en":"bread","zh":"面包"},
+        "original/a1-02:fromage":{"en":"cheese","zh":"奶酪"}
+      }
+    }
+  },
+  "en-ville": {
+    "sentences": [
+      {"fr":"Samedi, Paul retrouve {PM.indef} de Léa en ville.","en":"On Saturday, Paul meets {PM} of Léa’s in town.","zh":"星期六，保罗在城里见到{PM}。"},
+      {"fr":"Ensemble, ils visitent {P1.def}.","en":"They visit the {P1} together.","zh":"他们一起参观了{P1}。"},
+      {"fr":"{^P1.def} est {Q1}, et il y a beaucoup de monde.","en":"The {P1} is {Q1}, and there are lots of people.","zh":"{P1}{Q1}，人也很多。"},
+      {"fr":"Paul parle un peu français, alors il pose des questions simples.","en":"Paul speaks a little French, so he asks some simple questions.","zh":"保罗会说一点法语，所以他问了几个简单的问题。"},
+      {"fr":"Il achète {F1.indef} et une carte postale.","en":"He buys {F1} and a postcard.","zh":"他买了{F1}和一张明信片。"},
+      {"fr":"À midi, ils mangent dans un petit restaurant.","en":"At noon, they eat at a small restaurant.","zh":"中午，他们在一家小餐馆吃饭。"},
+      {"fr":"Le soir, Paul est content : sa journée est très belle.","en":"That evening, Paul is happy: he’s having a lovely day.","zh":"到了晚上，保罗心情很好：这一天过得很愉快。"}
+    ],
+    "phrases": {
+      "PM": {
+        "original/a1-01:ami":{"en":"a friend","zh":"莱娅的一位朋友"},
+        "original/a1-04:frere":{"en":"a brother","zh":"莱娅的一个兄弟"},
+        "original/a2-03:voisin":{"en":"a neighbor","zh":"莱娅的一位邻居"}
+      },
+      "P1": {
+        "original/a1-02:marche":{"en":"market","zh":"市场"},
+        "original/a2-01:musee":{"en":"museum","zh":"博物馆"},
+        "original/a2-03:quartier":{"en":"neighborhood","zh":"这个街区"}
+      },
+      "Q1": {
+        "original/a1-04:grand":{"en":"large","zh":"很大"},
+        "original/a1-04:petit":{"en":"small","zh":"很小"},
+        "original/a2-03:calme":{"en":"quiet","zh":"很安静"},
+        "original/a2-03:lumineux":{"en":"bright","zh":"很明亮"}
+      },
+      "F1": {
+        "original/a1-02:pomme":{"en":"an apple","zh":"一个苹果"},
+        "original/a1-02:tomate":{"en":"a tomato","zh":"一个西红柿"},
+        "original/a1-03:croissant":{"en":"a croissant","zh":"一个羊角面包"}
+      }
+    }
+  },
+  "a-la-maison": {
+    "sentences": [
+      {"fr":"Le dimanche, la maison de Karim est calme.","en":"On Sundays, Karim’s house is quiet.","zh":"星期天，卡里姆家很安静。"},
+      {"fr":"Il fait beau, mais personne ne veut sortir.","en":"The weather is nice, but no one wants to go out.","zh":"天气很好，但谁也不想出门。"},
+      {"fr":"Karim lit dans {R1.def}.","en":"Karim reads in the {R1}.","zh":"卡里姆在{R1}里看书。"},
+      {"fr":"{^R1.def} est {Q1} et agréable.","en":"The {R1} is {Q1} and pleasant.","zh":"{R1}{Q1}，让人觉得很舒服。"},
+      {"fr":"Son père prépare une salade avec {S1.indef} et du fromage.","en":"His father makes a salad with {S1} and some cheese.","zh":"他的爸爸用{S1}和一些奶酪做了份沙拉。"},
+      {"fr":"L’après-midi, le petit frère de Karim {V1} sur le canapé.","en":"In the afternoon, Karim’s little brother {V1} on the couch.","zh":"下午，卡里姆的弟弟在沙发上{V1}。"},
+      {"fr":"Le soir, toute la famille regarde un film ensemble.","en":"In the evening, the whole family watches a movie together.","zh":"晚上，全家人一起看电影。"}
+    ],
+    "phrases": {
+      "R1": {
+        "original/a1-04:chambre":{"en":"bedroom","zh":"卧室"},
+        "original/a1-04:cuisine":{"en":"kitchen","zh":"厨房"}
+      },
+      "Q1": {
+        "original/a1-04:grand":{"en":"large","zh":"很大"},
+        "original/a1-04:petit":{"en":"small","zh":"很小"},
+        "original/a2-03:calme":{"en":"quiet","zh":"很安静"},
+        "original/a2-03:lumineux":{"en":"bright","zh":"很明亮"}
+      },
+      "S1": {
+        "original/a1-02:pomme":{"en":"an apple","zh":"一个苹果"},
+        "original/a1-02:tomate":{"en":"a tomato","zh":"一个西红柿"}
+      },
+      "V1": {"original/a2-02:dormir":{"en":"sleeps","zh":"睡觉"}}
+    }
+  },
+  "rendez-vous": {
+    "sentences": [
+      {"fr":"Jeudi soir, Inès écrit un message à son ami Hugo.","en":"On Thursday evening, Inès writes a message to her friend Hugo.","zh":"星期四晚上，伊内丝给朋友雨果写了条消息。"},
+      {"fr":"Elle veut visiter {P1.def} samedi matin, parce qu’il y a une fête ce week-end.","en":"She wants to visit the {P1} on Saturday morning because there’s a celebration this weekend.","zh":"她想星期六上午去{P1}看看，因为这个周末有庆祝活动。"},
+      {"fr":"Hugo répond tout de suite : « Bonne idée ! On se retrouve devant {M1.def} à dix heures ? »","en":"Hugo replies right away: “Good idea! Shall we meet in front of the {M1} at ten?”","zh":"雨果马上回复：“好主意！我们十点在{M1}前面见，好吗？”"},
+      {"fr":"Samedi, Inès arrive en avance.","en":"On Saturday, Inès arrives early.","zh":"星期六，伊内丝提前到了。"},
+      {"fr":"Elle cherche {O1.poss3} dans son sac pendant cinq minutes.","en":"She spends five minutes looking for her {O1} in her bag.","zh":"她在包里找自己的{O1}，找了五分钟。"},
+      {"fr":"Heureusement, Hugo arrive avec un grand sourire.","en":"Luckily, Hugo arrives with a big smile.","zh":"幸好，雨果满脸笑容地来了。"},
+      {"fr":"{^P1.def} est {Q1} et très {P1?intéressant|intéressante}.","en":"The {P1} is {Q1} and very interesting.","zh":"{P1}{Q1}，也很有意思。"},
+      {"fr":"Après la visite, ils déjeunent dans un café et ils parlent de leurs projets pour l’été.","en":"After the visit, they have lunch at a café and talk about their summer plans.","zh":"参观结束后，他们在一家咖啡馆吃午饭，聊起了夏天的计划。"}
+    ],
+    "phrases": {
+      "P1": {
+        "original/a1-02:marche":{"en":"market","zh":"市场"},
+        "original/a2-01:musee":{"en":"museum","zh":"博物馆"},
+        "original/a2-03:quartier":{"en":"neighborhood","zh":"这个街区"}
+      },
+      "M1": {
+        "original/a1-02:marche":{"en":"market","zh":"市场"},
+        "original/a1-03:cafe":{"en":"café","zh":"咖啡馆"},
+        "original/a1-04:maison":{"en":"house","zh":"房子"},
+        "original/a2-01:gare":{"en":"train station","zh":"火车站"},
+        "original/a2-01:musee":{"en":"museum","zh":"博物馆"},
+        "original/a2-02:refuge":{"en":"mountain hut","zh":"山间小屋"},
+        "original/a2-03:appartement":{"en":"apartment","zh":"公寓"}
+      },
+      "O1": {
+        "original/a2-01:billet":{"en":"ticket","zh":"票"},
+        "original/a2-03:cle":{"en":"key","zh":"钥匙"}
+      },
+      "Q1": {
+        "original/a1-04:grand":{"en":"large","zh":"很大"},
+        "original/a1-04:petit":{"en":"small","zh":"很小"},
+        "original/a2-03:calme":{"en":"quiet","zh":"很安静"},
+        "original/a2-03:lumineux":{"en":"bright","zh":"很明亮"}
+      }
+    }
+  },
+  "semaine-chargee": {
+    "sentences": [
+      {"fr":"Cette semaine, Lucas travaille beaucoup.","en":"Lucas is working a lot this week.","zh":"这周，卢卡斯工作很忙。"},
+      {"fr":"Le matin, il {V1} de chez lui à sept heures et il rentre tard.","en":"In the morning, he {V1} home at seven and gets back late.","zh":"他早上七点{V1}，很晚才回家。"},
+      {"fr":"Le soir, il est souvent {PS}.","en":"In the evening, he’s often {PS}.","zh":"晚上，他常常{PS}。"},
+      {"fr":"Mercredi, il {V2} mal parce que {PM.poss3} écoute de la musique très fort.","en":"On Wednesday, he {V2} badly because his {PM} is playing music very loudly.","zh":"星期三，他{V2}不踏实，因为他的{PM}听音乐时把音量开得很大。"},
+      {"fr":"Jeudi, il décide de faire une pause.","en":"On Thursday, he decides to take a break.","zh":"星期四，他决定休息一下。"},
+      {"fr":"Il prépare {D1.part} dans {R1.def} et il appelle sa mère.","en":"He makes some {D1} in the {R1} and calls his mother.","zh":"他在{R1}里准备了点{D1}，然后给妈妈打了电话。"},
+      {"fr":"Elle lui donne un conseil : « Prends ton temps et repose-toi ce week-end ! »","en":"She gives him some advice: “Take your time and get some rest this weekend!”","zh":"妈妈劝他：“别着急，这个周末好好休息一下！”"},
+      {"fr":"Samedi, Lucas reste à la maison et il lit un bon livre.","en":"On Saturday, Lucas stays home and reads a good book.","zh":"星期六，卢卡斯待在家里，读了一本好书。"}
+    ],
+    "phrases": {
+      "V1": {"original/a2-02:partir":{"en":"leaves","zh":"出门"}},
+      "PS": {
+        "original/a2-01:disponible":{"en":"free","zh":"有空"},
+        "original/a2-02:fatigue":{"en":"tired","zh":"很累"}
+      },
+      "V2": {"original/a2-02:dormir":{"en":"sleeps","zh":"睡得"}},
+      "PM": {
+        "original/a1-01:ami":{"en":"friend","zh":"朋友"},
+        "original/a1-04:frere":{"en":"brother","zh":"兄弟"},
+        "original/a2-03:voisin":{"en":"neighbor","zh":"邻居"}
+      },
+      "D1": {
+        "original/a1-03:cafe":{"en":"coffee","zh":"咖啡"},
+        "original/a1-03:the":{"en":"tea","zh":"茶"}
+      },
+      "R1": {
+        "original/a1-04:chambre":{"en":"bedroom","zh":"卧室"},
+        "original/a1-04:cuisine":{"en":"kitchen","zh":"厨房"}
+      }
+    }
+  },
+  "marche-dimanche": {
+    "sentences": [
+      {"fr":"Le dimanche, Chloé fait ses courses au marché de son quartier.","en":"On Sundays, Chloé shops at her neighborhood market.","zh":"星期天，克洛艾在附近的市场买东西。"},
+      {"fr":"Elle aime l’ambiance : les vendeurs parlent fort et les clients prennent leur temps.","en":"She likes the atmosphere: the vendors speak loudly and the customers take their time.","zh":"她喜欢这里的气氛：摊主们说话声音很大，顾客们不慌不忙。"},
+      {"fr":"D’abord, elle achète {F1.indef} et {F2.part} pour le déjeuner.","en":"First, she buys {F1.indef} and some {F2} for lunch.","zh":"她先买了{F1.indef}和一些{F2}当午餐。"},
+      {"fr":"Le vendeur explique que {F1.def} est très {Q1} ce matin.","en":"The vendor explains that the {F1.def} is very {Q1} this morning.","zh":"摊主解释说，今天早上的{F1.def}很{Q1}。"},
+      {"fr":"Ensuite, elle s’arrête devant un stand de boissons et elle commande {D1.indef}.","en":"Then she stops at a drink stand and orders {D1}.","zh":"接着，她在一个饮品摊前停下，点了{D1}。"},
+      {"fr":"Là, elle rencontre {PM.poss3}, qui habite dans la même rue.","en":"There she runs into her {PM}, who lives on the same street.","zh":"她在那里碰到了住在同一条街上的{PM}。"},
+      {"fr":"Ils discutent de la semaine et des vacances qui arrivent.","en":"They talk about the week and the upcoming vacation.","zh":"他们聊了聊这一周和即将到来的假期。"},
+      {"fr":"Avant de partir, Chloé prend encore un bouquet de fleurs pour sa grand-mère.","en":"Before leaving, Chloé also picks up a bouquet for her grandmother.","zh":"临走前，克洛艾还给祖母买了一束花。"}
+    ],
+    "phrases": {
+      "F1.indef": {
+        "original/a1-02:pomme":{"en":"an apple","zh":"一个苹果"},
+        "original/a1-02:tomate":{"en":"a tomato","zh":"一个西红柿"},
+        "original/a1-03:croissant":{"en":"a croissant","zh":"一个羊角面包"}
+      },
+      "F1.def": {
+        "original/a1-02:pomme":{"en":"apple","zh":"苹果"},
+        "original/a1-02:tomate":{"en":"tomato","zh":"西红柿"},
+        "original/a1-03:croissant":{"en":"croissant","zh":"羊角面包"}
+      },
+      "F2": {
+        "original/a1-02:pain":{"en":"bread","zh":"面包"},
+        "original/a1-02:fromage":{"en":"cheese","zh":"奶酪"}
+      },
+      "Q1": {"original/a1-02:frais":{"en":"fresh","zh":"新鲜"}},
+      "D1": {
+        "original/a1-03:cafe":{"en":"a coffee","zh":"一杯咖啡"},
+        "original/a1-03:the":{"en":"a tea","zh":"一杯茶"}
+      },
+      "PM": {
+        "original/a1-01:ami":{"en":"friend","zh":"朋友"},
+        "original/a1-04:frere":{"en":"brother","zh":"兄弟"},
+        "original/a2-03:voisin":{"en":"neighbor","zh":"邻居"}
+      }
+    }
+  }
+}
