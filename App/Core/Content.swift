@@ -124,6 +124,10 @@ struct SceneSlot: Codable {
     var fallback: String
     var agree: String?
     var person: Int?
+
+    func accepts(_ word: Word) -> Bool {
+        word.pos == pos && tags.allSatisfy { word.tags?.contains($0) == true }
+    }
 }
 struct Scene: Codable, Identifiable {
     var id: String
@@ -141,6 +145,7 @@ struct Curriculum: Codable {
     var grammarGroups: [GrammarGroup]
     var scenes: [Scene]
     private var pronunciations: [String: VocabularyPronunciation] = [:]
+    private(set) var dailyReadingTranslations: DailyReadingTranslations?
 
     private enum CodingKeys: String, CodingKey {
         case lessons, paths, packs, verbs, grammar, grammarGroups, scenes
@@ -157,8 +162,23 @@ struct Curriculum: Codable {
         }
         var result = try JSONDecoder().decode(Curriculum.self, from: Data(contentsOf: url))
         try result.validate()
+        let logger = Logger(subsystem: "com.franklixuefei.AtelierFrancais", category: "course")
+        if let translationsURL = bundle.url(forResource: "daily-reading-translations", withExtension: "json") {
+            do {
+                result.dailyReadingTranslations = try DailyReadingTranslations(data: Data(contentsOf: translationsURL), curriculum: result)
+            } catch let error as DecodingError {
+                logger.error("Bundled daily reading translations could not be decoded: \(error.localizedDescription, privacy: .public)")
+            } catch let error as CocoaError {
+                logger.error("Bundled daily reading translations could not be loaded: \(error.localizedDescription, privacy: .public)")
+            } catch DailyReadingTranslations.ValidationError.unalignedCatalog {
+                logger.error("Bundled daily reading translations do not cover the authored scenes.")
+            } catch DailyReadingTranslations.ValidationError.invalidScene(let id) {
+                logger.error("Bundled daily reading translations do not match scene \(id, privacy: .public).")
+            }
+        } else {
+            logger.error("Bundled daily reading translations are missing.")
+        }
         if let pronunciationURL = bundle.url(forResource: "vocabulary-ipa", withExtension: "json") {
-            let logger = Logger(subsystem: "com.franklixuefei.AtelierFrancais", category: "course")
             do {
                 let entries = try JSONDecoder().decode([VocabularyPronunciation].self, from: Data(contentsOf: pronunciationURL))
                 result.pronunciations = VocabularyPronunciation.index(entries, words: result.words)

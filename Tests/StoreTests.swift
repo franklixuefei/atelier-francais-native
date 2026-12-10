@@ -62,6 +62,38 @@ final class StoreTests: XCTestCase {
         XCTAssertFalse(restored.completed(.text))
         XCTAssertEqual(restored.resume, .verbs)
     }
+
+    @MainActor func testDailyTranslationReadsLegacyPlanAndOverrideWithoutWriting() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReading-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        var plan = try XCTUnwrap(store.plan)
+        let course = try XCTUnwrap(store.curriculum)
+        let original = try XCTUnwrap(ReadingEngine.translations(for: plan.reading, curriculum: course))
+        plan.reading.translationSnapshot = nil
+        store.set("\(store.prefix)/plan/\(plan.id)", plan)
+        let restored = StudyStore(directory: directory)
+        let planReading = try XCTUnwrap(restored.reading)
+        XCTAssertNil(planReading.translationSnapshot)
+        let beforePlan = restored.replica.entries
+        XCTAssertEqual(ReadingEngine.translations(for: planReading, curriculum: course), original)
+        XCTAssertEqual(restored.replica.entries, beforePlan)
+
+        restored.switchReading()
+        var override = try XCTUnwrap(restored.reading)
+        let translatedOverride = try XCTUnwrap(ReadingEngine.translations(for: override, curriculum: course))
+        XCTAssertNotEqual(override.plain, planReading.plain)
+        override.translationSnapshot = nil
+        restored.set("\(restored.prefix)/reading/\(plan.id)", override)
+        restored.set("\(restored.prefix)/reader/\(plan.id)/reading", 2)
+        restored.toggleRead(.reading)
+        let beforeOverride = restored.replica.entries
+        XCTAssertEqual(ReadingEngine.translations(for: try XCTUnwrap(restored.reading), curriculum: course), translatedOverride)
+        XCTAssertEqual(restored.replica.entries, beforeOverride)
+        XCTAssertEqual(restored.plan?.id, plan.id)
+        XCTAssertTrue(restored.completed(.reading))
+    }
+
     @MainActor func testUntouchedGoalsChangeTodayWithoutChangingLessonOrPathPosition() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

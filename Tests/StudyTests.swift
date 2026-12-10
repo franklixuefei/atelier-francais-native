@@ -210,8 +210,101 @@ final class StudyTests: XCTestCase {
             XCTAssertFalse(next.plain.contains("{"))
             XCTAssertNotEqual(French.normalize(initial.plain), French.normalize(next.plain))
             XCTAssertEqual(initial.level, level == "B1" ? "A2" : level)
+            XCTAssertNotNil(ReadingEngine.translations(for: initial, curriculum: course))
+            XCTAssertNotNil(ReadingEngine.translations(for: next, curriculum: course))
         }
     }
+
+    func testDailyTranslationCatalogCoversAllBundledSceneFallbacks() throws {
+        var course = try Curriculum.load()
+        let scenes = course.scenes
+        XCTAssertEqual(scenes.count, 6)
+        XCTAssertEqual(scenes.reduce(0) { $0 + $1.sentences.count }, 47)
+        for scene in scenes {
+            course.scenes = [scene]
+            let reading = try ReadingEngine.generate(curriculum: course, level: scene.level, candidates: [], seed: 0)
+            let translation = try XCTUnwrap(ReadingEngine.translations(for: reading, curriculum: course), scene.id)
+            XCTAssertEqual(reading.translationSnapshot, .translated(translation))
+            XCTAssertEqual(translation.count, scene.sentences.count)
+            XCTAssertTrue(translation.allSatisfy { !$0.en.isEmpty && !$0.zh.isEmpty })
+            var legacy = reading
+            legacy.translationSnapshot = nil
+            XCTAssertEqual(ReadingEngine.translations(for: legacy, curriculum: course), translation, scene.id)
+        }
+    }
+
+    func testDailyTranslationFollowsTheExactSelectedFrenchFillsAndContext() throws {
+        var course = try Curriculum.load()
+        let scenes = course.scenes
+        let words = Dictionary(uniqueKeysWithValues: course.words.map { ($0.id, $0) })
+        course.scenes = [try XCTUnwrap(scenes.first { $0.id == "petit-dejeuner" })]
+        let candidates = try ["original/a1-03:the", "original/a1-02:pomme", "original/a1-03:eau"].map { try XCTUnwrap(words[$0]) }
+        let starter = try ReadingEngine.generate(curriculum: course, level: "A1", candidates: candidates, seed: 0)
+        XCTAssertEqual(starter.learnerCount, 3)
+        XCTAssertEqual(starter.sentences[1], "Dans la cuisine, elle prépare [[du thé|original/a1-03:the]] et elle mange [[une pomme|original/a1-02:pomme]].")
+        XCTAssertEqual(starter.sentences[5], "« Non merci, je préfère [[l’eau|original/a1-03:eau]]. »")
+        let translations = try XCTUnwrap(ReadingEngine.translations(for: starter, curriculum: course))
+        XCTAssertEqual(translations[1], Translation(en: "In the kitchen, she makes some tea and eats an apple.", zh: "她在厨房准备茶，还吃了一个苹果。"))
+        XCTAssertEqual(translations[5], Translation(en: "“No, thanks. I prefer water.”", zh: "“不了，谢谢。我更喜欢喝水。”"))
+        let roundTrip = try JSONDecoder().decode(Reading.self, from: JSONEncoder().encode(starter))
+        XCTAssertEqual(roundTrip, starter)
+
+        course.scenes = [try XCTUnwrap(scenes.first { $0.id == "rendez-vous" })]
+        let meetingWords = try ["original/a1-03:cafe", "original/a2-03:cle"].map { try XCTUnwrap(words[$0]) }
+        let meeting = try ReadingEngine.generate(curriculum: course, level: "B1", candidates: meetingWords, seed: 0)
+        XCTAssertEqual(meeting.level, "A2")
+        XCTAssertTrue(meeting.sentences[2].contains("[[le café|original/a1-03:cafe]]"))
+        XCTAssertTrue(meeting.sentences[4].contains("[[sa clé|original/a2-03:cle]]"))
+        let meetingTranslations = try XCTUnwrap(ReadingEngine.translations(for: meeting, curriculum: course))
+        XCTAssertTrue(meetingTranslations[2].en.contains("in front of the café"))
+        XCTAssertTrue(meetingTranslations[2].zh.contains("咖啡馆前面"))
+        XCTAssertTrue(meetingTranslations[4].en.contains("her key"))
+        XCTAssertTrue(meetingTranslations[4].zh.contains("自己的钥匙"))
+    }
+
+    func testDailyTranslationLegacyMatchingRefusesChangedFrenchOrUnknownFills() throws {
+        var course = try Curriculum.load()
+        course.scenes = [try XCTUnwrap(course.scenes.first { $0.id == "petit-dejeuner" })]
+        let tea = try XCTUnwrap(course.words.first { $0.id == "original/a1-03:the" })
+        let exact = try ReadingEngine.generate(curriculum: course, level: "A1", candidates: [tea], seed: 0)
+        var frenchOnly = exact
+        frenchOnly.translationSnapshot = nil
+        let originalJSON = try JSONEncoder().encode(frenchOnly)
+        XCTAssertNil((try JSONSerialization.jsonObject(with: originalJSON) as? [String: Any])?["translationSnapshot"])
+        let legacy = try JSONDecoder().decode(Reading.self, from: originalJSON)
+        XCTAssertEqual(ReadingEngine.translations(for: legacy, curriculum: course),
+                       try XCTUnwrap(ReadingEngine.translations(for: exact, curriculum: course)))
+
+        var changed = legacy
+        changed.sentences[0] = "Ce matin, Marie se lève tard."
+        XCTAssertNil(ReadingEngine.translations(for: changed, curriculum: course))
+        changed = legacy
+        changed.sentences[4] = changed.sentences[4].replacingOccurrences(of: "du thé|original/a1-03:the", with: "du café|original/a1-03:cafe")
+        XCTAssertNotEqual(changed.sentences, legacy.sentences)
+        XCTAssertNil(ReadingEngine.translations(for: changed, curriculum: course))
+        changed = exact
+        changed.translationSnapshot = .translated([Translation(en: "Only one sentence", zh: "只有一句")])
+        XCTAssertNil(ReadingEngine.translations(for: changed, curriculum: course))
+
+        var imported = tea
+        imported.id = "learner-pack/lesson:tea"
+        let custom = try ReadingEngine.generate(curriculum: course, level: "A1", candidates: [imported], seed: 0)
+        XCTAssertTrue(custom.sentences[1].contains("[[du thé|learner-pack/lesson:tea]]"))
+        XCTAssertEqual(custom.plain, exact.plain)
+        XCTAssertEqual(custom.translationSnapshot, .unavailable)
+        XCTAssertNil(ReadingEngine.translations(for: custom, curriculum: course))
+        var legacyCustom = custom
+        legacyCustom.translationSnapshot = nil
+        XCTAssertNil(ReadingEngine.translations(for: legacyCustom, curriculum: course))
+
+        var alteredSnapshot = tea
+        alteredSnapshot.meaning.en = "uncurated sense"
+        let unavailable = try ReadingEngine.generate(curriculum: course, level: "A1", candidates: [alteredSnapshot], seed: 0)
+        XCTAssertEqual(unavailable.sentences, exact.sentences)
+        XCTAssertEqual(unavailable.translationSnapshot, .unavailable)
+        XCTAssertNil(ReadingEngine.translations(for: unavailable, curriculum: course))
+    }
+
     func testCurriculumHasResolvableGrammarAndVerbReferences() throws {
         let course = try Curriculum.load()
         for lesson in course.lessons {
