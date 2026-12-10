@@ -18,7 +18,7 @@ struct LessonsView: View {
                     Text(store.t("Import from Files", "从文件导入"))
                         .courseBrowserRowTarget()
                 }
-                NavigationLink {
+                studyLink {
                     CourseDownloadsView { candidate = $0 }
                 } label: {
                     Text(store.t("Download from GitHub", "从 GitHub 下载"))
@@ -29,7 +29,7 @@ struct LessonsView: View {
                 level == "All" || path.lessons.contains { id in store.availableLessons.first { $0.id == id }?.level == level }
             }) { path in
                 Section {
-                    NavigationLink { PathView(path: path) } label: {
+                    studyLink { PathView(path: path) } label: {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(store.pathLabel(path)).font(.headline)
                             if let summary = path.summary { Text(summary.text(store.language)).foregroundStyle(.secondary) }
@@ -237,7 +237,7 @@ struct PathView: View {
             Section(store.t("Lessons", "课程")) {
                 ForEach(path.lessons, id: \.self) { id in
                     if let lesson = store.availableLessons.first(where: { $0.id == id }) {
-                        NavigationLink { LessonPreview(lesson: lesson, path: path) } label: {
+                        studyLink { LessonPreview(lesson: lesson, path: path) } label: {
                             HStack {
                                 VStack(alignment: .leading) { Text(lesson.title); Text(lesson.level).foregroundStyle(.secondary) }
                                 Spacer()
@@ -263,15 +263,15 @@ struct LessonPreview: View {
                 if let practises = lesson.practises { Text(practises.text(store.language)) }
                 Text(store.t("Previewing never changes today's lesson.", "预览不会改变今日课程。")).font(.footnote).foregroundStyle(.secondary)
                 Button(store.t("Start here next study day", "下个学习日从这里开始")) { store.start(path: path, at: lesson.id, today: false) }
-                NavigationLink(store.t("Read lesson text", "阅读课程文本")) { ReaderView(daily: false, preview: lesson) }
+                studyLink(store.t("Read lesson text", "阅读课程文本")) { ReaderView(daily: false, preview: lesson) }
             }
             Section(store.t("Words", "单词")) {
-                ForEach(lesson.words) { word in NavigationLink(word.prompt) { WordDetail(word: word) } }
+                ForEach(lesson.words) { word in studyLink(word.prompt) { WordDetail(word: word) } }
             }
             Section(store.t("Related grammar", "相关语法")) {
                 ForEach(lesson.grammar, id: \.self) { id in
                     if let note = store.curriculum?.grammar.first(where: { $0.id == id }) {
-                        NavigationLink(note.title.text(store.language)) { GrammarDetail(note: note) }
+                        studyLink(note.title.text(store.language)) { GrammarDetail(note: note) }
                     }
                 }
             }
@@ -292,7 +292,7 @@ struct ConjugationView: View {
                 .foregroundStyle(.secondary)
             if let plan = store.plan, !plan.prompts.isEmpty {
                 Section(store.t("Today's assignment", "今日任务")) {
-                    NavigationLink { ActivityView(activity: .verbs) } label: {
+                    studyLink { ActivityView(activity: .verbs) } label: {
                         StudyLinkLabel(
                             title: store.completed(.verbs) ? store.t("Revisit today's verb practice", "回顾今日动词练习") :
                                 store.t("Continue today's verb practice", "继续今日动词练习"),
@@ -303,7 +303,7 @@ struct ConjugationView: View {
             }
             Section(store.t("Practise by verb", "按动词练习")) {
                 ForEach(1...3, id: \.self) { group in
-                    NavigationLink(store.t("Group \(group) verbs", "第 \(group) 组动词")) { VerbGroupView(group: group) }
+                    studyLink(store.t("Group \(group) verbs", "第 \(group) 组动词")) { VerbGroupView(group: group) }
                 }
             }
         }
@@ -319,7 +319,7 @@ private struct VerbGroupView: View {
     var body: some View {
         List {
             ForEach(store.curriculum?.verbs.filter { $0.group == group } ?? []) { verb in
-                NavigationLink { VerbPractice(verb: verb) } label: {
+                studyLink { VerbPractice(verb: verb) } label: {
                     StudyLinkLabel(title: verb.infinitive, detail: verb.meaning.text(store.language))
                 }
             }
@@ -410,7 +410,7 @@ struct GrammarView: View {
             ForEach(store.curriculum?.grammarGroups ?? []) { group in
                 Section(group.title.text(store.language)) {
                     ForEach(store.curriculum?.grammar.filter { $0.group == group.id } ?? []) { note in
-                        NavigationLink(note.title.text(store.language)) { GrammarDetail(note: note) }
+                        studyLink(note.title.text(store.language)) { GrammarDetail(note: note) }
                     }
                 }
             }
@@ -442,12 +442,12 @@ struct GrammarDetail: View {
             Section(store.t("Your 你好法语 reference", "你的你好法语参考")) {
                 TextField(store.t("Volume, lesson and pages", "册、课和页码"), text: $reference, axis: .vertical)
                     .onChange(of: reference) { _, new in store.set("grammarReference/\(note.id)", new) }
-                NavigationLink(store.t("Practise conjugation", "练习动词变位")) { ConjugationView() }
+                studyLink(store.t("Practise conjugation", "练习动词变位")) { ConjugationView() }
             }
             Section(store.t("Related topics", "相关主题")) {
                 ForEach(note.related, id: \.self) { id in
                     if let related = store.curriculum?.grammar.first(where: { $0.id == id }) {
-                        NavigationLink(related.title.text(store.language)) { GrammarDetail(note: related) }
+                        studyLink(related.title.text(store.language)) { GrammarDetail(note: related) }
                     }
                 }
             }
@@ -489,7 +489,7 @@ struct CompanionView: View {
                 Button(store.t("Export companion JSON", "导出伴学 JSON")) { exporting = true }
             }
             ForEach(store.companionRecords) { record in
-                NavigationLink(record.title) { CompanionEditor(record: record) }
+                studyLink(record.title) { CompanionEditor(record: record) }
             }
             if store.availablePaths.contains(where: { $0.id == "companion" }) {
                 Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.selectPath("companion") }

@@ -10,7 +10,7 @@ struct VocabularyView: View {
                 .foregroundStyle(.secondary)
             if let plan = store.plan, !plan.words.isEmpty {
                 Section(store.t("Today's assignment", "今日任务")) {
-                    NavigationLink { ActivityView(activity: .vocab) } label: {
+                    studyLink { ActivityView(activity: .vocab) } label: {
                         StudyLinkLabel(
                             title: store.completed(.vocab) ? store.t("Revisit today's word cards", "回顾今日单词卡") :
                                 store.t("Continue today's word cards", "继续今日单词卡"),
@@ -23,12 +23,12 @@ struct VocabularyView: View {
             if store.plan?.words.isEmpty == false || !earlierDrills.isEmpty {
                 Section(store.t("Optional practice", "选做练习")) {
                     if store.plan?.words.isEmpty == false {
-                        NavigationLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
-                        NavigationLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
-                        NavigationLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
+                        studyLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
+                        studyLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
+                        studyLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
                     }
                     ForEach(earlierDrills, id: \.self) { key in
-                        NavigationLink(store.t("Resume previous drill", "继续上次练习")) {
+                        studyLink(store.t("Resume previous drill", "继续上次练习")) {
                             DrillView(mode: store.read(key + "/mode", fallback: "recall"), sessionKey: key)
                         }
                     }
@@ -36,11 +36,11 @@ struct VocabularyView: View {
             }
             Section(store.t("Browse and review", "浏览与复习")) {
                 if store.plan?.words.isEmpty == false {
-                    NavigationLink(store.t("Browse today's assigned words", "浏览今日指定单词")) { WordListView(saved: false) }
+                    studyLink(store.t("Browse today's assigned words", "浏览今日指定单词")) { WordListView(saved: false) }
                 }
-                NavigationLink(store.t("Saved words", "收藏单词")) { WordListView(saved: true) }
-                NavigationLink(store.t("Review mistakes", "复习错误")) { MistakesView() }
-                NavigationLink(store.t("Look up a word", "查词")) { SearchView() }
+                studyLink(store.t("Saved words", "收藏单词")) { WordListView(saved: true) }
+                studyLink(store.t("Review mistakes", "复习错误")) { MistakesView() }
+                studyLink(store.t("Look up a word", "查词"), offersSearch: false) { SearchView() }
             }
         }
         .studyLandingListMeasure()
@@ -75,7 +75,7 @@ private struct WordListView: View {
                 Text(store.t("Opening a word here doesn't mark it reviewed in Today.", "在这里打开单词不会将其计入今日复习进度。"))
                     .foregroundStyle(.secondary)
                 ForEach(words) { word in
-                    NavigationLink { WordDetail(word: word) } label: {
+                    studyLink { WordDetail(word: word) } label: {
                         StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
                     }
                 }
@@ -262,7 +262,7 @@ struct MistakesView: View {
         List {
             if mistakes.isEmpty { Text(store.t("No recorded mistakes yet.", "暂无错误记录。")) }
             ForEach(mistakes, id: \.word.id) { item in
-                NavigationLink { WordDetail(word: item.word) } label: {
+                studyLink { WordDetail(word: item.word) } label: {
                     VStack(alignment: .leading) {
                         Text(item.word.prompt)
                         Text("\(item.count) " + store.t("misses", "次错误")).foregroundStyle(.secondary)
@@ -292,7 +292,7 @@ struct SearchView: View {
         List {
             if !query.isEmpty {
                 ForEach(results) { word in
-                    NavigationLink { WordDetail(word: word).onAppear { store.set("lookup/\(word.id)", word) } } label: {
+                    studyLink(offersSearch: false) { WordDetail(word: word).onAppear { store.set("lookup/\(word.id)", word) } } label: {
                         StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
                     }
                 }
@@ -326,10 +326,10 @@ struct TextsView: View {
                 .foregroundStyle(.secondary)
             if let plan = store.plan {
                 Section(store.t("Today's readings", "今日阅读任务")) {
-                    NavigationLink { ActivityView(activity: .text) } label: {
+                    studyLink { ActivityView(activity: .text) } label: {
                         readingLink(.text, title: plan.lesson.text.title, plan: plan)
                     }
-                    NavigationLink { ActivityView(activity: .reading) } label: {
+                    studyLink { ActivityView(activity: .reading) } label: {
                         readingLink(.reading, title: store.reading?.title ?? plan.reading.title, plan: plan)
                     }
                 }
@@ -338,7 +338,7 @@ struct TextsView: View {
                 #endif
             }
             Section(store.t("Browse lesson previews", "浏览课程文本预览")) {
-                ForEach(store.availableLessons) { lesson in NavigationLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
+                ForEach(store.availableLessons) { lesson in studyLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
             }
             Section {
                 Link(store.t("Advanced reading · RFI · external", "进阶阅读 · RFI · 外部网站"), destination: URL(string: "https://francaisfacile.rfi.fr/")!)
