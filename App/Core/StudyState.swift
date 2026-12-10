@@ -58,12 +58,18 @@ struct PathPosition: Codable {
     var lessonID: String
     var date: String?
 }
+enum DailyReadingTranslationSnapshot: Codable, Hashable {
+    case translated([Translation])
+    case unavailable
+}
+
 struct Reading: Codable, Hashable {
     var sceneID: String
     var title: String
     var level: String
     var sentences: [String]
     var learnerCount: Int
+    var translationSnapshot: DailyReadingTranslationSnapshot? = nil
     var plain: String {
         sentences.joined(separator: " ").replacingOccurrences(of: #"\[\[([^|]+)\|[^\]]+\]\]"#, with: "$1", options: .regularExpression)
     }
