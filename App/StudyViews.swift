@@ -368,6 +368,7 @@ struct ReaderView: View {
     #endif
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @State private var translation = false
     @State private var selectedWord: Word?
     @State private var position: Int?
@@ -468,9 +469,9 @@ struct ReaderView: View {
             }
             .navigationTitle(daily ? store.t("Daily reading", "每日阅读") : store.t("Lesson text", "课程文本"))
             .toolbar {
-                if speech.hasActivePlayback {
+                if speech.hasActivePlayback || speechPreparation.pendingOwner?.scope == playbackScope {
                     ToolbarItem {
-                        Button { speech.stop() } label: {
+                        Button { speechPreparation.stop(speech) } label: {
                             Label(store.t("Stop audio", "停止播放"), systemImage: "stop.fill")
                         }
                     }
@@ -502,7 +503,8 @@ struct ReaderView: View {
     }
 
     private func stopReaderPlayback() {
-            if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+        speechPreparation.cancel(scope: playbackScope)
+        if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
     }
 
     private func linkedText(_ excerpt: ReadingText, words: [Word]) -> AttributedString {

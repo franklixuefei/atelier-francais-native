@@ -67,6 +67,8 @@ This is a substantial native port, **not full functional parity or a production-
 
 `AtelierApp` composes the study store, account controller and pronunciation engine. SwiftUI presents their state and dispatches learner actions. `App/Core` owns course data, planning, progression rules, reading generation, correctness and replica merge semantics. The main-actor `StudyStore` owns the current profile and atomically persists its replica before publishing edits. `AccountController` guards asynchronous work by account and profile generation; `CloudProjection` adapts the private preferences/progress allowlist, and `AtelierCloud` supplies the Apple credential/private database adapters. `AtelierSpeech` owns both audio drivers and invalidates stale playback callbacks; the host owns audio-session lifecycle and local voice preference. Tests exercise domain rules, isolated profile files, injected cloud transport and injected audio drivers without the SwiftUI screens.
 
+On iOS, the host serializes audio-session preparation off the UI thread for synchronous calls and waits for activation before Listen or Replay. Only the latest pending request can start playback; leaving its control or stopping pronunciation invalidates it without changing the audio-session lifetime policy.
+
 ```sh
 swift test --package-path .
 swift test --package-path Modules/AtelierSpeech

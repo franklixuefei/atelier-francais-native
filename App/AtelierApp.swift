@@ -12,6 +12,11 @@ import UIKit
 struct AtelierApp: App {
     @StateObject private var store = StudyStore()
     @State private var pronunciation = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load())
+    @State private var speechPreparation = SpeechPlaybackPreparation {
+        #if os(iOS)
+        try await AppSpeechAudioSession.prepare()
+        #endif
+    }
     @StateObject private var account = AccountController()
     @State private var appliedVoice: String?
     @State private var launchIntro = LaunchIntroClaim()
@@ -38,6 +43,7 @@ struct AtelierApp: App {
         content
             .environmentObject(store)
             .environment(pronunciation)
+            .environment(speechPreparation)
             .environmentObject(account)
             #if os(iOS)
             .background(WindowAppearance(colorScheme: store.preferredColorScheme)
@@ -47,10 +53,11 @@ struct AtelierApp: App {
             .preferredColorScheme(store.preferredColorScheme)
             #endif
             .tint(Color.accentColor)
-            .onChange(of: store.scope) { _, _ in pronunciation.stop() }
+            .onChange(of: store.scope) { _, _ in speechPreparation.stop(pronunciation) }
             .onChange(of: store.localVoiceID, initial: true) { _, identifier in
                 guard appliedVoice != identifier else { return }
                 appliedVoice = identifier
+                speechPreparation.cancel()
                 pronunciation.selectVoice(identifier: identifier.isEmpty ? nil : identifier)
             }
     }
@@ -172,6 +179,7 @@ struct RootView: View {
     let launchIntro: LaunchIntroClaim
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @EnvironmentObject private var account: AccountController
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -275,7 +283,7 @@ struct RootView: View {
                 speech.refreshVoices()
                 refreshStudyDay(force: true)
                 Task { await account.refresh() }
-            } else { speech.stop() }
+            } else { speechPreparation.stop(speech) }
         }
         .onAppear {
             if launchIntro.claim() { showingLaunchIntro = true }
@@ -306,11 +314,13 @@ struct RootView: View {
             Task { await account.accountNotification() }
         }
         #if os(iOS)
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.interruptionNotification)) { _ in speech.stop() }
-        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)) { notification in
+        .onReceive(NotificationCenter.default.publisher(for: AppSpeechAudioSession.interruptionNotification)
+            .receive(on: DispatchQueue.main)) { _ in speechPreparation.stop(speech) }
+        .onReceive(NotificationCenter.default.publisher(for: AVAudioSession.routeChangeNotification)
+            .receive(on: DispatchQueue.main)) { notification in
             if let reason = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                reason == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue {
-                speech.stop()
+                speechPreparation.stop(speech)
             }
         }
         #endif
@@ -321,6 +331,7 @@ struct RootView: View {
             .modifier(StudyErrorAlert(store: store))
             .environmentObject(store)
             .environment(speech)
+            .environment(speechPreparation)
             .environmentObject(account)
     }
 
@@ -943,12 +954,15 @@ struct SpeechButtons: View {
     var isNarratingExcerpt = false
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
+    @State private var playbackControl = UUID()
     private var source: PronunciationSource { speech.source(for: text) }
     private var matchesLast: Bool {
         speech.lastTarget == target && speech.lastText == text && speech.playbackSource == source
     }
     private var canPlay: Bool { speech.canPronounce(text) }
     private var isPlaying: Bool { isNarratingExcerpt || (matchesLast && speech.hasActivePlayback) }
+    private var canStop: Bool { isPlaying || speechPreparation.pendingOwner?.control == playbackControl }
     private var needsVoiceRetry: Bool {
         guard !concealsSource, canPlay, matchesLast, case .failed(.voiceUnavailable) = speech.playbackState else { return false }
         return true
@@ -986,8 +1000,11 @@ struct SpeechButtons: View {
         }
         .accessibilityElement(children: .contain)
         .onChange(of: text) { old, _ in
+            speechPreparation.cancel(control: playbackControl)
             if speech.lastTarget == target && speech.lastText == old { speech.stop() }
         }
+        .onChange(of: target) { _, _ in speechPreparation.cancel(control: playbackControl) }
+        .onDisappear { speechPreparation.cancel(control: playbackControl) }
     }
     private var playbackCaption: String {
         if concealsSource { return isPlaying ? store.t("Playing audio", "正在播放音频") : store.t("Dictation audio", "听写音频") }
@@ -998,19 +1015,19 @@ struct SpeechButtons: View {
         source == .humanRecording ? store.t("Human recording", "真人录音") : store.t("Device voice", "设备语音")
     }
     private var playbackTitle: String {
-        if isPlaying { return store.t("Stop audio", "停止播放") }
+        if canStop { return store.t("Stop audio", "停止播放") }
         switch style {
         case .prompt: return store.t("Listen", "听发音")
         case .passage: return store.t("Listen to passage", "听全文")
         case .excerpt(let listenTitle): return listenTitle
         }
     }
-    private var playbackIcon: String { isPlaying ? "stop.fill" : "speaker.wave.2" }
+    private var playbackIcon: String { canStop ? "stop.fill" : "speaker.wave.2" }
     @ViewBuilder private var titledPlaybackLabel: some View {
         #if os(iOS)
         Label {
             let title = Text(playbackTitle)
-            if canPlay || isPlaying {
+            if canPlay || canStop {
                 // The native tinted fill does not give the blue title enough contrast.
                 title.foregroundStyle(Color(uiColor: .label))
             } else {
@@ -1051,7 +1068,7 @@ struct SpeechButtons: View {
                     .audioTouchTarget()
             }
             .buttonStyle(.bordered)
-            .disabled(!canPlay && !isPlaying)
+            .disabled(!canPlay && !canStop)
         case .excerpt:
             Button(action: togglePlayback) {
                 Image(systemName: playbackIcon)
@@ -1061,9 +1078,9 @@ struct SpeechButtons: View {
             }
             .buttonStyle(.borderless)
             .accessibilityLabel(playbackTitle)
-            .accessibilityHint(isPlaying ? "" : sourceName)
-            .help(isPlaying ? playbackTitle : "\(playbackTitle) · \(sourceName)")
-            .disabled(!canPlay && !isPlaying)
+            .accessibilityHint(canStop ? "" : sourceName)
+            .help(canStop ? playbackTitle : "\(playbackTitle) · \(sourceName)")
+            .disabled(!canPlay && !canStop)
         }
     }
     private var audioOptions: some View {
@@ -1077,7 +1094,8 @@ struct SpeechButtons: View {
             .disabled(slower == nil)
             .accessibilityHint(slower == nil ? "" : store.t("Doesn't change your speed setting.", "不更改速度设置。"))
             Button {
-                if prepareAudio() { speech.replay(speed: store.requestedSpeed) }
+                let speed = store.requestedSpeed
+                withReadyAudio { [speech] in speech.replay(speed: speed) }
             } label: {
                 Label(store.t("Replay", "重播"), systemImage: "arrow.counterclockwise")
             }
@@ -1098,26 +1116,27 @@ struct SpeechButtons: View {
         return store.t("Slower · \(factor)×", "更慢 · \(factor) 倍速")
     }
     private func togglePlayback() {
-        if isPlaying {
-            speech.stop()
+        if canStop {
+            speechPreparation.stop(speech)
         } else {
             play(store.requestedSpeed)
         }
     }
     private func play(_ speed: PronunciationSpeed) {
-        if prepareAudio() { speech.pronounce(text, speed: speed, target: target) }
+        withReadyAudio { [speech, text, target] in speech.pronounce(text, speed: speed, target: target) }
     }
-    private func prepareAudio() -> Bool {
+    private func withReadyAudio(_ play: @escaping @MainActor () -> Void) {
         #if os(iOS)
-        do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .spokenAudio, options: [.duckOthers])
-            try AVAudioSession.sharedInstance().setActive(true)
-        } catch {
+        speechPreparation.submit(owner: .init(control: playbackControl, scope: target?.scope)) {
+            guard UIApplication.shared.applicationState == .active else { return }
+            play()
+        } failed: { [store] error in
+            guard UIApplication.shared.applicationState == .active else { return }
             store.error = store.t("Audio output could not start. ", "音频输出无法启动。") + error.localizedDescription
-            return false
         }
+        #else
+        play()
         #endif
-        return true
     }
 }
 extension FrenchPronunciation {
@@ -1179,8 +1198,9 @@ extension View {
 }
 private struct StopPronunciationOnExit: ViewModifier {
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     func body(content: Content) -> some View {
-        content.onDisappear { speech.stop() }
+        content.onDisappear { speechPreparation.stop(speech) }
     }
 }
 struct WordDetail: View {
@@ -1188,6 +1208,7 @@ struct WordDetail: View {
     var dismissWordCardHint: (() -> Void)?
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @State private var playbackScope = UUID()
     var body: some View {
         let wordTarget = PronunciationTarget(scope: playbackScope, excerpt: 0)
@@ -1256,6 +1277,7 @@ struct WordDetail: View {
         .navigationTitle(word.fr)
         .pronunciationToolbar()
         .onChange(of: word) { _, _ in
+            speechPreparation.cancel(scope: playbackScope)
             if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
         }
     }

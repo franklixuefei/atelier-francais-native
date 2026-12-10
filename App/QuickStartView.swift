@@ -15,6 +15,7 @@ extension EnvironmentValues {
 struct QuickStartView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @Environment(\.dismiss) private var dismiss
     @Environment(\.usesStudySidebar) private var usesStudySidebar
     @Environment(\.startWordCardsFromGuide) private var startWordCards
@@ -156,6 +157,7 @@ struct QuickStartView: View {
     private var sampleTarget: PronunciationTarget { PronunciationTarget(scope: sampleAudio) }
 
     private func stopSampleAudio() {
+        speechPreparation.cancel(scope: sampleAudio)
         if speech.lastTarget == sampleTarget { speech.stop() }
     }
 
