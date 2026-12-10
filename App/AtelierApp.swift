@@ -928,6 +928,13 @@ struct SpeechButtons: View {
         case excerpt(listenTitle: String)
     }
 
+    #if os(iOS)
+    // Keep the playback accent for glyphs and the native bordered fill.
+    private static let playbackTint = Color(uiColor: UIColor { traits in
+        UIColor.systemBlue.resolvedColor(with: traits.modifyingTraits { $0.accessibilityContrast = .high })
+    })
+    #endif
+
     let text: String
     var concealsSource = false
     var showsVoiceRecovery = true
@@ -955,6 +962,9 @@ struct SpeechButtons: View {
                     HStack { playbackButton; audioOptions }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 4) { playbackButton; audioOptions }
                 }
+                #if os(iOS)
+                .tint(Self.playbackTint)
+                #endif
             case .excerpt:
                 HStack(spacing: 4) {
                     playbackButton
@@ -963,6 +973,9 @@ struct SpeechButtons: View {
                             .accessibilityHidden(true)
                     }
                 }
+                #if os(iOS)
+                .tint(Self.playbackTint)
+                #endif
             }
             if canPlay, matchesLast, case .failed(let failure) = speech.playbackState {
                 Text(concealsSource ? store.t("Audio could not play. Try Listen again.", "无法播放音频。请再次尝试播放。") : errorMessage(failure))
@@ -993,6 +1006,23 @@ struct SpeechButtons: View {
         }
     }
     private var playbackIcon: String { isPlaying ? "stop.fill" : "speaker.wave.2" }
+    @ViewBuilder private var titledPlaybackLabel: some View {
+        #if os(iOS)
+        Label {
+            let title = Text(playbackTitle)
+            if canPlay || isPlaying {
+                // The native tinted fill does not give the blue title enough contrast.
+                title.foregroundStyle(Color(uiColor: .label))
+            } else {
+                title
+            }
+        } icon: {
+            Image(systemName: playbackIcon)
+        }
+        #else
+        Label(playbackTitle, systemImage: playbackIcon)
+        #endif
+    }
     private func errorMessage(_ error: PronunciationError) -> String {
         switch error {
         case .automaticFranceVoiceUnavailable:
@@ -1015,7 +1045,7 @@ struct SpeechButtons: View {
         switch style {
         case .prompt, .passage:
             Button(action: togglePlayback) {
-                Label(playbackTitle, systemImage: playbackIcon)
+                titledPlaybackLabel
                     .labelStyle(.titleAndIcon)
                     .fixedSize(horizontal: false, vertical: true)
                     .audioTouchTarget()
