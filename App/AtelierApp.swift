@@ -1382,49 +1382,56 @@ private struct StopPronunciationOnExit: ViewModifier {
 struct WordDetail: View {
     let word: Word
     var dismissWordCardHint: (() -> Void)?
+    #if os(iOS)
+    var onDailyScroll: ((DailyCardScrollGeometry) -> Void)?
+    #endif
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @State private var playbackScope = UUID()
     var body: some View {
+        Group {
+            #if os(iOS)
+            if let onDailyScroll {
+                scrollableDailyCard(onScroll: onDailyScroll)
+            } else {
+                detailList
+            }
+            #else
+            detailList
+            #endif
+        }
+        .navigationTitle(word.fr)
+        .pronunciationToolbar()
+        .onChange(of: word) { _, _ in
+            speechPreparation.cancel(scope: playbackScope)
+            if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+        }
+    }
+
+    private var detailList: some View {
         let wordTarget = PronunciationTarget(scope: playbackScope, excerpt: 0)
         let exampleTarget = PronunciationTarget(scope: playbackScope, excerpt: 1)
-        let meaning = Text(word.meaning.text(store.language)).font(.title3)
-        let grammar = Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
-        let example = Text(highlighted(word.example.plain, target: exampleTarget)).font(.title3).textSelection(.enabled)
-        let translation = Text(word.example.translation(store.language)).foregroundStyle(.secondary)
-        List {
+        return List {
             Section {
                 #if os(macOS)
                 VStack(alignment: .leading, spacing: 10) {
                     wordHeading(target: wordTarget)
                     VStack(alignment: .leading, spacing: 4) {
-                        meaning
-                        grammar
+                        wordMeaning
+                        wordGrammar
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 8)
                 #else
                 wordHeading(target: wordTarget)
-                meaning
-                grammar
+                wordMeaning
+                wordGrammar
                 #endif
-                if let dismissWordCardHint {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(store.t("Use Listen to hear the word when audio is available. Reviewed · Next counts it toward Today and moves on.",
-                                     "有音频时，选择「听发音」听单词。选择「已复习 · 下一个」会计入今日进度，并移到下一张卡。"))
-                            .font(.footnote)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Button(store.t("Got it", "知道了"), action: dismissWordCardHint)
-                            .buttonStyle(.bordered)
-                    }
-                }
+                reviewHint()
                 SpeechButtons(text: word.prompt, target: wordTarget)
-                Button { store.save(word) } label: {
-                    Label(store.isSaved(word) ? store.t("Unsave", "取消收藏") : store.t("Save word", "收藏单词"),
-                          systemImage: store.isSaved(word) ? "bookmark.fill" : "bookmark")
-                }
+                saveWordButton
             }
             #if os(macOS)
             .controlSize(.large)
@@ -1432,14 +1439,14 @@ struct WordDetail: View {
             Section(store.t("Example", "例句")) {
                 #if os(macOS)
                 VStack(alignment: .leading, spacing: 6) {
-                    example
-                    translation
+                    exampleText(target: exampleTarget)
+                    exampleTranslation
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .padding(.vertical, 8)
                 #else
-                example
-                translation
+                exampleText(target: exampleTarget)
+                exampleTranslation
                 #endif
                 SpeechButtons(text: word.example.plain, target: exampleTarget)
             }
@@ -1450,11 +1457,77 @@ struct WordDetail: View {
         #if os(macOS)
         .studyLibraryMeasure()
         #endif
-        .navigationTitle(word.fr)
-        .pronunciationToolbar()
-        .onChange(of: word) { _, _ in
-            speechPreparation.cancel(scope: playbackScope)
-            if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+    }
+
+    #if os(iOS)
+    private func scrollableDailyCard(onScroll: @escaping (DailyCardScrollGeometry) -> Void) -> some View {
+        let wordTarget = PronunciationTarget(scope: playbackScope, excerpt: 0)
+        let exampleTarget = PronunciationTarget(scope: playbackScope, excerpt: 1)
+        return ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        wordHeading(target: wordTarget)
+                        wordMeaning
+                        wordGrammar
+                        reviewHint(dailyMobile: true)
+                        SpeechButtons(text: word.prompt, target: wordTarget)
+                        saveWordButton.buttonStyle(.borderless)
+                    }
+                    Divider()
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(store.t("Example", "例句")).font(.headline).accessibilityAddTraits(.isHeader)
+                        exampleText(target: exampleTarget)
+                        exampleTranslation
+                        SpeechButtons(text: word.example.plain, target: exampleTarget)
+                    }
+                }
+                .padding(16)
+                .frame(maxWidth: StudyLibraryMeasure.maximumWidth, alignment: .leading)
+                .frame(maxWidth: .infinity)
+                .id("daily-word-content")
+                .onGeometryChange(for: DailyCardScrollGeometry.self, of: { proxy in
+                    let space: NamedCoordinateSpace = .scrollView(axis: .vertical)
+                    return DailyCardScrollGeometry(
+                        contentHeight: proxy.size.height,
+                        viewportHeight: proxy.bounds(of: space)?.height ?? 0,
+                        offset: -proxy.frame(in: space).minY
+                    )
+                }, action: onScroll)
+            }
+            .onChange(of: word.id) { _, _ in scroll.scrollTo("daily-word-content", anchor: .top) }
+        }
+    }
+    #endif
+
+    private var wordMeaning: some View { Text(word.meaning.text(store.language)).font(.title3) }
+    private var wordGrammar: some View {
+        Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
+    }
+    private func exampleText(target: PronunciationTarget) -> some View {
+        Text(highlighted(word.example.plain, target: target)).font(.title3).textSelection(.enabled)
+    }
+    private var exampleTranslation: some View { Text(word.example.translation(store.language)).foregroundStyle(.secondary) }
+
+    @ViewBuilder private func reviewHint(dailyMobile: Bool = false) -> some View {
+        if let dismissWordCardHint {
+            VStack(alignment: .leading, spacing: 6) {
+                Text(dailyMobile
+                     ? store.t("Listen when audio is available. Reviewing counts this word toward Today.", "有音频时可听发音。复习后，这个单词会计入今日进度。")
+                     : store.t("Use Listen to hear the word when audio is available. Reviewed · Next counts it toward Today and moves on.",
+                               "有音频时，选择「听发音」听单词。选择「已复习 · 下一个」会计入今日进度，并移到下一张卡。"))
+                    .font(.footnote)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(store.t("Got it", "知道了"), action: dismissWordCardHint)
+                    .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    private var saveWordButton: some View {
+        Button { store.save(word) } label: {
+            Label(store.isSaved(word) ? store.t("Unsave", "取消收藏") : store.t("Save word", "收藏单词"),
+                  systemImage: store.isSaved(word) ? "bookmark.fill" : "bookmark")
         }
     }
 
@@ -1481,18 +1554,71 @@ struct WordDetail: View {
         return rendered
     }
 }
+
+#if os(iOS)
+struct DailyCardScrollGeometry: Equatable, Sendable {
+    let contentHeight: CGFloat
+    let viewportHeight: CGFloat
+    let offset: CGFloat
+
+    var scrollRange: CGFloat { max(0, contentHeight - viewportHeight) }
+    var boundedOffset: CGFloat { min(max(0, offset), scrollRange) }
+}
+
+private final class DailyCardScrollDirection {
+    private var previous: DailyCardScrollGeometry?
+    private var turningPoint: CGFloat = 0
+
+    func reset() { turningPoint = previous?.boundedOffset ?? 0 }
+
+    func update(_ geometry: DailyCardScrollGeometry, collapsed: Bool) -> Bool {
+        let last = previous
+        previous = geometry
+        let offset = geometry.boundedOffset
+        guard geometry.viewportHeight > 0, offset > 0 else {
+            turningPoint = offset
+            return false
+        }
+        // A footer resize can clamp the offset at the bottom without a user scroll.
+        guard let last, last.viewportHeight == geometry.viewportHeight, last.contentHeight == geometry.contentHeight else {
+            turningPoint = offset
+            return collapsed
+        }
+        if collapsed {
+            turningPoint = max(turningPoint, offset)
+            guard turningPoint - offset >= 16 else { return true }
+        } else {
+            turningPoint = min(turningPoint, offset)
+            guard geometry.scrollRange >= 44, offset - turningPoint >= 24 else { return false }
+        }
+        turningPoint = offset
+        return !collapsed
+    }
+}
+#endif
+
 struct DailyWordView: View {
     @EnvironmentObject private var store: StudyStore
     var showsQuickStartHint = false
     @State private var index: Int?
     @State private var dismissedQuickStartHint = false
+    #if os(iOS)
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var controlsCollapsed = false
+    @State private var scrollDirection = DailyCardScrollDirection()
+    private var autoCollapses: Bool { !voiceOver && !typeSize.isAccessibilitySize }
+    #endif
+
     var body: some View {
         if let plan = store.plan, let assignment = store.assignment, !plan.words.isEmpty {
             let current = min(index ?? store.nextWordIndex(in: plan), plan.words.count - 1)
+            let word = plan.words[current]
+            let dismissHint: (() -> Void)? = showsQuickStartHint && !dismissedQuickStartHint
+                ? { dismissedQuickStartHint = true } : nil
             VStack(spacing: 0) {
-                WordDetail(word: plan.words[current], dismissWordCardHint: showsQuickStartHint && !dismissedQuickStartHint
-                    ? { dismissedQuickStartHint = true } : nil)
                 #if os(macOS)
+                WordDetail(word: word, dismissWordCardHint: dismissHint)
                 VStack(spacing: 0) {
                     cardFooter(plan: plan, assignment: assignment, current: current)
                 }
@@ -1500,21 +1626,155 @@ struct DailyWordView: View {
                 .frame(maxWidth: StudyLibraryMeasure.maximumWidth)
                 .frame(maxWidth: .infinity)
                 #else
-                cardFooter(plan: plan, assignment: assignment, current: current)
+                if ProcessInfo.processInfo.isiOSAppOnMac {
+                    WordDetail(word: word, dismissWordCardHint: dismissHint)
+                    cardFooter(plan: plan, assignment: assignment, current: current)
+                } else {
+                    WordDetail(word: word, dismissWordCardHint: dismissHint, onDailyScroll: updateScroll)
+                    mobileFooter(plan: plan, assignment: assignment, current: current)
+                }
                 #endif
             }
             .id(plan.id)
         } else { NoDayView() }
     }
 
+    #if os(iOS)
+    private func updateScroll(_ geometry: DailyCardScrollGeometry) {
+        let collapsed = scrollDirection.update(geometry, collapsed: controlsCollapsed && autoCollapses)
+        let showCompact = autoCollapses && collapsed
+        if controlsCollapsed != showCompact { controlsCollapsed = showCompact }
+    }
+
+    private func revealControls() {
+        scrollDirection.reset()
+        controlsCollapsed = false
+    }
+
+    private func mobileFooter(plan: DayPlan, assignment: StudyAssignment, current: Int) -> some View {
+        let position = store.t("Card \(current + 1) of \(plan.words.count)", "第 \(current + 1) 张，共 \(plan.words.count) 张")
+        let complete = store.completed(.vocab)
+        let last = current == plan.words.count - 1
+        let remaining = plan.remainingWords.count
+        return Group {
+            if controlsCollapsed && autoCollapses {
+                Button(action: revealControls) {
+                    Label("\(current + 1) / \(plan.words.count)", systemImage: "chevron.up")
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .frame(maxWidth: .infinity, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.t("Show card controls", "显示单词卡控件"))
+                .accessibilityValue(position)
+            } else {
+                let previous = Button {
+                    revealControls()
+                    index = max(0, current - 1)
+                } label: {
+                    Label(store.t("Previous card", "上一张卡"), systemImage: "chevron.backward")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(current == 0)
+                let progress = Group {
+                    if complete {
+                        Label(store.t("Complete", "已完成"), systemImage: "checkmark.circle")
+                            .accessibilityLabel(store.t("Vocabulary complete", "单词学习已完成"))
+                            .accessibilityValue(position)
+                    } else {
+                        Text("\(current + 1) / \(plan.words.count)")
+                            .monospacedDigit()
+                            .accessibilityLabel(position)
+                    }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                let more = Menu {
+                    Section {
+                        Button(remaining == 1 ? store.t("Add 1 word", "添加 1 个单词") : store.t("Add \(remaining) words", "添加 \(remaining) 个单词"),
+                               systemImage: "plus") {
+                            store.learnMoreToday(in: assignment)
+                        }
+                    } header: {
+                        Text(store.t("Your daily goal won’t change.", "不会更改每日目标。"))
+                    }
+                } label: {
+                    Label(store.t("More word card options", "更多单词卡选项"), systemImage: "ellipsis.circle")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 44, minHeight: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(store.t("Adds words without changing your daily goal.", "添加单词不会更改每日目标。"))
+                let review = Button {
+                    reviewAndAdvance(plan: plan, assignment: assignment, current: current)
+                    revealControls()
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(store.t("Review", "复习"))
+                        if !last {
+                            Image(systemName: "chevron.forward")
+                                .font(.footnote.weight(.semibold))
+                                .accessibilityHidden(true)
+                        }
+                    }
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 4)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.borderless)
+                .accessibilityLabel(last ? store.t("Review this card", "复习此卡")
+                                         : store.t("Review and go to the next card", "复习并继续到下一张卡"))
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        previous
+                        progress
+                        Spacer(minLength: 4)
+                        if !complete || !last { review.fixedSize(horizontal: true, vertical: false) }
+                        if remaining > 0 { more }
+                    }
+                    VStack(spacing: 4) {
+                        HStack {
+                            previous
+                            Spacer()
+                            progress
+                            Spacer()
+                            if remaining > 0 { more }
+                        }
+                        if !complete || !last { review }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+            }
+        }
+        .frame(maxWidth: StudyLibraryMeasure.maximumWidth)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+        .overlay(alignment: .top) { Divider().allowsHitTesting(false) }
+        .onChange(of: autoCollapses) { _, _ in revealControls() }
+    }
+    #endif
+
+    private func reviewAndAdvance(plan: DayPlan, assignment: StudyAssignment, current: Int) {
+        guard store.isCurrent(assignment) else { return }
+        store.review(plan.words[current], in: assignment)
+        dismissedQuickStartHint = true
+        index = min(current + 1, plan.words.count - 1)
+    }
+
     @ViewBuilder private func cardFooter(plan: DayPlan, assignment: StudyAssignment, current: Int) -> some View {
         let previous = Button(store.t("Previous", "上一个")) { index = max(0, current - 1) }.disabled(current == 0)
         let count = Text("\(current + 1) / \(plan.words.count)").monospacedDigit()
         let next = Button(store.t("Reviewed · Next", "已复习 · 下一个")) {
-            guard store.isCurrent(assignment) else { return }
-            store.review(plan.words[current], in: assignment)
-            dismissedQuickStartHint = true
-            index = min(current + 1, plan.words.count - 1)
+            reviewAndAdvance(plan: plan, assignment: assignment, current: current)
         }.buttonStyle(.borderedProminent)
         #if os(macOS)
         macStudyActionRow { previous; count; next }
