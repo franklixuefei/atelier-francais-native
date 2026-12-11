@@ -1,5 +1,8 @@
 import SwiftUI
 import AtelierSpeech
+#if os(iOS)
+import UIKit
+#endif
 
 struct VocabularyView: View {
     @EnvironmentObject private var store: StudyStore
@@ -10,7 +13,7 @@ struct VocabularyView: View {
                 .foregroundStyle(.secondary)
             if let plan = store.plan, !plan.words.isEmpty {
                 Section(store.t("Today's assignment", "今日任务")) {
-                    NavigationLink { ActivityView(activity: .vocab) } label: {
+                    studyLink { ActivityView(activity: .vocab) } label: {
                         StudyLinkLabel(
                             title: store.completed(.vocab) ? store.t("Revisit today's word cards", "回顾今日单词卡") :
                                 store.t("Continue today's word cards", "继续今日单词卡"),
@@ -23,12 +26,12 @@ struct VocabularyView: View {
             if store.plan?.words.isEmpty == false || !earlierDrills.isEmpty {
                 Section(store.t("Optional practice", "选做练习")) {
                     if store.plan?.words.isEmpty == false {
-                        NavigationLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
-                        NavigationLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
-                        NavigationLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
+                        studyLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
+                        studyLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
+                        studyLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
                     }
                     ForEach(earlierDrills, id: \.self) { key in
-                        NavigationLink(store.t("Resume previous drill", "继续上次练习")) {
+                        studyLink(store.t("Resume previous drill", "继续上次练习")) {
                             DrillView(mode: store.read(key + "/mode", fallback: "recall"), sessionKey: key)
                         }
                     }
@@ -36,11 +39,11 @@ struct VocabularyView: View {
             }
             Section(store.t("Browse and review", "浏览与复习")) {
                 if store.plan?.words.isEmpty == false {
-                    NavigationLink(store.t("Browse today's assigned words", "浏览今日指定单词")) { WordListView(saved: false) }
+                    studyLink(store.t("Browse today's assigned words", "浏览今日指定单词")) { WordListView(saved: false) }
                 }
-                NavigationLink(store.t("Saved words", "收藏单词")) { WordListView(saved: true) }
-                NavigationLink(store.t("Review mistakes", "复习错误")) { MistakesView() }
-                NavigationLink(store.t("Look up a word", "查词")) { SearchView() }
+                studyLink(store.t("Saved words", "收藏单词")) { WordListView(saved: true) }
+                studyLink(store.t("Review mistakes", "复习错误")) { MistakesView() }
+                studyLink(store.t("Look up a word", "查词"), offersSearch: false) { SearchView() }
             }
         }
         .studyLandingListMeasure()
@@ -75,7 +78,7 @@ private struct WordListView: View {
                 Text(store.t("Opening a word here doesn't mark it reviewed in Today.", "在这里打开单词不会将其计入今日复习进度。"))
                     .foregroundStyle(.secondary)
                 ForEach(words) { word in
-                    NavigationLink { WordDetail(word: word) } label: {
+                    studyLink { WordDetail(word: word) } label: {
                         StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
                     }
                 }
@@ -262,7 +265,7 @@ struct MistakesView: View {
         List {
             if mistakes.isEmpty { Text(store.t("No recorded mistakes yet.", "暂无错误记录。")) }
             ForEach(mistakes, id: \.word.id) { item in
-                NavigationLink { WordDetail(word: item.word) } label: {
+                studyLink { WordDetail(word: item.word) } label: {
                     VStack(alignment: .leading) {
                         Text(item.word.prompt)
                         Text("\(item.count) " + store.t("misses", "次错误")).foregroundStyle(.secondary)
@@ -288,27 +291,137 @@ struct SearchView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
+    #if os(iOS)
+    @FocusState private var queryFocused: Bool
+    @State private var selectedResult: Word?
+    #endif
+
     var body: some View {
+        Group {
+            #if os(iOS)
+            if ProcessInfo.processInfo.isiOSAppOnMac {
+                toolbarSearch
+            } else {
+                mobileSearch
+            }
+            #else
+            toolbarSearch
+            #endif
+        }
+        .navigationTitle(store.t("Look up", "查词"))
+    }
+
+    private var prompt: String { store.t("Word or meaning", "单词或释义") }
+    private var help: String {
+        store.t("Search French, English or 中文. Accents are optional for lookup.", "搜索法语、英语或中文。查词时可省略重音。")
+    }
+
+    private var toolbarSearch: some View {
         List {
-            if !query.isEmpty {
-                ForEach(results) { word in
-                    NavigationLink { WordDetail(word: word).onAppear { store.set("lookup/\(word.id)", word) } } label: {
-                        StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
+            if query.isEmpty { Text(help) }
+            else {
+                matches { word in
+                    studyLink(offersSearch: false) { WordDetail(word: word).onAppear { store.set("lookup/\(word.id)", word) } } label: {
+                        resultLabel(word)
                     }
                 }
-                if results.isEmpty {
-                    Text(store.t("No local match.", "本地未找到。"))
-                    if let url = URL(string: "https://www.frdic.com/dicts/fr/" + query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!) {
-                        Link(store.t("法语助手 · external dictionary", "法语助手 · 外部词典"), destination: url)
-                    }
-                }
-            } else { Text(store.t("Search French, English or 中文. Accents are optional for lookup.", "搜索法语、英语或中文。查词时可省略重音。")) }
+            }
         }
         .studyLibraryMeasure()
-        .searchable(text: $query, prompt: store.t("Word or meaning", "单词或释义"))
-        .navigationTitle(store.t("Look up", "查词"))
+        .searchable(text: $query, prompt: prompt)
         .toolbar { ToolbarItem { Button(store.t("Close", "关闭")) { dismiss() } } }
     }
+
+    #if os(iOS)
+    private var mobileSearch: some View {
+        List {
+            Section {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass")
+                        .foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField(prompt, text: $query)
+                        .textFieldStyle(.plain)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .submitLabel(.search)
+                        .focused($queryFocused)
+                        .onSubmit { queryFocused = false }
+                        .accessibilityIdentifier("study.lookup.query")
+                    if !query.isEmpty {
+                        Button {
+                            query = ""
+                            queryFocused = true
+                        } label: {
+                            Label(store.t("Clear search", "清除搜索"), systemImage: "xmark.circle.fill")
+                                .labelStyle(.iconOnly)
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                }
+                .frame(minHeight: 44)
+            } footer: {
+                if query.isEmpty {
+                    Text(help).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !query.isEmpty {
+                Section { matches(row: mobileResult) }
+            }
+        }
+        .listStyle(.insetGrouped)
+        .studyLibraryMeasure()
+        .navigationDestination(item: $selectedResult) { word in
+            WordDetail(word: word).pushedStudyToolbar(offersSearch: false)
+        }
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button(store.t("Close", "关闭")) { dismiss() }
+            }
+        }
+    }
+
+    private func mobileResult(_ word: Word) -> some View {
+        Button {
+            guard selectedResult == nil else { return }
+            queryFocused = false
+            // Record the choice before presenting its detail, not while SwiftUI lays it out.
+            store.set("lookup/\(word.id)", word)
+            selectedResult = word
+        } label: {
+            HStack {
+                resultLabel(word)
+                Spacer(minLength: 8)
+                Image(systemName: "chevron.forward")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+                    .accessibilityHidden(true)
+            }
+            .frame(minHeight: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+    #endif
+
+    private func resultLabel(_ word: Word) -> some View {
+        StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
+    }
+
+    @ViewBuilder private func matches<Row: View>(@ViewBuilder row: @escaping (Word) -> Row) -> some View {
+        let words = results
+        ForEach(words, content: row)
+        if words.isEmpty {
+            Text(store.t("No local match.", "本地未找到。"))
+            if let url = URL(string: "https://www.frdic.com/dicts/fr/" + query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!) {
+                Link(store.t("法语助手 · external dictionary", "法语助手 · 外部词典"), destination: url)
+            }
+        }
+    }
+
     var results: [Word] {
         let needle = French.fold(query)
         var seen = Set<String>()
@@ -326,10 +439,10 @@ struct TextsView: View {
                 .foregroundStyle(.secondary)
             if let plan = store.plan {
                 Section(store.t("Today's readings", "今日阅读任务")) {
-                    NavigationLink { ActivityView(activity: .text) } label: {
+                    studyLink { ActivityView(activity: .text) } label: {
                         readingLink(.text, title: plan.lesson.text.title, plan: plan)
                     }
-                    NavigationLink { ActivityView(activity: .reading) } label: {
+                    studyLink { ActivityView(activity: .reading) } label: {
                         readingLink(.reading, title: store.reading?.title ?? plan.reading.title, plan: plan)
                     }
                 }
@@ -338,7 +451,7 @@ struct TextsView: View {
                 #endif
             }
             Section(store.t("Browse lesson previews", "浏览课程文本预览")) {
-                ForEach(store.availableLessons) { lesson in NavigationLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
+                ForEach(store.availableLessons) { lesson in studyLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
             }
             Section {
                 Link(store.t("Advanced reading · RFI · external", "进阶阅读 · RFI · 外部网站"), destination: URL(string: "https://francaisfacile.rfi.fr/")!)
@@ -377,6 +490,13 @@ struct ReaderView: View {
     private var lesson: Lesson? { preview ?? store.plan?.lesson }
     private var activity: Activity { daily ? .reading : .text }
     private var positionKey: String { "\(store.prefix)/reader/\(preview?.id ?? store.plan?.id ?? "none")/\(activity.rawValue)" }
+    private var usesIPadReaderLayout: Bool {
+        #if os(iOS)
+        UIDevice.current.userInterfaceIdiom == .pad && !ProcessInfo.processInfo.isiOSAppOnMac
+        #else
+        false
+        #endif
+    }
     private var needsVoiceRetry: Bool {
         if case .ready = speech.voiceAvailability, case .failed(.voiceUnavailable) = speech.playbackState { return true }
         return false
@@ -396,7 +516,7 @@ struct ReaderView: View {
             let words = daily ? (store.curriculum?.words ?? []) + (store.bundledCourses?.lessons.flatMap(\.words) ?? []) : lesson.words
             let linkedExcerpts = passage.excerpts.map { linkedText($0, words: words) }
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 24) {
+                let column = LazyVStack(alignment: .leading, spacing: 24) {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(daily ? dailyReading?.title ?? "" : lesson.text.title).font(.largeTitle.weight(.semibold))
                         if preview != nil {
@@ -418,7 +538,7 @@ struct ReaderView: View {
                             #endif
                         SettingsView.VoiceRecoveryNotice(showsRetry: needsVoiceRetry)
                         if !daily || dailyTranslations != nil {
-                            Toggle(store.t("Show translations", "显示翻译"), isOn: $translation)
+                            translationToggle
                         } else if dailyReading != nil {
                             Text(store.t("Translations aren’t available for this reading.", "这篇阅读没有可用的翻译。"))
                                 .font(.footnote).foregroundStyle(.secondary)
@@ -439,23 +559,11 @@ struct ReaderView: View {
                         ForEach(checks) { check in SelfCheckView(check: check, namespace: positionKey, assignment: assignment) }
                     }
                     if let assignment {
-                        #if os(macOS)
-                        macStudyActionRow { completionActions(assignment) }
-                        #else
-                        HStack { completionActions(assignment) }
-                        #endif
+                        completionRow(assignment)
                     }
                 }
                 .scrollTargetLayout()
-                #if os(macOS)
-                .padding(.vertical, 24)
-                .frame(maxWidth: 712, alignment: .leading)
-                .padding(.horizontal, 16)
-                #else
-                .padding(24)
-                .frame(maxWidth: 760)
-                #endif
-                .frame(maxWidth: .infinity, alignment: .center)
+                readerColumn(column)
             }
             .scrollPosition(id: $position, anchor: .top)
             .onChange(of: position) { _, new in
@@ -490,6 +598,61 @@ struct ReaderView: View {
             }
             .pronunciationToolbar()
         } else { NoDayView() }
+    }
+
+    @ViewBuilder private func readerColumn<Content: View>(_ content: Content) -> some View {
+        #if os(macOS)
+        content
+            .padding(.vertical, 24)
+            .frame(maxWidth: 712, alignment: .leading)
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity, alignment: .center)
+        #else
+        if usesIPadReaderLayout {
+            content
+                .padding(.vertical, 24)
+                .frame(minWidth: 0, maxWidth: 712, alignment: .leading)
+                .padding(.horizontal, 24)
+                .containerRelativeFrame(.horizontal, alignment: .center)
+        } else {
+            content
+                .padding(24)
+                .frame(maxWidth: 760, alignment: .center)
+                .frame(maxWidth: .infinity, alignment: .center)
+        }
+        #endif
+    }
+
+    @ViewBuilder private var translationToggle: some View {
+        let title = store.t("Show translations", "显示翻译")
+        if usesIPadReaderLayout {
+            let toggle = Toggle(isOn: $translation) {
+                Text(title).fixedSize(horizontal: false, vertical: true)
+            }
+            ViewThatFits(in: .horizontal) {
+                toggle.fixedSize(horizontal: true, vertical: false)
+                toggle
+            }
+            .toggleStyle(.switch)
+        } else {
+            Toggle(title, isOn: $translation)
+        }
+    }
+
+    @ViewBuilder private func completionRow(_ assignment: StudyAssignment) -> some View {
+        #if os(macOS)
+        macStudyActionRow { completionActions(assignment) }
+        #else
+        if usesIPadReaderLayout {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) { completionActions(assignment) }
+                    .fixedSize(horizontal: true, vertical: false)
+                VStack(alignment: .leading, spacing: 8) { completionActions(assignment) }
+            }
+        } else {
+            HStack { completionActions(assignment) }
+        }
+        #endif
     }
 
     @ViewBuilder private func completionActions(_ assignment: StudyAssignment) -> some View {
