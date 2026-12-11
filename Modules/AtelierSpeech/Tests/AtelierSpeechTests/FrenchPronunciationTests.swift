@@ -396,6 +396,27 @@ struct FrenchPronunciationTests {
         }
     }
 
+    @Test(arguments: [
+        ("com.apple.voice.compact.fr-FR.Thomas", true),
+        ("com.apple.voice.enhanced.fr-FR.Thomas", false),
+        ("com.apple.voice.compact.fr-FR.Amelie", false),
+    ])
+    func playbackVolumeOnlyTrimsMacCompactThomas(resolvedVoiceID: String, isCompactThomas: Bool) {
+        let stock = NativeSpeechDriver.makeUtterance(text: "bonjour", speed: .slow)
+        let utterance = NativeSpeechDriver.makeUtterance(text: "bonjour", speed: .slow)
+        NativeSpeechDriver.applyPlaybackVolume(to: utterance, resolvedVoiceID: resolvedVoiceID)
+
+        #if os(macOS)
+        #expect(utterance.volume == (isCompactThomas ? 0.70 : stock.volume))
+        #else
+        #expect(utterance.volume == stock.volume)
+        #endif
+        #expect(utterance.rate == stock.rate)
+        #expect(utterance.pitchMultiplier == stock.pitchMultiplier)
+        #expect(utterance.preUtteranceDelay == stock.preUtteranceDelay)
+        #expect(utterance.postUtteranceDelay == stock.postUtteranceDelay)
+    }
+
     @Test func replayOverrideCreatesNewRequestAndPreservesExistingUtteranceRate() throws {
         let driver = FakeSpeechDriver(voices: [france])
         let speech = FrenchPronunciation(driver: driver)

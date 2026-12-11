@@ -33,7 +33,9 @@ The smallest first-party path is a hands-on Xcode/Device Hub run on the staged i
 
 1. **Confirm distribution identity.** Under the owner's Individual team, confirm the explicit App ID and shared bundle ID are eligible for [one record with iOS and macOS platforms](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-platforms/). The iOS build must support iPhone and iPad; the Mac build must be native. Keep the DEV bundle, credentials, entitlements and data out of v1.
 
-2. **Validate both signed products.** Use the authorized distribution configuration to prepare separate iOS device and native macOS `.xcarchive` products. Record the approved bundle ID, version/build, signing team, and platform profiles. In each packaged plist verify `AtelierCloudEnabled = NO`. Mac Release selects [`macOS-Local.entitlements`](AtelierFrancais.xcodeproj/macOS-Local.entitlements) for [App Sandbox](https://developer.apple.com/documentation/security/app-sandbox), [user-selected import and export](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox), and outbound GitHub requests. Use `codesign --verify --strict "$app"` and `codesign --display --entitlements - --xml "$app"` to confirm those grants on the signed Mac product and no Sign in with Apple or iCloud entitlements on either platform. An unsigned archive does not apply these grants. Check the icon, privacy manifest, symbols and platform support. [Organizer → Validate App](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases) is an initial check, not App Review.
+   **Confirm native-only Mac availability for v1.** In App Store Connect → Pricing and Availability → [Apple Silicon Mac Availability](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-of-iphone-and-ipad-apps-on-macs-with-apple-silicon), confirm **Make this app available** is off for the iPhone/iPad app. Separately, in [TestFlight → internal tester group → Settings](https://developer.apple.com/help/app-store-connect/test-a-beta-version/test-iphone-and-ipad-apps-on-macs-with-apple-silicon), confirm **Test iPhone and iPad apps on Apple silicon Macs** is off. QA is still required on iPhone, iPad, and native macOS; defer the iPad-on-Mac prototypes without marking their issues fixed. Neither setting submits a build for review or releases it.
+
+2. **Validate both signed products.** Use the authorized distribution configuration to prepare separate iOS device and native macOS `.xcarchive` products. Follow the [Mac installer staging and permission check](#mac-app-store-installer-private-staging-and-permission-check) below. Record the approved bundle ID, version/build, signing team, and platform profiles. In each packaged plist verify `AtelierCloudEnabled = NO`. Mac Release selects [`macOS-Local.entitlements`](AtelierFrancais.xcodeproj/macOS-Local.entitlements) for [App Sandbox](https://developer.apple.com/documentation/security/app-sandbox), [user-selected import and export](https://developer.apple.com/documentation/security/accessing-files-from-the-macos-app-sandbox), and outbound GitHub requests. Use `codesign --verify --strict "$app"` and `codesign --display --entitlements - --xml "$app"` to confirm those grants on the signed Mac product and no Sign in with Apple or iCloud entitlements on either platform. An unsigned archive does not apply these grants. Check the icon, privacy manifest, symbols and platform support. [Organizer → Validate App](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases) is an initial check, not App Review.
 
 3. **Verify release behavior with synthetic data.** On signed iPhone/iPad and Mac, verify offline study and resume, language and appearance, and no sign-in or sync UI. Check import, export and reset on disposable data, including native Mac file access under App Sandbox. Check the optional GitHub route with no account and its offline fallback. Reset is not erasure. Do not use DEV profiles or real learner data.
 
@@ -42,6 +44,57 @@ The smallest first-party path is a hands-on Xcode/Device Hub run on the staged i
 5. **Prepare the owner’s release decision.** Confirm ownership and agreements, platform descriptions, screenshots and selected builds, privacy and support URLs, review contact and instructions for offline study and optional course downloads. Confirm each platform’s App Review and release status separately. Select **All Countries or Regions** including future eligible storefronts only when authorized. A customer’s storefront, device compatibility and local laws still govern access; check per-country status using [Apple’s availability guidance](https://developer.apple.com/help/app-store-connect/manage-your-apps-availability/manage-availability-for-your-app-on-the-app-store/) and applicable requirements such as [China mainland compliance](https://developer.apple.com/help/app-store-connect/manage-compliance-information/view-china-mainland-compliance-information/). Stop before any upload, submission, or release unless the owner approves that action.
 
 6. **Prepare the standalone Mac DMG last.** After the App Store releases, separately authorize signing the matching account-free app with Developer ID Application and notarizing and stapling the DMG. Verify install and first launch through Gatekeeper. Do not advertise future account or sync parity outside the Mac App Store.
+
+### Mac App Store installer: private staging and permission check
+
+**ITMS-90255:** The first Mac Store installer was rejected because its BOM and raw payload both listed `Contents/_CodeSignature/CodeResources` and its `._CodeResources` sidecar as root-owned `0600`. The archive already had a `0600` seal after inheriting `umask 077`. The replacement archived under `umask 022` in a private `0700` directory; its exported package listed both files as `0644`. An extracted app that verifies for the extracting user is not proof that other users can read the installed seal.
+
+1. **Archive privately without restricting installed files.** From the clean reviewed checkout, set `$stage` to a fresh absolute output path and the `APPROVED_*` variables to the separately authorized release values. Keep the enclosing directory private; set the mask only for the archive process. Use the existing approved signing assets, without provisioning updates.
+
+   ```sh
+   mkdir -m 700 "$stage" &&
+   (
+     umask 022
+     xcodebuild -project AtelierFrancais.xcodeproj -scheme AtelierFrancais \
+       -configuration Release -destination 'generic/platform=macOS' \
+       -derivedDataPath "$stage/MacDerived" -archivePath "$stage/Atelier-Mac.xcarchive" \
+       -disableAutomaticPackageResolution -skipPackageUpdates \
+       MARKETING_VERSION="$APPROVED_VERSION" CURRENT_PROJECT_VERSION="$APPROVED_BUILD" \
+       PRODUCT_BUNDLE_IDENTIFIER="$APPROVED_BUNDLE_ID" ATELIER_CLOUD_ENABLED=NO \
+       DEVELOPMENT_TEAM="$APPROVED_TEAM_ID" archive
+   )
+   ```
+
+   In the archived app, `find "$app" \( -type f ! -perm -004 -o -type d ! -perm -001 \) -print` must succeed with no output: every regular file needs other-read and every directory needs other-execute. Confirm `Contents/_CodeSignature/CodeResources` exists, check its mode and any sidecar, and verify the archive's seal and identity as above. With separate export approval, use Organizer's **Distribute App → Custom → App Store Connect → Export** into fresh output under `$stage`, not **Upload**. Retain the approved version/build.
+
+2. **Check actual installer permissions before delivery.** Set `$pkg` to the absolute path of the exported `.pkg`. Use `xar -tf "$pkg"` to identify the app component containing `Bom` and `Payload`, then set `$component` to that internal directory name. List the modes and numeric owners recorded in both sources without unpacking the app:
+
+   ```sh
+   (
+     set -eu
+     umask 077
+     scratch=$(mktemp -d "$stage/installer-check.XXXXXX")
+     cd "$scratch"
+     xar -xf "$pkg" "$component/Bom" "$component/Payload"
+     lsbom -p Mfug "$component/Bom" > bom-modes.txt
+     LC_ALL=C tar --numeric-owner -tvf "$component/Payload" > payload-modes.txt
+     printf 'Permission listings: %s\n' "$scratch"
+     failed=0
+     for listing in bom-modes.txt payload-modes.txt; do
+       test -s "$listing"
+       awk '
+         substr($0, 1, 1) == "-" && substr($0, 8, 1) != "r" { print; bad=1 }
+         substr($0, 1, 1) == "d" && substr($0, 10, 1) !~ /[xt]/ { print; bad=1 }
+         END { exit bad }
+       ' "$listing" || failed=1
+     done
+     exit "$failed"
+   )
+   ```
+
+   Confirm both listings cover the install paths, with zero regular files missing other-read and zero directories missing other-execute. Verify the seal and any `._CodeResources` entry explicitly in both listings. Check the payload root's actual mode in the payload listing; a `.` placeholder with no mode in the BOM is not an installed directory mode. If the export has additional app-installing components, inspect each; stop if you cannot read the actual modes or account for the installed paths. The outer package's mode, XAR container modes, and an owner-extracted app do not establish installed permissions.
+
+3. **Verify the same package's signed identity and seal.** Run `pkgutil --check-signature "$pkg"` and confirm the Mac App Store installer certificate (the verified export used **3rd Party Mac Developer Installer**), Apple chain, and approved team. Expand with `pkgutil --expand-full` into a new path in private scratch for signature inspection only; do not install or use the expanded app's modes as evidence. On that app, run `codesign --verify --strict --deep --all-architectures -R='anchor apple generic' "$exported_app"`. Inspect signer and effective entitlements on both slices: expect Apple Distribution, the approved team and bundle, the three Mac sandbox grants above, and no Apple sign-in, iCloud, or debugger grant. Verify any embedded Store profile against the team and bundle; its allowlist is not the app's effective entitlements. Confirm the native platform, approved version/build, `AtelierCloudEnabled = NO`, and executable UUIDs matching the archive dSYM. Record package and exported executable SHA-256 hashes, seal modes and check results. Failure means stop and preserve the artifacts, not `chmod`, re-sign, or repack a sealed product. A fresh archive/export requires approval; a local pass is not proof of Apple acceptance.
 
 ## Future account-enabled release
 

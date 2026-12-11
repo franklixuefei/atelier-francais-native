@@ -68,6 +68,14 @@ final class NativeSpeechDriver: SpeechDriver {
         utterance.rate = rate(for: speed)
         return utterance
     }
+
+    static func applyPlaybackVolume(to utterance: AVSpeechUtterance, resolvedVoiceID: String) {
+        #if os(macOS)
+        if resolvedVoiceID == "com.apple.voice.compact.fr-FR.Thomas" {
+            utterance.volume = 0.70
+        }
+        #endif
+    }
 }
 
 // A fresh session gives each utterance its own callback identity. Replaced sessions
@@ -88,6 +96,7 @@ private final class NativeSpeechSession: NSObject, AVSpeechSynthesizerDelegate {
     func speak(text: String, voice: AVSpeechSynthesisVoice, speed: PronunciationSpeed) {
         let utterance = NativeSpeechDriver.makeUtterance(text: text, speed: speed)
         utterance.voice = voice
+        NativeSpeechDriver.applyPlaybackVolume(to: utterance, resolvedVoiceID: voice.identifier)
         synthesizer.speak(utterance)
     }
 
