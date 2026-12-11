@@ -296,6 +296,7 @@ struct RootView: View {
     @State private var studyDate = StudyPlanner.dateKey()
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var selectedStudyTab: Destination = .today
     @State private var libraryPath: [Destination] = []
     @State private var legacyColumnVisibility: NavigationSplitViewVisibility = .all
@@ -531,8 +532,7 @@ struct RootView: View {
     private func sidebarLink(_ destination: Destination, adaptsLabel: Bool = false) -> some View {
         let title = destination.title(store)
         return NavigationLink(value: destination) {
-            if adaptsLabel && (destination == .grammar || destination == .companion) {
-                let shortTitle = destination == .grammar ? store.t("Grammar", "语法") : destination.compactTitle(store)
+            if adaptsLabel, let shortTitle = compactSidebarTitle(destination) {
                 ViewThatFits(in: .horizontal) {
                     Label(title, systemImage: destination.icon).fixedSize()
                     Label(shortTitle, systemImage: destination.icon).fixedSize(horizontal: false, vertical: true)
@@ -542,6 +542,14 @@ struct RootView: View {
                 Label(title, systemImage: destination.icon)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+    }
+
+    private func compactSidebarTitle(_ destination: Destination) -> String? {
+        switch destination {
+        case .grammar: return store.t("Grammar", "语法")
+        case .companion: return destination.compactTitle(store)
+        default: return nil
         }
     }
 
@@ -628,20 +636,25 @@ struct RootView: View {
         .defaultTabBarPlacement(horizontalSizeClass == .regular ? .sidebar : .tabBar)
         .defaultAdaptableTabBarPlacement(.sidebar)
         .tabViewSidebarFooter {
+            let usesCompactTitles = UIDevice.current.userInterfaceIdiom == .pad
+                && !ProcessInfo.processInfo.isiOSAppOnMac && dynamicTypeSize.isAccessibilitySize
             VStack(alignment: .leading, spacing: 12) {
                 VStack(alignment: .leading, spacing: 4) {
                     sidebarFooterHeading(Destination.library.title(store))
                     ForEach(Destination.libraryDestinations) { destination in
+                        let title = destination.title(store)
+                        let shortTitle = usesCompactTitles ? compactSidebarTitle(destination) : nil
                         Button {
                             if libraryPath.first != destination { libraryPath = [destination] }
                             selectedStudyTab = .library
                         } label: {
-                            Label(destination.title(store), systemImage: destination.icon)
+                            Label(shortTitle ?? title, systemImage: destination.icon)
                                 .fixedSize(horizontal: false, vertical: true)
                                 .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(Text(title), isEnabled: shortTitle != nil)
                     }
                 }
                 .accessibilityElement(children: .contain)
