@@ -4,6 +4,8 @@ import Foundation
 enum SpeechEvent: Sendable {
     case started
     case willSpeak(NSRange)
+    case recordingSpeedChanged(PronunciationSpeed)
+    case recordingFailed(PronunciationError)
     case finished
     case cancelled
 }

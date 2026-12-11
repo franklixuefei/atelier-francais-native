@@ -5,6 +5,7 @@ struct SettingsView: View {
     @EnvironmentObject private var store: StudyStore
     @EnvironmentObject private var account: AccountController
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @State private var resetting = false
     @State private var exporting = false
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -99,7 +100,7 @@ struct SettingsView: View {
         }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
-        .onDisappear { speech.stop() }
+        .onDisappear { speechPreparation.stop(speech) }
         .confirmationDialog(account.configured
                             ? store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。")
                             : store.t("Reset study progress? Saved words and preferences stay.", "重置学习进度？保留收藏词汇和偏好。"),

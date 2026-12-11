@@ -131,23 +131,25 @@ public final class FrenchPronunciation {
         let requestID = UUID()
         activeRequestID = requestID
         playbackState = .preparing
-        do {
-            if let recording {
-                try recordingDriver.play(recording, speed: speed, requestID: requestID)
-            } else if case .ready(let voiceID) = voiceAvailability {
-                try driver.speak(text: spokenText, voiceID: voiceID, speed: speed, requestID: requestID)
+        if let recording {
+            recordingDriver.play(recording, speed: speed, requestID: requestID)
+        } else if case .ready(let voiceID) = voiceAvailability {
+            recordingDriver.afterStopping { [weak self] in
+                guard let self, activeRequestID == requestID else { return }
+                do throws(PronunciationError) {
+                    try driver.speak(text: spokenText, voiceID: voiceID, speed: speed, requestID: requestID)
+                } catch {
+                    fail(error)
+                }
             }
-        } catch {
-            fail(error)
         }
     }
 
-    /// Retimes only the playing human recording. Does not start playback or change device speech.
+    /// Requests a rate change on the playing human recording. Does not start playback or change device speech.
     public func updateRecordingSpeed(_ speed: PronunciationSpeed) {
         guard playbackSource == .humanRecording, playbackState == .speaking,
-              speed != lastSpeed, let requestID = activeRequestID,
-              recordingDriver.updateSpeed(speed, requestID: requestID) else { return }
-        lastSpeed = speed
+              let requestID = activeRequestID else { return }
+        recordingDriver.updateSpeed(speed, requestID: requestID)
     }
 
     /// Uses the last accepted text/speed and the currently selected voice.
@@ -187,6 +189,10 @@ public final class FrenchPronunciation {
             guard sourceRange.location >= (spokenRange?.location ?? 0) else { return }
             spokenRange = sourceRange
             if playbackState == .preparing { playbackState = .speaking }
+        case .recordingSpeedChanged(let speed):
+            if playbackSource == .humanRecording, playbackState == .speaking { lastSpeed = speed }
+        case .recordingFailed(let error):
+            if playbackSource == .humanRecording { fail(error) }
         case .finished:
             activeRequestID = nil
             spokenRange = nil
