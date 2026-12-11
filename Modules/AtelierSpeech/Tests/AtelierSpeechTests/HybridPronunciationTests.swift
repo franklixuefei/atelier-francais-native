@@ -1,5 +1,7 @@
 import AVFoundation
+import Dispatch
 import Foundation
+import os
 import Testing
 @testable import AtelierSpeech
 
@@ -293,6 +295,190 @@ struct HybridPronunciationTests {
     }
 }
 
+@Suite @MainActor
+struct QueuedRecordingTests {
+    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    func stopDuringNativeWorkDiscardsStartAndSerializesReplacement(blockDuringPlay: Bool) async throws {
+        let fixture = RecordingFixture(block: blockDuringPlay ? .play(1) : .prepare(1))
+        let driver = NativeRecordingDriver(makePlayer: fixture.make)
+        let (events, sink) = AsyncStream.makeStream(of: UUID.self)
+        driver.onEvent = { id, event in
+            if case .started = event { sink.yield(id) }
+            else { Issue.record("No obsolete start or failure may reach the controller.") }
+        }
+        var event = events.makeAsyncIterator()
+        var call = fixture.calls.makeAsyncIterator()
+        let first = UUID(), next = UUID()
+        let recording = try #require(Recording.matching("bonjour"))
+        driver.play(recording, speed: .normal, requestID: first)
+        #expect(await call.next() == .create(1))
+        #expect(await call.next() == .prepare(1))
+        if blockDuringPlay { #expect(await call.next() == .play(1)) }
+        driver.stop()
+        driver.play(recording, speed: .slow, requestID: next)
+        fixture.release.signal()
+        #expect(await event.next() == next)
+        let firstCalls: [RecordingFixture.Call] = blockDuringPlay ? [.create(1), .prepare(1), .play(1)] : [.create(1), .prepare(1)]
+        #expect(fixture.history == firstCalls + [.stop(1), .create(2), .prepare(2), .play(2)])
+        driver.stop()
+        await withCheckedContinuation { done in
+            driver.afterStopping { done.resume() }
+        }
+        #expect(fixture.history.last == .stop(2))
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func rateChangesAcknowledgeBothDirectionsOnOnePlayer() async throws {
+        let fixture = RecordingFixture()
+        let driver = NativeRecordingDriver(makePlayer: fixture.make)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: driver)
+        var events = observe(driver).makeAsyncIterator()
+
+        speech.pronounce("bonjour")
+        guard case .started? = await events.next() else { Issue.record("Recording did not start."); return }
+        let firstRange = try #require(speech.spokenRange)
+        speech.updateRecordingSpeed(.verySlow)
+        speech.updateRecordingSpeed(.normal)
+        speech.updateRecordingSpeed(.normal)
+        guard case .recordingSpeedChanged(.verySlow)? = await events.next(),
+              case .recordingSpeedChanged(.normal)? = await events.next() else {
+            Issue.record("Rate changes must arrive in order, including a return to the last acknowledged rate.")
+            return
+        }
+        #expect(speech.lastSpeed == .normal)
+        #expect(speech.spokenRange == firstRange && speech.playbackState == .speaking)
+        fixture.complete(1)
+        guard case .finished? = await events.next() else { Issue.record("Missing natural terminal event."); return }
+        #expect(speech.playbackState == .idle && speech.spokenRange == nil)
+        #expect(fixture.history == [.create(1), .prepare(1), .play(1), .rate(1, 0.5), .rate(1, 1)])
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func onlyLatestDeviceRequestWaitsForRecordingRelease() async throws {
+        let fixture = RecordingFixture(block: .stop(1))
+        let driver = NativeRecordingDriver(makePlayer: fixture.make)
+        let device = HybridSpeechDriver(withFrenchVoice: true)
+        let speech = FrenchPronunciation(driver: device, recordingDriver: driver)
+        var events = observe(driver).makeAsyncIterator()
+        let (texts, sink) = AsyncStream.makeStream(of: String.self)
+        device.didSpeak = { sink.yield($0) }
+        var text = texts.makeAsyncIterator()
+
+        speech.pronounce("bonjour")
+        guard case .started? = await events.next() else { Issue.record("Recording did not start."); return }
+        speech.pronounce("Une phrase.")
+        #expect(device.requests.isEmpty && speech.spokenRange == nil && speech.playbackState == .preparing)
+        fixture.complete(1) // A late old-player delegate result must not clear the new request.
+        speech.pronounce("Une autre phrase.")
+        #expect(device.requests.isEmpty)
+        fixture.release.signal()
+        #expect(await text.next() == "Une autre phrase.")
+        #expect(device.requests.map(\.text) == ["Une autre phrase."])
+        #expect(fixture.history.last == .stop(1))
+        #expect(speech.playbackState == .preparing)
+    }
+
+    @Test(.timeLimit(.minutes(1)))
+    func prepareFailureReportsPublicErrorWithoutFallback() async {
+        let fixture = RecordingFixture(prepareSucceeds: false)
+        let driver = NativeRecordingDriver(makePlayer: fixture.make)
+        let device = HybridSpeechDriver(withFrenchVoice: true)
+        let speech = FrenchPronunciation(driver: device, recordingDriver: driver)
+        var events = observe(driver).makeAsyncIterator()
+
+        speech.pronounce("bonjour")
+        guard case .recordingFailed(.recordingUnavailable(prompt: "bonjour"))? = await events.next() else {
+            Issue.record("Expected the current recording's public error."); return
+        }
+        #expect(speech.playbackState == .failed(.recordingUnavailable(prompt: "bonjour")))
+        #expect(speech.playbackSource == .humanRecording && device.requests.isEmpty)
+        #expect(fixture.history == [.create(1), .prepare(1), .stop(1)])
+    }
+
+    private func observe(_ driver: NativeRecordingDriver) -> AsyncStream<SpeechEvent> {
+        let downstream = driver.onEvent
+        let (events, sink) = AsyncStream.makeStream(of: SpeechEvent.self)
+        driver.onEvent = { id, event in
+            downstream?(id, event)
+            sink.yield(event)
+        }
+        return events
+    }
+}
+
+private final class RecordingFixture: Sendable {
+    enum Call: Equatable, Sendable {
+        case create(Int), prepare(Int), play(Int), stop(Int), rate(Int, Float)
+    }
+
+    let calls: AsyncStream<Call>
+    let release = DispatchSemaphore(value: 0)
+    private let sink: AsyncStream<Call>.Continuation
+    private let entries = OSAllocatedUnfairLock(initialState: [Call]())
+    private let completions = OSAllocatedUnfairLock(initialState: [@Sendable (Bool) -> Void]())
+    private let block: Call?
+    let prepareSucceeds: Bool
+
+    init(block: Call? = nil, prepareSucceeds: Bool = true) {
+        (calls, sink) = AsyncStream.makeStream()
+        self.block = block
+        self.prepareSucceeds = prepareSucceeds
+    }
+
+    var history: [Call] { entries.withLock { $0 } }
+
+    func make(_ recording: Recording, _ speed: PronunciationSpeed, _ complete: @escaping @Sendable (Bool) -> Void)
+        throws(PronunciationError) -> any RecordingPlayer {
+        let id = completions.withLock { callbacks in
+            callbacks.append(complete)
+            return callbacks.count
+        }
+        record(.create(id))
+        return FixturePlayer(fixture: self, id: id, rate: Float(speed.rawValue))
+    }
+
+    func complete(_ id: Int) {
+        let callback = completions.withLock { $0[id - 1] }
+        callback(true)
+    }
+
+    func record(_ call: Call) {
+        #expect(!Thread.isMainThread)
+        entries.withLock { $0.append(call) }
+        sink.yield(call)
+        if block == call {
+            #expect(release.wait(timeout: .now() + 5) == .success)
+        }
+    }
+}
+
+private final class FixturePlayer: RecordingPlayer {
+    let fixture: RecordingFixture
+    let id: Int
+    private(set) var isPlaying = false
+    var rate: Float { didSet { fixture.record(.rate(id, rate)) } }
+
+    init(fixture: RecordingFixture, id: Int, rate: Float) {
+        self.fixture = fixture
+        self.id = id
+        self.rate = rate
+    }
+
+    func prepareToPlay() -> Bool {
+        fixture.record(.prepare(id))
+        return fixture.prepareSucceeds
+    }
+    func play() -> Bool {
+        fixture.record(.play(id))
+        isPlaying = true
+        return true
+    }
+    func stop() {
+        fixture.record(.stop(id))
+        isPlaying = false
+    }
+}
+
 private struct Manifest: Decodable {
     let packs: [Pack]
     struct Pack: Decodable {
@@ -327,6 +513,7 @@ private final class HybridSpeechDriver: SpeechDriver {
     var voices: [FrenchVoice]
     var requests: [Request] = []
     var active = false
+    var didSpeak: ((String) -> Void)?
     init(withFrenchVoice: Bool = false) {
         voices = withFrenchVoice ? [FrenchVoice(id: "fr", name: "French", language: "fr-FR", quality: .premium)] : []
     }
@@ -334,6 +521,7 @@ private final class HybridSpeechDriver: SpeechDriver {
     func speak(text: String, voiceID: String, speed: PronunciationSpeed, requestID: UUID) throws(PronunciationError) {
         requests.append(Request(id: requestID, text: text, speed: speed))
         active = true
+        didSpeak?(text)
     }
     func stop() {
         active = false
@@ -354,16 +542,23 @@ private final class FakeRecordingDriver: RecordingDriver {
     var speedChanges: [(id: UUID, speed: PronunciationSpeed)] = []
     var error: PronunciationError?
     var active = false
-    func play(_ recording: Recording, speed: PronunciationSpeed, requestID: UUID) throws(PronunciationError) {
-        if let error { throw error }
+    private var rate: PronunciationSpeed = .normal
+    func play(_ recording: Recording, speed: PronunciationSpeed, requestID: UUID) {
+        if let error {
+            onEvent?(requestID, .recordingFailed(error))
+            return
+        }
         requests.append(Request(id: requestID, recording: recording, speed: speed))
         active = true
+        rate = speed
     }
-    func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) -> Bool {
-        guard active, requests.last?.id == requestID else { return false }
+    func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) {
+        guard active, requests.last?.id == requestID, rate != speed else { return }
+        rate = speed
         speedChanges.append((requestID, speed))
-        return true
+        onEvent?(requestID, .recordingSpeedChanged(speed))
     }
+    func afterStopping(_ action: @escaping @MainActor () -> Void) { action() }
     func stop() {
         active = false
         if let id = requests.last?.id { onEvent?(id, .cancelled) }
