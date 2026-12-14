@@ -30,6 +30,16 @@ ATELIER_COURSE_PACK_FILE="/absolute/path/to/pack.json" swift test --filter Cours
 
 The check uses the original UTF-8 bytes, enforces the import size limit, and uses the native decoder with the checked-in curriculum and bundled lessons. It also rejects unknown bundled grammar references. A pass prints the pack ID, revision, byte count, and SHA-256 for comparison with the file being published. It does not open the app, use a learner profile, or replace the schema check. Run `swift test --filter CoursePackPublicationTests` to check the current bundled files and the regression cases.
 
-For an existing pack, review the prior and candidate files separately (`git diff --no-index -- prior.json candidate.json`; exit 1 means they differ). Review stable IDs, removed or reordered lessons, exercise prompts and answers, passages, translations, and cross-references. A native validation pass does not make a semantic edit compatible, establish publisher trust, or prove that any learner progress can carry over.
+For an existing pack, also pass the exact previous publication to the native check:
+
+```sh
+ATELIER_COURSE_PACK_BASELINE_FILE="/absolute/path/to/prior.json" \
+ATELIER_COURSE_PACK_FILE="/absolute/path/to/candidate.json" \
+swift test --filter CoursePackPublicationTests/testCandidateFile
+```
+
+Both files must pass native validation. The comparison expects the same pack ID and a higher revision; it allows changes to the pack and lesson titles, but flags other changes to decoded content for review. For example, changing a self-check model answer needs review even when the exercise and lesson IDs stay the same.
+
+Still review the raw files (`git diff --no-index -- prior.json candidate.json`; exit 1 means they differ), including wording, exercise correctness, and references. The comparison is not a schema check, a publisher trust check, or proof that learner progress can carry over.
 
 Manual imports are local, with no upload. V1 doesn't support replacing an installed pack with the same ID, ZIP/audio packs, signed official packs, or syncing imported material. Publishing a JSON file here doesn't automatically add it to an installed app.
