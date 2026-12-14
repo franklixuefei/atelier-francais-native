@@ -8,13 +8,51 @@ final class CoursePackPublicationTests: XCTestCase {
         .appendingPathComponent("App/Core/Resources/course-packs", isDirectory: true)
 
     func testCandidateFile() throws {
-        guard let path = ProcessInfo.processInfo.environment["ATELIER_COURSE_PACK_FILE"] else {
+        let environment = ProcessInfo.processInfo.environment
+        let priorPath = environment["ATELIER_COURSE_PACK_BASELINE_FILE"]
+        guard let path = environment["ATELIER_COURSE_PACK_FILE"] else {
+            if priorPath != nil {
+                XCTFail("Set ATELIER_COURSE_PACK_FILE when ATELIER_COURSE_PACK_BASELINE_FILE is set.")
+                return
+            }
             throw XCTSkip("Set ATELIER_COURSE_PACK_FILE to validate a candidate.")
         }
+        let dependencies = try Dependencies()
         let data = try read(URL(fileURLWithPath: path))
-        let pack = try validate(data, using: Dependencies())
+        let pack = try validate(data, using: dependencies)
+        if let priorPath {
+            let prior = try validate(read(URL(fileURLWithPath: priorPath)), using: dependencies)
+            try checkDisplayOnlyRevision(pack, against: prior)
+            print("No decoded changes outside the revision number and pack or lesson titles: \(pack.id), revision \(prior.revision) to \(pack.revision)")
+        }
         let digest = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
         print("Native course validation passed: \(pack.id) revision \(pack.revision), \(data.count) bytes, SHA-256 \(digest)")
+    }
+
+    func testDisplayOnlyRevisionPasses() throws {
+        let dependencies = try Dependencies()
+        let prior = try validate(Data(RevisionFixture.prior.utf8), using: dependencies)
+        let candidate = try validate(Data(RevisionFixture.headingOnly.utf8), using: dependencies)
+        XCTAssertNotEqual(candidate.lessons[0].title, prior.lessons[0].title)
+        XCTAssertNoThrow(try checkDisplayOnlyRevision(candidate, against: prior))
+    }
+
+    func testStableIDsDoNotMakeChangedModelAnswerCompatible() throws {
+        let dependencies = try Dependencies()
+        let prior = try validate(Data(RevisionFixture.prior.utf8), using: dependencies)
+        let candidate = try validate(Data(RevisionFixture.changedModelAnswer.utf8), using: dependencies)
+        XCTAssertEqual(candidate.id, prior.id)
+        XCTAssertEqual(candidate.paths.map(\.id), prior.paths.map(\.id))
+        XCTAssertEqual(candidate.lessons.map(\.id), prior.lessons.map(\.id))
+        XCTAssertEqual(candidate.lessons[0].words.map(\.id), prior.lessons[0].words.map(\.id))
+        let previousCheck = try XCTUnwrap(prior.lessons[0].selfCheck?.first)
+        let nextCheck = try XCTUnwrap(candidate.lessons[0].selfCheck?.first)
+        XCTAssertEqual(nextCheck.id, previousCheck.id)
+        XCTAssertEqual(nextCheck.prompt, previousCheck.prompt)
+        XCTAssertNotEqual(nextCheck.model.fr, previousCheck.model.fr)
+        XCTAssertThrowsError(try checkDisplayOnlyRevision(candidate, against: prior)) {
+            XCTAssertEqual($0 as? PublicationError, .revisionNeedsReview("Self-check exercises changed in publication-fixture/cafe."))
+        }
     }
 
     func testCheckedInPacks() throws {
@@ -74,6 +112,38 @@ final class CoursePackPublicationTests: XCTestCase {
         return pack
     }
 
+    private func checkDisplayOnlyRevision(_ candidate: CoursePack, against prior: CoursePack) throws {
+        guard candidate.id == prior.id, candidate.revision > prior.revision else {
+            throw PublicationError.revisionNeedsReview("Expected the same pack ID and a higher revision.")
+        }
+        guard candidate.author == prior.author else {
+            throw PublicationError.revisionNeedsReview("The author field changed.")
+        }
+        guard candidate.lessons.map(\.id) == prior.lessons.map(\.id) else {
+            throw PublicationError.revisionNeedsReview("Lesson IDs or order changed.")
+        }
+        for (next, previous) in zip(candidate.lessons, prior.lessons) {
+            guard next.selfCheck == previous.selfCheck else {
+                throw PublicationError.revisionNeedsReview("Self-check exercises changed in \(previous.id).")
+            }
+            var lesson = next
+            lesson.revision = previous.revision
+            lesson.title = previous.title
+            guard lesson == previous else {
+                throw PublicationError.revisionNeedsReview("Lesson content changed in \(previous.id).")
+            }
+        }
+        guard candidate.paths.map(\.id) == prior.paths.map(\.id) else {
+            throw PublicationError.revisionNeedsReview("Path IDs or order changed.")
+        }
+        for (next, previous) in zip(candidate.paths, prior.paths) {
+            guard next.lessons == previous.lessons, next.label == previous.label,
+                  next.summary == previous.summary, next.focus == previous.focus else {
+                throw PublicationError.revisionNeedsReview("Path content changed in \(previous.id).")
+            }
+        }
+    }
+
     private struct Dependencies {
         let lessons: [Lesson]
         let verbIDs: Set<String>
@@ -92,14 +162,68 @@ final class CoursePackPublicationTests: XCTestCase {
     }
 
     private enum PublicationError: LocalizedError, Equatable {
-        case notRegularJSON, notUTF8, unknownGrammar(String)
+        case notRegularJSON, notUTF8, unknownGrammar(String), revisionNeedsReview(String)
 
         var errorDescription: String? {
             switch self {
             case .notRegularJSON: "Use a regular .json file, not a symlink."
             case .notUTF8: "Save the exact candidate as UTF-8 JSON."
             case .unknownGrammar(let id): "Unknown bundled grammar reference: \(id)"
+            case .revisionNeedsReview(let reason): "Course revision needs review: \(reason)"
             }
         }
     }
+}
+
+private enum RevisionFixture {
+    static let prior = """
+    {
+      "format": "atelier-francais/course-pack", "formatVersion": 1, "id": "publication-fixture", "revision": 1,
+      "title": {"en": "Cafe practice fixture", "zh": "咖啡馆练习测试"}, "author": "Synthetic fixture",
+      "lessons": [{
+        "id": "cafe", "level": "A1", "number": 1, "title": "Le café", "topic": {"en": "Drinks", "zh": "饮品"},
+        "words": [{"id": "coffee", "fr": "café", "pos": "n", "article": "le",
+          "meaning": {"en": "coffee", "zh": "咖啡"},
+          "example": {"fr": "Je bois du café.", "en": "I drink coffee.", "zh": "我喝咖啡。"}}],
+        "text": {"title": "Au café", "paragraphs": [[{"fr": "Je bois du café.", "en": "I drink coffee.", "zh": "我喝咖啡。"}]]},
+        "verbs": [], "selfCheck": [{"id": "drink", "prompt": {"en": "What do I drink?", "zh": "我喝什么？"},
+          "model": {"fr": "Tu bois du café.", "en": "You drink coffee.", "zh": "你喝咖啡。"}}]
+      }],
+      "paths": [{"id": "path-one", "label": {"en": "Cafe path", "zh": "咖啡馆学习路径"}, "lessons": ["cafe"]}]
+    }
+    """
+
+    static let headingOnly = """
+    {
+      "format": "atelier-francais/course-pack", "formatVersion": 1, "id": "publication-fixture", "revision": 2,
+      "title": {"en": "Cafe practice fixture", "zh": "咖啡馆练习测试"}, "author": "Synthetic fixture",
+      "lessons": [{
+        "id": "cafe", "level": "A1", "number": 1, "title": "Commander au café", "topic": {"en": "Drinks", "zh": "饮品"},
+        "words": [{"id": "coffee", "fr": "café", "pos": "n", "article": "le",
+          "meaning": {"en": "coffee", "zh": "咖啡"},
+          "example": {"fr": "Je bois du café.", "en": "I drink coffee.", "zh": "我喝咖啡。"}}],
+        "text": {"title": "Au café", "paragraphs": [[{"fr": "Je bois du café.", "en": "I drink coffee.", "zh": "我喝咖啡。"}]]},
+        "verbs": [], "selfCheck": [{"id": "drink", "prompt": {"en": "What do I drink?", "zh": "我喝什么？"},
+          "model": {"fr": "Tu bois du café.", "en": "You drink coffee.", "zh": "你喝咖啡。"}}]
+      }],
+      "paths": [{"id": "path-one", "label": {"en": "Cafe path", "zh": "咖啡馆学习路径"}, "lessons": ["cafe"]}]
+    }
+    """
+
+    static let changedModelAnswer = """
+    {
+      "format": "atelier-francais/course-pack", "formatVersion": 1, "id": "publication-fixture", "revision": 2,
+      "title": {"en": "Cafe practice fixture", "zh": "咖啡馆练习测试"}, "author": "Synthetic fixture",
+      "lessons": [{
+        "id": "cafe", "level": "A1", "number": 1, "title": "Le café", "topic": {"en": "Drinks", "zh": "饮品"},
+        "words": [{"id": "coffee", "fr": "café", "pos": "n", "article": "le",
+          "meaning": {"en": "coffee", "zh": "咖啡"},
+          "example": {"fr": "Je bois du café.", "en": "I drink coffee.", "zh": "我喝咖啡。"}}],
+        "text": {"title": "Au café", "paragraphs": [[{"fr": "Je bois du café.", "en": "I drink coffee.", "zh": "我喝咖啡。"}]]},
+        "verbs": [], "selfCheck": [{"id": "drink", "prompt": {"en": "What do I drink?", "zh": "我喝什么？"},
+          "model": {"fr": "Tu bois du thé.", "en": "You drink tea.", "zh": "你喝茶。"}}]
+      }],
+      "paths": [{"id": "path-one", "label": {"en": "Cafe path", "zh": "咖啡馆学习路径"}, "lessons": ["cafe"]}]
+    }
+    """
 }
