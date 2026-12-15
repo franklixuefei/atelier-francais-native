@@ -399,14 +399,14 @@ final class AccountController: ObservableObject {
                     try store.merge(CloudProjection.receive(minimal, curriculum: curriculum, local: store.replica,
                                                             schemaVersion: remote.schemaVersion), expectedGeneration: generation)
                 }
-                let payload = try JSONEncoder().encode(CloudProjection.export(store.replica, curriculum: curriculum))
+                let sent = try CloudProjection.export(store.replica, curriculum: curriculum)
+                let payload = try JSONEncoder().encode(sent)
                 let result = try await client.save(payload: payload, schemaVersion: CloudProjection.schema, key: "learner", scope: scope, revision: remote?.revision)
                 guard enabled, token == verificationGeneration, generation == store.generation else { return }
                 switch result {
                 case .saved(let saved):
-                    let acknowledged = try JSONDecoder().decode(Replica.self, from: saved.payload)
-                    try store.saveSyncBase(JSONEncoder().encode(SyncBase(payload: saved.payload, revision: saved.revision)))
-                    if acknowledged.entries == (try CloudProjection.export(store.replica, curriculum: curriculum)).entries {
+                    try store.saveSyncBase(JSONEncoder().encode(SyncBase(payload: payload, revision: saved.revision)))
+                    if sent.entries == (try CloudProjection.export(store.replica, curriculum: curriculum)).entries {
                         store.syncMessage = "Synced to private iCloud · \(Date().formatted(date: .omitted, time: .shortened))"
                         return
                     }

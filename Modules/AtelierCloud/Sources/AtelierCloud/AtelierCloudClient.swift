@@ -56,6 +56,14 @@ public actor AtelierCloudClient {
             payload: payload, schemaVersion: schemaVersion, key: key, scope: scope, revision: revision
         )
         try await verifyAfterOperation(scope: scope, generation: requestGeneration)
+        if case .saved(let saved) = result {
+            guard saved.revision.scopeID == scope.id, saved.revision.key == key else {
+                throw CloudFailure.revisionMismatch
+            }
+            guard saved.schemaVersion == schemaVersion, saved.payload == payload else {
+                throw CloudFailure.malformedRecord
+            }
+        }
         return result
     }
 

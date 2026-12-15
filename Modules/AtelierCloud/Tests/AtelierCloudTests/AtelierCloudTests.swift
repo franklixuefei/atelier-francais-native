@@ -18,11 +18,13 @@ private actor StoreStub: PrivateCloudRecordStore {
     private var loadWaiter: CheckedContinuation<Void, Never>?
     private var loadResume: CheckedContinuation<Void, Never>?
     private var changeAccountAfterNextSave = false
+    private var nextSavedReply: VersionedRecord?
     private(set) var writeCount = 0
 
     func accountState() -> ICloudAccountState { state }
     func set(_ state: ICloudAccountState) { self.state = state }
     func switchICloudAfterNextSave() { changeAccountAfterNextSave = true }
+    func substituteNextSavedReply(_ record: VersionedRecord) { nextSavedReply = record }
     func delete(key: String, scope: CloudScope) { records.removeValue(forKey: scope.id + key) }
     func pauseNextLoad() { suspendNextLoad = true }
     func waitUntilLoadStarted() async {
@@ -62,7 +64,9 @@ private actor StoreStub: PrivateCloudRecordStore {
             changeAccountAfterNextSave = false
             state = .available(accountID: "icloud-b")
         }
-        return .saved(saved)
+        let reply = nextSavedReply ?? saved
+        nextSavedReply = nil
+        return .saved(reply)
     }
 }
 
@@ -198,6 +202,44 @@ func unavailableICloudStopsWrites(state: ICloudAccountState) async throws {
             payload: Data(), schemaVersion: 1, key: "state", scope: otherScope, revision: record.revision
         )
     }
+}
+
+@Test func saveRejectsMismatchedScopeKeySchemaAndOpaqueBytesInSuccessReplies() async throws {
+    let f = try Fixture()
+    let scope = try await f.scope()
+    let payload = Data("[1]".utf8)
+    let tag = Data("opaque".utf8)
+    let key = "state"
+    let schema = 3
+    let cases: [(VersionedRecord, CloudFailure)] = [
+        (.init(payload: payload, schemaVersion: schema,
+               revision: .init(scopeID: "different-scope", key: key, systemFields: tag)), .revisionMismatch),
+        (.init(payload: payload, schemaVersion: schema,
+               revision: .init(scopeID: scope.id, key: "different-key", systemFields: tag)), .revisionMismatch),
+        (.init(payload: payload, schemaVersion: 4,
+               revision: .init(scopeID: scope.id, key: key, systemFields: tag)), .malformedRecord),
+        (.init(payload: Data("[ 1 ]".utf8), schemaVersion: schema,
+               revision: .init(scopeID: scope.id, key: key, systemFields: tag)), .malformedRecord)
+    ]
+    for (reply, error) in cases {
+        let prior = try await f.client.load(key: key, scope: scope)
+        await f.store.substituteNextSavedReply(reply)
+        await #expect(throws: error) {
+            try await f.client.save(payload: payload, schemaVersion: schema, key: key, scope: scope, revision: prior?.revision)
+        }
+    }
+    #expect(await f.store.writeCount == cases.count)
+}
+
+@Test func exactAcknowledgmentCanRetainTheOpaqueRevision() async throws {
+    let f = try Fixture()
+    let scope = try await f.scope()
+    let payload = Data("unchanged".utf8)
+    let result = try await f.client.save(payload: payload, schemaVersion: 1, key: "state", scope: scope, revision: nil)
+    guard case .saved(let first) = result else { Issue.record("Expected initial save"); return }
+    await f.store.substituteNextSavedReply(first)
+    let same = try await f.client.save(payload: payload, schemaVersion: 1, key: "state", scope: scope, revision: first.revision)
+    #expect(same == .saved(first))
 }
 
 @Test func inFlightLoadCannotBecomeNewAccountsLocalState() async throws {
