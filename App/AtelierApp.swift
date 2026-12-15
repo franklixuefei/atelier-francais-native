@@ -1,6 +1,5 @@
 import SwiftUI
 import AtelierSpeech
-import AtelierCloud
 import AVFAudio
 #if os(iOS)
 import UIKit
@@ -28,6 +27,7 @@ struct AtelierApp: App {
             studyEnvironment(NavigationStack { SettingsView() }.modifier(StudyErrorAlert(store: store)))
                 .frame(minWidth: 460, minHeight: 540)
                 .environment(\.usesStudySidebar, true)
+                .task { await account.attach(store) }
         }
         #endif
     }
@@ -397,12 +397,6 @@ struct RootView: View {
             .receive(on: RunLoop.main)) { _ in refreshStudyDay() }
         .onReceive(Timer.publish(every: 60, on: .main, in: .common).autoconnect()) { _ in
             refreshStudyDay()
-        }
-        .onReceive(NotificationCenter.default.publisher(for: AppleIdentityProvider.credentialRevokedNotification)) { _ in
-            Task { await account.accountNotification() }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: CloudKitRecordStore.accountChangedNotification)) { _ in
-            Task { await account.accountNotification() }
         }
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: AppSpeechAudioSession.interruptionNotification)

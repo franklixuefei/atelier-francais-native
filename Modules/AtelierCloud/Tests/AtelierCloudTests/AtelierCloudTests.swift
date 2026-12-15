@@ -19,10 +19,17 @@ private actor StoreStub: PrivateCloudRecordStore {
     private var loadResume: CheckedContinuation<Void, Never>?
     private var changeAccountAfterNextSave = false
     private var nextSavedReply: VersionedRecord?
+    private var accountFailure: CloudFailure?
+    private(set) var accountChecks = 0
     private(set) var writeCount = 0
 
-    func accountState() -> ICloudAccountState { state }
+    func accountState() throws -> ICloudAccountState {
+        accountChecks += 1
+        if let accountFailure { throw accountFailure }
+        return state
+    }
     func set(_ state: ICloudAccountState) { self.state = state }
+    func failAccountCheck(with error: CloudFailure) { accountFailure = error }
     func switchICloudAfterNextSave() { changeAccountAfterNextSave = true }
     func substituteNextSavedReply(_ record: VersionedRecord) { nextSavedReply = record }
     func delete(key: String, scope: CloudScope) { records.removeValue(forKey: scope.id + key) }
@@ -124,6 +131,30 @@ func unavailableICloudStopsWrites(state: ICloudAccountState) async throws {
         try await f.client.save(payload: Data(), schemaVersion: 1, key: "state", scope: scope, revision: nil)
     }
     #expect(await f.store.writeCount == 0)
+}
+
+@Test func confirmedAppleRevocationDoesNotQueryOrDependOnICloud() async throws {
+    let f = try Fixture()
+    let scope = try await f.scope()
+    let priorChecks = await f.store.accountChecks
+    let failure = CloudFailure.recoverable(.accountCheck, retryAfter: nil)
+    await f.store.failAccountCheck(with: failure)
+    await f.identity.set(.revoked)
+
+    await #expect(throws: CloudFailure.appleCredential(.revoked)) {
+        try await f.client.save(payload: Data(), schemaVersion: 1, key: "state", scope: scope, revision: nil)
+    }
+    let revoked = try await f.client.refreshAccount(identity: f.user, storeID: "learner")
+    #expect(revoked.apple == .revoked)
+    #expect(revoked.scope == nil)
+    #expect(await f.store.accountChecks == priorChecks)
+    #expect(await f.store.writeCount == 0)
+
+    await f.identity.set(.authorized)
+    await #expect(throws: failure) {
+        try await f.client.refreshAccount(identity: f.user, storeID: "learner")
+    }
+    #expect(await f.store.accountChecks == priorChecks + 1)
 }
 
 @Test func appStoreAndICloudAccountsHaveIndependentScopes() async throws {

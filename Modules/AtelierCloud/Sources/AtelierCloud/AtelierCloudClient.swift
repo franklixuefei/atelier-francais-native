@@ -68,16 +68,19 @@ public actor AtelierCloudClient {
     }
 
     private func readAccount(identity: AppleIdentity?, storeID: String) async throws -> CloudAccountState {
-        async let apple = credentialState(identity: identity)
-        async let iCloud = store.accountState()
-        let states = try await (apple, iCloud)
+        let apple = try await credentialState(identity: identity)
+        // A definitive Apple revocation must not wait for, or be hidden by, iCloud.
+        if apple == .revoked {
+            return CloudAccountState(apple: apple, iCloud: .couldNotDetermine, scope: nil)
+        }
+        let iCloud = try await store.accountState()
         let scope: CloudScope?
-        if let identity, states.0 == .authorized, case let .available(accountID) = states.1 {
+        if let identity, apple == .authorized, case let .available(accountID) = iCloud {
             scope = CloudScope(identity: identity, iCloudAccountID: accountID, storeID: storeID)
         } else {
             scope = nil
         }
-        return CloudAccountState(apple: states.0, iCloud: states.1, scope: scope)
+        return CloudAccountState(apple: apple, iCloud: iCloud, scope: scope)
     }
 
     private func credentialState(identity: AppleIdentity?) async throws -> AppleCredentialState {
