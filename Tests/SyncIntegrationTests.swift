@@ -19,6 +19,10 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     private var accountChecksBeforePause: Int?
     private var pausedAccountCheck: CheckedContinuation<Void, Never>?
     private var accountCheckStarted: CheckedContinuation<Void, Never>?
+    private var holdNextSave = false
+    private var heldSave: (record: VersionedRecord, reply: CheckedContinuation<VersionedRecord, Never>)?
+    private var saveStarted: CheckedContinuation<VersionedRecord, Never>?
+    private(set) var lastSubmittedRevision: CloudRevision?
 
     func accountState() async throws -> ICloudAccountState {
         let state = iCloud
@@ -50,6 +54,16 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     }
     func setICloud(_ state: ICloudAccountState) { iCloud = state }
     func setAccountFailure(_ failure: CloudFailure?) { accountFailure = failure }
+    func pauseNextSave() { holdNextSave = true }
+    func waitForPausedSave() async -> VersionedRecord {
+        if let heldSave { return heldSave.record }
+        return await withCheckedContinuation { saveStarted = $0 }
+    }
+    func resumeSave(reply: VersionedRecord? = nil) {
+        guard let heldSave else { return }
+        self.heldSave = nil
+        heldSave.reply.resume(returning: reply ?? heldSave.record)
+    }
 
     func load(key: String, scope: CloudScope) async throws -> VersionedRecord? {
         loadAttempts += 1
@@ -59,6 +73,7 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func save(payload: Data, schemaVersion: Int, key: String, scope: CloudScope, revision: CloudRevision?) async throws -> CloudSaveResult {
         try Task.checkCancellation()
         saveAttempts += 1
+        lastSubmittedRevision = revision
         if offline { throw URLError(.notConnectedToInternet) }
         if let writeFailure {
             self.writeFailure = nil
@@ -74,6 +89,15 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
         let saved = VersionedRecord(payload: payload, schemaVersion: schemaVersion,
             revision: CloudRevision(scopeID: scope.id, key: key, systemFields: Data("revision-\(saves)".utf8)))
         record = saved
+        if holdNextSave {
+            holdNextSave = false
+            let reply = await withCheckedContinuation { continuation in
+                heldSave = (saved, continuation)
+                saveStarted?.resume(returning: saved)
+                saveStarted = nil
+            }
+            return .saved(reply)
+        }
         return .saved(saved)
     }
     func setRecord(_ record: VersionedRecord?) { self.record = record }
@@ -905,6 +929,98 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(reloaded.language, "zh")
         XCTAssertNotNil(try reloaded.loadSyncBase())
     }
+
+    @MainActor func testMismatchedSaveReplyLeavesTheAcknowledgedBaseUnchanged() async throws {
+        enum Reply: CaseIterable { case futureSchema, matchesLaterEdit, differentProgress }
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer { UserDefaults.standard.set(previous, forKey: syncKey) }
+        for variant in Reply.allCases {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSaveReply-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (store, account, transport, scope) = try await setup(directory)
+            let course = try XCTUnwrap(store.curriculum)
+            await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+            await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+            let priorBase = try XCTUnwrap(store.loadSyncBase())
+            let initialAttempts = await transport.saveAttempts
+            XCTAssertEqual(initialAttempts, 1)
+
+            store.set("pref/theme", "dark")
+            await transport.pauseNextSave()
+            let pending = Task { await account.sync() }
+            let sent = await transport.waitForPausedSave()
+            let reply: VersionedRecord
+            do {
+                switch variant {
+                case .futureSchema:
+                    reply = VersionedRecord(payload: sent.payload, schemaVersion: sent.schemaVersion + 1, revision: sent.revision)
+                case .matchesLaterEdit:
+                    store.set("pref/language", "zh")
+                    let later = try CloudProjection.export(store.replica, curriculum: course)
+                    reply = VersionedRecord(payload: try JSONEncoder().encode(later), schemaVersion: sent.schemaVersion, revision: sent.revision)
+                case .differentProgress:
+                    var other = try JSONDecoder().decode(Replica.self, from: sent.payload)
+                    try other.set("pref/language", "zh", device: "fixture")
+                    reply = VersionedRecord(payload: try JSONEncoder().encode(other), schemaVersion: sent.schemaVersion, revision: sent.revision)
+                }
+            } catch {
+                await transport.resumeSave()
+                await pending.value
+                throw error
+            }
+            let local = store.replica.entries
+            await transport.resumeSave(reply: reply)
+            await pending.value
+            let attempts = await transport.saveAttempts
+            XCTAssertEqual(attempts, initialAttempts + 1, "\(variant) must not drive a retry")
+            XCTAssertEqual(try store.loadSyncBase(), priorBase, "\(variant) must not advance the base")
+            XCTAssertEqual(store.replica.entries, local, "\(variant) must preserve local edits")
+            XCTAssertEqual(store.syncMessage, "Not synced · local changes remain pending", "\(variant)")
+            XCTAssertEqual(store.error, CloudFailure.malformedRecord.localizedDescription, "\(variant)")
+        }
+    }
+
+    @MainActor func testExactSaveReplyRetriesWithARealEditMadeWhileSaving() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierConcurrentSave-\(UUID().uuidString)")
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.set(previous, forKey: syncKey)
+        }
+        let (store, account, transport, scope) = try await setup(directory)
+        await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        let initialAttempts = await transport.saveAttempts
+        store.set("pref/theme", "dark")
+        await transport.pauseNextSave()
+        let pending = Task { await account.sync() }
+        let first = await transport.waitForPausedSave()
+        store.set("pref/language", "zh") // The transport already received the earlier snapshot.
+        await transport.resumeSave()
+        await pending.value
+
+        let attempts = await transport.saveAttempts
+        let revisionUsed = await transport.lastSubmittedRevision
+        let result = await transport.record
+        let firstPayload = try JSONDecoder().decode(Replica.self, from: first.payload)
+        XCTAssertNil(try firstPayload.get("pref/language", as: String.self))
+        XCTAssertEqual(attempts, initialAttempts + 2)
+        XCTAssertEqual(revisionUsed, first.revision)
+        let saved = try XCTUnwrap(result)
+        let final = try JSONDecoder().decode(Replica.self, from: saved.payload)
+        XCTAssertEqual(try final.get("pref/theme", as: String.self), "dark")
+        XCTAssertEqual(try final.get("pref/language", as: String.self), "zh")
+        let base = try XCTUnwrap(store.loadSyncBase())
+        struct Acknowledged: Decodable { let payload: Data; let revision: CloudRevision }
+        let acknowledged = try JSONDecoder().decode(Acknowledged.self, from: base)
+        XCTAssertEqual(acknowledged.payload, saved.payload)
+        XCTAssertEqual(acknowledged.revision, saved.revision)
+        XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
+        XCTAssertNil(store.error)
+    }
+
     @MainActor func testRemoteDeletionNeverRecreatesRecordOrDropsLocalWork() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSyncTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
