@@ -489,8 +489,13 @@ struct RootView: View {
     }
 
     private var splitNavigation: some View {
-        NavigationSplitView {
-            studySidebar()
+        #if os(macOS)
+        let adaptsLibraryLabels = true
+        #else
+        let adaptsLibraryLabels = false
+        #endif
+        return NavigationSplitView {
+            studySidebar(adaptsLibraryLabels: adaptsLibraryLabels)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } detail: {
             NavigationStack { screen(selected ?? .today) }
@@ -805,7 +810,9 @@ private struct TodayView: View {
     @EnvironmentObject private var store: StudyStore
     @EnvironmentObject private var account: AccountController
     @Environment(\.dynamicTypeSize) private var typeSize
+    #if !os(macOS)
     @Environment(\.colorScheme) private var colorScheme
+    #endif
 
     init(legacyActivityServices: LegacyTodayActivityServices?) {
         self.legacyActivityServices = legacyActivityServices
@@ -916,9 +923,16 @@ private struct TodayView: View {
                 todayActivityLink(activity) {
                     StudyResumeLabel(title: resumeLabel(activity, plan))
                 }
+                #if os(macOS)
+                .buttonStyle(.bordered)
+                .controlSize(.large)
+                .tint(.primary)
+                .foregroundStyle(.primary)
+                #else
                 .buttonStyle(.borderedProminent)
                 .tint(colorScheme == .dark ? .white : .black)
                 .foregroundStyle(colorScheme == .dark ? .black : .white)
+                #endif
                 .accessibilityIdentifier("today.resume")
             } else {
                 Label(store.t("Today is complete", "今日学习已完成"), systemImage: "checkmark.circle")
