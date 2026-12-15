@@ -9,6 +9,7 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     var record: VersionedRecord?
     var conflict: VersionedRecord?
     var saves = 0
+    private(set) var loadAttempts = 0
     private(set) var saveAttempts = 0
     var deleteOnSave = false
     var offline = false
@@ -51,6 +52,7 @@ private actor FakePrivateStore: PrivateCloudRecordStore {
     func setAccountFailure(_ failure: CloudFailure?) { accountFailure = failure }
 
     func load(key: String, scope: CloudScope) async throws -> VersionedRecord? {
+        loadAttempts += 1
         if offline { throw URLError(.notConnectedToInternet) }
         return record
     }
@@ -111,7 +113,7 @@ final class SyncIntegrationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
         var now = ContinuousClock().now
         let (store, account, transport, scope) = try await setup(directory, now: { now })
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         account.networkAvailabilityChanged(false)
         store.set("pref/theme", "dark")
         let attemptsBefore = await transport.saveAttempts
@@ -131,6 +133,10 @@ final class SyncIntegrationTests: XCTestCase {
         let attempts = await transport.saveAttempts
         XCTAssertEqual(attempts, attemptsBefore + 1, "A queued sync must not retry before the supplied delay")
         XCTAssertNil(account.networkAvailabilityChanged(true), "Reconnecting must not ignore the supplied retry delay")
+        account.setEnabled(false, from: account.syncPreferenceControl)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        let afterFreshOptIn = await transport.saveAttempts
+        XCTAssertEqual(afterFreshOptIn, attempts, "A fresh opt-in must still honor the server retry delay.")
         await account.refresh()
         let afterReconnect = await transport.saveAttempts
         XCTAssertEqual(afterReconnect, attempts)
@@ -189,7 +195,7 @@ final class SyncIntegrationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
         let (sender, account, transport, _) = try await setup(root.appendingPathComponent("sender"))
         sender.set("pref/theme", "dark")
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         let identity = try AppleIdentity(userID: "test-app-identity")
         let receiver = StudyStore(directory: root.appendingPathComponent("receiver"))
         let receivingAccount = AccountController(client: AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport),
@@ -219,7 +225,7 @@ final class SyncIntegrationTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
         let (store, account, transport, _) = try await setup(directory)
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         store.set("pref/theme", "dark")
         let initialAttempts = await transport.saveAttempts
         account.networkAvailabilityChanged(false)
@@ -241,7 +247,7 @@ final class SyncIntegrationTests: XCTestCase {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
             let (store, account, transport, scope) = try await setup(directory)
-            await account.setEnabled(true)
+            await account.setEnabled(true, from: account.syncPreferenceControl)?.value
             account.networkAvailabilityChanged(false)
             await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
             store.set("pref/theme", "dark")
@@ -278,7 +284,7 @@ final class SyncIntegrationTests: XCTestCase {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
         let (store, account, transport, _) = try await setup(directory)
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         account.networkAvailabilityChanged(false)
         await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
         store.set("pref/theme", "dark")
@@ -288,7 +294,7 @@ final class SyncIntegrationTests: XCTestCase {
         await transport.pauseAccountCheck(after: 2)
         let retry = try XCTUnwrap(account.networkAvailabilityChanged(true))
         await transport.waitForPausedAccountCheck()
-        await account.setEnabled(false)
+        account.setEnabled(false, from: account.syncPreferenceControl)
         await transport.resumeAccountCheck()
         await retry.value
 
@@ -305,7 +311,7 @@ final class SyncIntegrationTests: XCTestCase {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierReconnect-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
             let (store, account, transport, scope) = try await setup(directory)
-            await account.setEnabled(true)
+            await account.setEnabled(true, from: account.syncPreferenceControl)?.value
             account.networkAvailabilityChanged(false)
             let failure = scenario == .permissionDenied ? CloudFailure.permissionDenied : .recoverable(.network, retryAfter: nil)
             await transport.failNextWrite(with: failure)
@@ -313,7 +319,7 @@ final class SyncIntegrationTests: XCTestCase {
             await account.sync()
             let attempts = await transport.saveAttempts
             switch scenario {
-            case .pause: await account.setEnabled(false)
+            case .pause: account.setEnabled(false, from: account.syncPreferenceControl)
             case .signOut: await account.signOut()
             case .accountSwitch: await transport.setICloud(.available(accountID: "other-synthetic-icloud"))
             case .permissionDenied: break
@@ -338,6 +344,380 @@ final class SyncIntegrationTests: XCTestCase {
             try store.activate(scope.id)
             XCTAssertEqual(store.theme, "dark", "\(scenario) must preserve the original profile's saved edit")
         }
+    }
+
+    @MainActor func testSignOutRevokesBeforeCredentialClearAndRejectsLateSettingsControl() async throws {
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer { UserDefaults.standard.set(previous, forKey: syncKey) }
+        let clearFailure = CocoaError(.fileWriteNoPermission)
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        for clearingFails in [false, true] {
+            let suite = "AtelierSignOutRevocation-\(UUID().uuidString)"
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+            let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+            defer {
+                try? FileManager.default.removeItem(at: root)
+                defaults.removePersistentDomain(forName: suite)
+            }
+            defaults.set("synthetic-sign-out-device", forKey: "replicaDevice")
+            UserDefaults.standard.set(false, forKey: syncKey)
+            let identity = try AppleIdentity(userID: "synthetic-sign-out-x")
+            let scope = CloudScope(identity: identity, iCloudAccountID: "test-icloud", storeID: "atelier-learner-v1")
+            let transport = FakePrivateStore()
+            await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+            let client = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport)
+            var revokedBeforeClear = false
+            let account = AccountController(client: client, identity: identity, configured: true, clearSavedIdentity: {
+                revokedBeforeClear = UserDefaults.standard.object(forKey: syncKey) == nil
+                if clearingFails { throw clearFailure }
+            })
+            let store = StudyStore(directory: root, defaults: defaults, now: { day })
+            store.toggleRead(.text)
+            let guest = root.appendingPathComponent("\(StudyStore.digest("guest")).json")
+            let guestBytes = try Data(contentsOf: guest)
+            await account.attach(store)
+            XCTAssertEqual(store.scope, scope.id)
+            await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+            XCTAssertTrue(account.enabled)
+            let initialSaves = await transport.saveAttempts
+            XCTAssertEqual(initialSaves, 1)
+
+            let staleControl = account.syncPreferenceControl
+            store.toggleRead(.reading)
+            let profile = root.appendingPathComponent("\(StudyStore.digest(scope.id)).json")
+            let profileBytes = try Data(contentsOf: profile)
+            account.schedule()
+            account.networkAvailabilityChanged(false)
+            await transport.failNextWrite(with: .recoverable(.network, retryAfter: nil))
+            await account.sync()
+            await transport.pauseAccountCheck(after: 2)
+            let retry = try XCTUnwrap(account.networkAvailabilityChanged(true))
+            await transport.waitForPausedAccountCheck()
+            await account.sync() // Queue a second pass while the reconnect waits before save.
+            let beforeSignOut = (await transport.loadAttempts, await transport.saveAttempts)
+            let saved = await transport.record
+            let appleStatus = account.appleStatus
+            let wasReady = account.ready
+
+            await account.signOut()
+            XCTAssertNil(account.setEnabled(true, from: staleControl))
+            await transport.resumeAccountCheck()
+            await retry.value
+            XCTAssertTrue(revokedBeforeClear)
+            XCTAssertNil(UserDefaults.standard.object(forKey: syncKey))
+            XCTAssertFalse(account.enabled)
+            XCTAssertEqual(account.signedIn, clearingFails)
+            XCTAssertEqual(store.scope, clearingFails ? scope.id : "guest")
+            XCTAssertEqual(store.error, clearingFails ? clearFailure.localizedDescription : nil)
+            if clearingFails {
+                XCTAssertEqual(account.appleStatus, appleStatus)
+                XCTAssertEqual(account.ready, wasReady)
+            }
+            let afterSignOut = (await transport.loadAttempts, await transport.saveAttempts)
+            let afterRecord = await transport.record
+            XCTAssertEqual(afterSignOut.0, beforeSignOut.0)
+            XCTAssertEqual(afterSignOut.1, beforeSignOut.1)
+            XCTAssertEqual(afterRecord, saved)
+
+            if clearingFails {
+                let changedScope = CloudScope(identity: identity, iCloudAccountID: "changed-test-icloud", storeID: "atelier-learner-v1")
+                await transport.setRecord(try existingConsentFixtureRecord(for: changedScope))
+                await transport.setICloud(.available(accountID: "changed-test-icloud"))
+                await account.refresh()
+                XCTAssertEqual(store.scope, changedScope.id)
+                XCTAssertNil(account.setEnabled(true, from: staleControl))
+                XCTAssertFalse(account.enabled)
+                let laterAttempts = await transport.saveAttempts
+                XCTAssertEqual(laterAttempts, beforeSignOut.1)
+            }
+
+            let successor = try AppleIdentity(userID: "synthetic-sign-out-y")
+            let laterScope = CloudScope(identity: successor, iCloudAccountID: "next-test-icloud", storeID: "atelier-learner-v1")
+            let laterTransport = FakePrivateStore()
+            let laterRecord = try existingConsentFixtureRecord(for: laterScope)
+            await laterTransport.setICloud(.temporarilyUnavailable)
+            await laterTransport.setRecord(laterRecord)
+            let laterClient = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: laterTransport)
+            let later = AccountController(client: laterClient, identity: successor, configured: true)
+            let reopened = StudyStore(directory: root, defaults: defaults, now: { day })
+            await later.attach(reopened)
+            XCTAssertFalse(later.ready)
+            XCTAssertEqual(reopened.scope, "guest")
+            XCTAssertNil(later.setEnabled(true, from: later.syncPreferenceControl))
+            XCTAssertFalse(later.enabled, "An unverified guest must not turn sync on.")
+            await laterTransport.setICloud(.available(accountID: "next-test-icloud"))
+            await later.refresh()
+            XCTAssertTrue(later.ready)
+            XCTAssertEqual(reopened.scope, laterScope.id)
+            XCTAssertFalse(later.enabled)
+            let laterLoads = await laterTransport.loadAttempts
+            let laterSaves = await laterTransport.saveAttempts
+            let afterRecoveryRecord = await laterTransport.record
+            XCTAssertEqual(laterLoads, 0)
+            XCTAssertEqual(laterSaves, 0)
+            XCTAssertEqual(afterRecoveryRecord, laterRecord)
+            XCTAssertEqual(try Data(contentsOf: guest), guestBytes)
+            XCTAssertEqual(try Data(contentsOf: profile), profileBytes)
+
+            await later.setEnabled(true, from: later.syncPreferenceControl)?.value
+            let explicitSaves = await laterTransport.saveAttempts
+            XCTAssertEqual(explicitSaves, 1, "The freshly verified profile can still opt in explicitly.")
+        }
+    }
+
+    @MainActor func testCurrentOfflineSwitchCanWithdrawSavedSync() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOfflineWithdrawal-\(UUID().uuidString)")
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.set(previous, forKey: syncKey)
+        }
+        let (store, account, transport, scope) = try await setup(directory)
+        await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+        store.toggleRead(.text)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        let profile = directory.appendingPathComponent("\(StudyStore.digest(scope.id)).json")
+        let bytes = try Data(contentsOf: profile)
+        let initialLoads = await transport.loadAttempts
+        let initialSaves = await transport.saveAttempts
+        XCTAssertEqual(initialSaves, 1)
+
+        await transport.setICloud(.temporarilyUnavailable)
+        await account.refresh()
+        XCTAssertTrue(account.enabled)
+        XCTAssertFalse(account.canEnableSync)
+        XCTAssertEqual(store.scope, "guest")
+        XCTAssertNil(account.setEnabled(false, from: account.syncPreferenceControl))
+        XCTAssertNil(UserDefaults.standard.object(forKey: syncKey))
+        await transport.setICloud(.available(accountID: "test-icloud"))
+        await account.refresh()
+        XCTAssertFalse(account.enabled)
+        XCTAssertTrue(account.canEnableSync)
+        XCTAssertTrue(store.completed(.text))
+        let finalLoads = await transport.loadAttempts
+        let finalSaves = await transport.saveAttempts
+        XCTAssertEqual(finalLoads, initialLoads)
+        XCTAssertEqual(finalSaves, initialSaves)
+        XCTAssertEqual(try Data(contentsOf: profile), bytes)
+    }
+
+    @MainActor func testEarlierOffControlWithdrawsSameDecisionAfterGuestFallback() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierDelayedOff-\(UUID().uuidString)")
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.set(previous, forKey: syncKey)
+        }
+        let (store, account, transport, scope) = try await setup(directory)
+        await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+        store.toggleRead(.text)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        let oldControl = account.syncPreferenceControl
+        let initialLoads = await transport.loadAttempts
+        let initialSaves = await transport.saveAttempts
+        XCTAssertEqual(initialSaves, 1)
+
+        await transport.setICloud(.temporarilyUnavailable)
+        await account.refresh()
+        XCTAssertEqual(store.scope, "guest")
+        XCTAssertNotEqual(account.syncPreferenceControl, oldControl)
+        XCTAssertTrue(account.enabled)
+        XCTAssertNil(account.setEnabled(false, from: oldControl))
+        XCTAssertNil(UserDefaults.standard.object(forKey: syncKey), "The displayed off action must still withdraw the same saved decision.")
+        await transport.setICloud(.available(accountID: "test-icloud"))
+        await account.refresh()
+        XCTAssertFalse(account.enabled)
+        XCTAssertEqual(store.scope, scope.id)
+        XCTAssertTrue(store.completed(.text))
+        let afterRecoveryLoads = await transport.loadAttempts
+        let afterRecoverySaves = await transport.saveAttempts
+        XCTAssertEqual(afterRecoveryLoads, initialLoads)
+        XCTAssertEqual(afterRecoverySaves, initialSaves)
+        guard !account.enabled else { return }
+
+        XCTAssertNil(account.setEnabled(true, from: oldControl))
+        XCTAssertFalse(account.enabled, "The retired control cannot enable sync after revocation.")
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        XCTAssertTrue(account.enabled)
+        XCTAssertNil(account.setEnabled(false, from: oldControl))
+        XCTAssertTrue(account.enabled, "The retired control cannot withdraw a later explicit opt-in.")
+    }
+
+    @MainActor func testFreshOptInDoesNotAuthorizeChangingPairDuringVerification() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOptInPair-\(UUID().uuidString)")
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.set(previous, forKey: syncKey)
+        }
+        let (store, account, transport, original) = try await setup(directory)
+        store.toggleRead(.text)
+        let originalFile = directory.appendingPathComponent("\(StudyStore.digest(original.id)).json")
+        let originalBytes = try Data(contentsOf: originalFile)
+        let displayedControl = account.syncPreferenceControl
+        let newICloud = "different-synthetic-icloud"
+        let identity = try AppleIdentity(userID: "test-app-identity")
+        let other = CloudScope(identity: identity, iCloudAccountID: newICloud, storeID: "atelier-learner-v1")
+        let existing = try existingConsentFixtureRecord(for: other)
+
+        // Settings still shows A, but the next account verification will observe B.
+        await transport.setRecord(existing)
+        await transport.setICloud(.available(accountID: newICloud))
+        await transport.pauseAccountCheck()
+        XCTAssertEqual(store.scope, original.id)
+        XCTAssertTrue(account.canEnableSync)
+        let enable = try XCTUnwrap(account.setEnabled(true, from: displayedControl))
+        await transport.waitForPausedAccountCheck()
+        XCTAssertNotNil(pendingCancelID(account))
+        await transport.resumeAccountCheck()
+        await enable.value
+        XCTAssertEqual(store.scope, other.id)
+        XCTAssertTrue(account.ready)
+        XCTAssertEqual(account.syncSettingsPresentation,
+                       .preference(isOn: false, isAvailable: true, control: account.syncPreferenceControl))
+        XCTAssertFalse(account.enabled, "An opt-in shown for A must not authorize B.")
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: syncKey))
+        let changedLoads = await transport.loadAttempts
+        let changedSaves = await transport.saveAttempts
+        let afterVerification = await transport.record
+        XCTAssertEqual(changedLoads, 0)
+        XCTAssertEqual(changedSaves, 0)
+        XCTAssertEqual(afterVerification, existing)
+        XCTAssertEqual(try Data(contentsOf: originalFile), originalBytes)
+        guard !account.enabled else { return }
+
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        XCTAssertTrue(account.enabled)
+        let explicitSaves = await transport.saveAttempts
+        XCTAssertEqual(explicitSaves, 1, "B can still opt in explicitly after it is verified.")
+    }
+
+    @MainActor func testPresentedPendingOptInCanBeCanceledWhileVerificationIsHeld() async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOptInRevoked-\(UUID().uuidString)")
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            UserDefaults.standard.set(previous, forKey: syncKey)
+        }
+        let (store, account, transport, scope) = try await setup(directory)
+        await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+        await transport.pauseAccountCheck()
+        guard case .preference(false, true, let control) = account.syncSettingsPresentation else {
+            return XCTFail("The verified off switch must be available.")
+        }
+        let enable = try XCTUnwrap(account.setEnabled(true, from: control))
+        let visibleCancel = pendingCancelID(account)
+        XCTAssertNotNil(visibleCancel, "The request must be visible before the verification task runs.")
+        await transport.waitForPausedAccountCheck()
+        XCTAssertEqual(visibleCancel, pendingCancelID(account))
+        XCTAssertFalse(account.enabled, "Opt-in must not take effect before verification.")
+        XCTAssertFalse(UserDefaults.standard.bool(forKey: syncKey))
+        if let visibleCancel { account.cancelSyncOptIn(visibleCancel) }
+        XCTAssertEqual(account.syncSettingsPresentation,
+                       .preference(isOn: false, isAvailable: false, control: account.syncPreferenceControl))
+        await transport.resumeAccountCheck()
+        await enable.value
+
+        XCTAssertTrue(account.ready)
+        XCTAssertEqual(store.scope, scope.id)
+        XCTAssertEqual(account.syncSettingsPresentation,
+                       .preference(isOn: false, isAvailable: true, control: account.syncPreferenceControl))
+        XCTAssertEqual(UserDefaults.standard.object(forKey: syncKey) as? Bool, false)
+        let finalLoads = await transport.loadAttempts
+        let finalSaves = await transport.saveAttempts
+        XCTAssertEqual(finalLoads, 0)
+        XCTAssertEqual(finalSaves, 0)
+    }
+
+    @MainActor func testPresentedPendingOptInEndsOnVerificationErrorOrSuccess() async throws {
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer { UserDefaults.standard.set(previous, forKey: syncKey) }
+        let failure = CloudFailure.permissionDenied
+        for fail in [true, false] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierPendingOutcome-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (store, account, transport, scope) = try await setup(directory)
+            await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+            await transport.setAccountFailure(fail ? failure : nil)
+            await transport.pauseAccountCheck()
+            guard case .preference(false, true, let control) = account.syncSettingsPresentation else {
+                return XCTFail("The verified off display must offer opt-in.")
+            }
+            let enable = try XCTUnwrap(account.setEnabled(true, from: control))
+            await transport.waitForPausedAccountCheck()
+            let oldCancel = pendingCancelID(account)
+            XCTAssertNotNil(oldCancel)
+            XCTAssertFalse(account.enabled)
+            await transport.resumeAccountCheck()
+            await enable.value
+
+            if let oldCancel { account.cancelSyncOptIn(oldCancel) }
+            XCTAssertEqual(account.syncSettingsPresentation,
+                           .preference(isOn: !fail, isAvailable: !fail, control: account.syncPreferenceControl))
+            XCTAssertEqual(UserDefaults.standard.bool(forKey: syncKey), !fail)
+            XCTAssertEqual(store.error, fail ? failure.localizedDescription : nil)
+            let loads = await transport.loadAttempts
+            let saves = await transport.saveAttempts
+            XCTAssertEqual(loads, fail ? 0 : 1)
+            XCTAssertEqual(saves, fail ? 0 : 1)
+        }
+    }
+
+    @MainActor func testCompetingVerificationOrSignOutRetiresOnlyItsOwnPendingControl() async throws {
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer { UserDefaults.standard.set(previous, forKey: syncKey) }
+        for signOut in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierPendingSuperseded-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (store, account, transport, scope) = try await setup(directory)
+            await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+            await transport.pauseAccountCheck()
+            let original = try XCTUnwrap(account.setEnabled(true, from: account.syncPreferenceControl))
+            await transport.waitForPausedAccountCheck()
+            let staleCancel = pendingCancelID(account)
+            XCTAssertNotNil(staleCancel)
+            if signOut { await account.signOut() } else { await account.refresh() }
+            XCTAssertEqual(account.syncSettingsPresentation,
+                           .preference(isOn: false, isAvailable: !signOut, control: account.syncPreferenceControl))
+
+            if !signOut {
+                let later = account.setEnabled(true, from: account.syncPreferenceControl)
+                XCTAssertNotNil(later)
+                let currentCancel = pendingCancelID(account)
+                XCTAssertNotNil(currentCancel)
+                XCTAssertNotEqual(currentCancel, staleCancel)
+                if let staleCancel { account.cancelSyncOptIn(staleCancel) }
+                XCTAssertEqual(pendingCancelID(account), currentCancel)
+                await later?.value
+            }
+            await transport.resumeAccountCheck()
+            await original.value
+            if let staleCancel { account.cancelSyncOptIn(staleCancel) }
+
+            XCTAssertEqual(store.scope, signOut ? "guest" : scope.id)
+            XCTAssertEqual(account.syncSettingsPresentation,
+                           .preference(isOn: !signOut, isAvailable: !signOut, control: account.syncPreferenceControl))
+            XCTAssertEqual(UserDefaults.standard.bool(forKey: syncKey), !signOut)
+            let saves = await transport.saveAttempts
+            XCTAssertEqual(saves, signOut ? 0 : 1)
+        }
+    }
+
+    @MainActor private func pendingCancelID(_ account: AccountController) -> UUID? {
+        guard case .verifying(let cancelID) = account.syncSettingsPresentation else { return nil }
+        return cancelID
+    }
+
+    private func existingConsentFixtureRecord(for scope: CloudScope) throws -> VersionedRecord {
+        VersionedRecord(payload: try JSONEncoder().encode(Replica()), schemaVersion: CloudProjection.schema,
+                        revision: CloudRevision(scopeID: scope.id, key: "learner", systemFields: Data("existing".utf8)))
     }
 
     @MainActor func testForegroundVerificationSupersedesLaunchWithoutAccountChangeAlert() async throws {
@@ -407,7 +787,7 @@ final class SyncIntegrationTests: XCTestCase {
             defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
             let (store, account, transport, oldScope) = try await setup(directory)
             store.set("pref/theme", "dark")
-            await account.setEnabled(true)
+            await account.setEnabled(true, from: account.syncPreferenceControl)?.value
             let initialWrites = await transport.saveCount()
 
             await transport.pauseAccountCheck()
@@ -477,7 +857,7 @@ final class SyncIntegrationTests: XCTestCase {
         let secondWord = firstPlan.words[1]
         first.set("pref/rate", 1.25)
         first.review(firstWord)
-        await firstAccount.setEnabled(true)
+        await firstAccount.setEnabled(true, from: firstAccount.syncPreferenceControl)?.value
 
         let second = StudyStore(directory: root.appendingPathComponent("second"), defaults: secondDefaults)
         let identity = try AppleIdentity(userID: "test-app-identity")
@@ -512,7 +892,7 @@ final class SyncIntegrationTests: XCTestCase {
         try remote.set("pref/language", "zh", device: "other-device")
         await transport.setConflict(VersionedRecord(payload: try JSONEncoder().encode(remote), schemaVersion: CloudProjection.schema,
             revision: CloudRevision(scopeID: scope.id, key: "learner", systemFields: Data("remote".utf8))))
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         XCTAssertEqual(store.theme, "dark")
         XCTAssertEqual(store.language, "zh")
         XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
@@ -530,7 +910,7 @@ final class SyncIntegrationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: directory); UserDefaults.standard.set(false, forKey: "privateSyncEnabled") }
         let (store, account, transport, _) = try await setup(directory)
         store.set("pref/theme", "dark")
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         await transport.setRecord(nil)
         let before = await transport.saveCount()
         await account.sync()
@@ -547,7 +927,7 @@ final class SyncIntegrationTests: XCTestCase {
         await transport.setRecord(VersionedRecord(payload: Data("future".utf8), schemaVersion: 99,
             revision: CloudRevision(scopeID: scope.id, key: "learner", systemFields: Data())))
         store.set("pref/theme", "dark")
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         let count = await transport.saveCount()
         XCTAssertEqual(count, 0)
         XCTAssertEqual(store.theme, "dark")
@@ -586,7 +966,7 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertNotEqual(scope, "guest")
         store.resetProgress(expectedGeneration: store.generation)
         XCTAssertNotEqual(store.epoch, "initial")
-        await account.setEnabled(true)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
         let initialAttempts = await transport.saveAttempts
         XCTAssertEqual(initialAttempts, 1)
         let acknowledged = try XCTUnwrap(store.loadSyncBase())
