@@ -592,7 +592,8 @@ final class StudyStore: ObservableObject {
             }
         } catch { self.error = error.localizedDescription }
     }
-    func resetProgress() {
+    func resetProgress(expectedGeneration: UUID) {
+        guard generation == expectedGeneration else { return }
         set("progress/epoch", UUID().uuidString)
         do { try ensureDay() } catch { self.error = error.localizedDescription }
     }

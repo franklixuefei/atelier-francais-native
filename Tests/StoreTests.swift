@@ -325,6 +325,54 @@ final class StoreTests: XCTestCase {
         try store.activate("guest")
         XCTAssertEqual(store.savedWords.first?.id, guestWord.id)
     }
+
+    @MainActor func testResetConfirmationIsBoundToOneProfileActivation() throws {
+        let suite = "AtelierResetProfile-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = StudyStore(directory: directory, defaults: defaults, now: { day })
+        let original = "profile-x"
+        store.toggleRead(.text)
+        try store.activate(original)
+        let word = try XCTUnwrap(store.plan?.words.first)
+        store.review(word)
+        store.save(word)
+        store.set("pref/theme", "dark")
+        store.set("pref/language", "zh")
+        store.setVoicePreference("installed-french-fixture")
+        let staleConfirmation = store.generation
+
+        for scope in ["guest", "profile-y", original] {
+            try store.activate(scope)
+            let file = directory.appendingPathComponent("\(StudyStore.digest(scope)).json")
+            let bytes = try Data(contentsOf: file)
+            let entries = store.replica.entries
+            store.resetProgress(expectedGeneration: staleConfirmation)
+            XCTAssertEqual(store.replica.entries, entries, scope)
+            XCTAssertEqual(try Data(contentsOf: file), bytes, scope)
+        }
+
+        XCTAssertTrue(store.isReviewed(word))
+        let epoch = store.epoch
+        store.resetProgress(expectedGeneration: store.generation)
+        let reopened = StudyStore(directory: directory, defaults: defaults, now: { day })
+        try reopened.activate(original)
+        XCTAssertEqual(reopened.epoch, store.epoch)
+        XCTAssertNotEqual(reopened.epoch, epoch)
+        XCTAssertFalse(reopened.isReviewed(word))
+        XCTAssertTrue(reopened.isSaved(word))
+        XCTAssertEqual(reopened.theme, "dark")
+        XCTAssertEqual(reopened.languagePreference, "zh")
+        XCTAssertEqual(reopened.localVoiceID, "installed-french-fixture")
+        XCTAssertNil(store.error)
+        XCTAssertNil(reopened.error)
+    }
+
     @MainActor func testConcurrentDifferentPlansKeepTheirAnswersSeparate() async throws {
         let directoryA = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         let directoryB = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")

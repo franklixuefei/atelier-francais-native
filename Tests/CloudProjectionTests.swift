@@ -165,6 +165,120 @@ final class CloudProjectionTests: XCTestCase {
         XCTAssertThrowsError(try CloudProjection.receive(remote, curriculum: curriculum, local: Replica()))
     }
 
+    @MainActor func testResetExportsOnlyActiveEpochAfterStalePeerMerge() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierActiveEpoch-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let localDirectory = root.appendingPathComponent("\(root.lastPathComponent)-local")
+        let peerDirectory = root.appendingPathComponent("\(root.lastPathComponent)-peer")
+        var day = try XCTUnwrap(ISO8601DateFormatter().date(from: "2027-01-15T12:00:00Z"))
+        let local = StudyStore(directory: localDirectory, defaults: try legacyDefaults(localDirectory), now: { day })
+        let peerDefaults = try legacyDefaults(peerDirectory)
+        peerDefaults.set("stale-peer", forKey: "replicaDevice")
+        let peer = StudyStore(directory: peerDirectory, defaults: peerDefaults, now: { day })
+        let course = try XCTUnwrap(local.curriculum)
+        let oldStudy = local.prefix
+        let oldPlan = try XCTUnwrap(local.plan)
+        let saved = try XCTUnwrap(oldPlan.words.first)
+        local.review(saved)
+        local.save(saved)
+        local.set("pref/theme", "dark")
+        let initialReview = local.workKey(.vocab, item: saved.id)
+        let legacy = try CloudProjection.export(local.replica, curriculum: course)
+        try peer.merge(CloudProjection.receive(legacy, curriculum: course, local: peer.replica, schemaVersion: 2),
+                       expectedGeneration: peer.generation)
+
+        day = day.addingTimeInterval(86_400)
+        local.resetProgress(expectedGeneration: local.generation)
+        let active = try XCTUnwrap(local.plan)
+        let fresh = try XCTUnwrap(active.words.first)
+        XCTAssertFalse(local.isReviewed(fresh))
+        local.review(fresh)
+        let newReview = local.workKey(.vocab, item: fresh.id)
+        try peer.ensureDay()
+        let stalePlan = try XCTUnwrap(peer.plan)
+        let staleWord = try XCTUnwrap(stalePlan.words.first)
+        peer.review(staleWord)
+        let staleReview = peer.workKey(.vocab, item: staleWord.id)
+        let stale = try CloudProjection.export(peer.replica, curriculum: course)
+        try local.merge(CloudProjection.receive(stale, curriculum: course, local: local.replica, schemaVersion: 2),
+                        expectedGeneration: local.generation)
+        XCTAssertEqual(local.plan, active)
+        XCTAssertEqual(try local.replica.get(initialReview, as: Bool.self), true)
+        XCTAssertEqual(try local.replica.get(staleReview, as: Bool.self), true)
+
+        let wire = try CloudProjection.export(local.replica, curriculum: course)
+        XCTAssertEqual(wire.entries["progress/epoch"], local.replica.entries["progress/epoch"])
+        XCTAssertFalse(wire.entries.keys.contains { $0.hasPrefix(oldStudy + "/") })
+        XCTAssertEqual(try wire.get(newReview, as: Bool.self), true)
+        XCTAssertEqual(try wire.get("pref/theme", as: String.self), "dark")
+        XCTAssertEqual(try wire.get("saved/\(saved.id)", as: String.self), saved.id)
+        try peer.merge(CloudProjection.receive(wire, curriculum: course, local: peer.replica), expectedGeneration: peer.generation)
+        XCTAssertEqual(peer.prefix, local.prefix)
+        XCTAssertEqual(peer.plan?.id, active.id)
+        XCTAssertTrue(peer.isReviewed(fresh))
+
+        for key in ["\(oldStudy)/touched/\(active.id)", "\(oldStudy)/work/\(active.id)/vocab/\(fresh.id)"] {
+            var inconsistent = local.replica
+            try inconsistent.set(key, true, device: "fixture")
+            XCTAssertThrowsError(try CloudProjection.export(inconsistent, curriculum: course), key)
+        }
+        var inconsistent = local.replica
+        try inconsistent.set("\(oldStudy)/selected/\(active.date)", active.id, device: "fixture")
+        XCTAssertThrowsError(try CloudProjection.export(inconsistent, curriculum: course))
+    }
+
+    @MainActor func testInvalidResetMarkerCannotReactivateInitialWorkAndLegacyRecordsStillLoad() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierEpochMarker-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory, defaults: try legacyDefaults(directory))
+        let course = try XCTUnwrap(store.curriculum)
+        let word = try XCTUnwrap(store.plan?.words.first)
+        store.review(word)
+        let initialReview = store.workKey(.vocab, item: word.id)
+        let key = "progress/epoch"
+        let legacy = try CloudProjection.export(store.replica, curriculum: course)
+        XCTAssertNil(legacy.entries[key])
+        XCTAssertEqual(try CloudProjection.receive(legacy, curriculum: course, local: Replica(), schemaVersion: 2)
+            .get(initialReview, as: Bool.self), true)
+
+        store.resetProgress(expectedGeneration: store.generation)
+        let reset = store.replica
+        let marker = try XCTUnwrap(reset.entries[key])
+        let invalidStrings = try ["", " ", "root/other", "initial", String(repeating: "a", count: 512)].map { try JSONEncoder().encode($0) }
+        let invalidValues: [Data?] = [nil, Data("null".utf8), Data("1".utf8)] + invalidStrings.map(Optional.some)
+        for value in invalidValues {
+            var badMarker = marker
+            badMarker.stamp.millis += 1
+            badMarker.value = value
+            var incoming = legacy
+            incoming.entries[key] = badMarker
+            XCTAssertThrowsError(try store.merge(CloudProjection.receive(incoming, curriculum: course, local: store.replica),
+                                                 expectedGeneration: store.generation))
+            var local = reset
+            local.entries[key] = badMarker
+            XCTAssertThrowsError(try CloudProjection.export(local, curriculum: course))
+        }
+        XCTAssertEqual(store.replica.entries, reset.entries)
+        XCTAssertFalse(store.isReviewed(word))
+
+        let active = try CloudProjection.export(reset, curriculum: course)
+        var mixed = legacy
+        mixed.merge(active)
+        mixed.delete("pref/theme", device: "legacy-peer")
+        let admitted = try CloudProjection.receive(mixed, curriculum: course, local: reset)
+        XCTAssertEqual(admitted.entries[key], marker)
+        XCTAssertEqual(admitted.entries["pref/theme"], mixed.entries["pref/theme"])
+        XCTAssertEqual(try admitted.get(initialReview, as: Bool.self), true)
+        XCTAssertTrue(admitted.entries.keys.contains { $0.hasPrefix(store.prefix + "/plan/") })
+
+        var missing = active
+        missing.entries.removeValue(forKey: key)
+        XCTAssertThrowsError(try CloudProjection.receive(missing, curriculum: course, local: reset))
+        var local = reset
+        local.entries.removeValue(forKey: key)
+        XCTAssertThrowsError(try CloudProjection.export(local, curriculum: course))
+    }
+
     @MainActor func testProjectionRejectsInvalidGoalsAndRejectsOversizedQueues() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierCloudGoals-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
@@ -196,7 +310,7 @@ final class CloudProjectionTests: XCTestCase {
     @MainActor func testTouchedDayCannotBeReplacedAfterUndoOrDrillDraft() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTouchedTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }
-        let store = StudyStore(directory: directory)
+        let store = StudyStore(directory: directory, defaults: try legacyDefaults(directory))
         store.toggleRead(.reading)
         store.toggleRead(.reading)
         XCTAssertTrue(store.hasWork)
@@ -206,7 +320,7 @@ final class CloudProjectionTests: XCTestCase {
         XCTAssertEqual(store.plan?.id, original.id)
         XCTAssertNotNil(store.error)
         store.error = nil
-        store.resetProgress()
+        store.resetProgress(expectedGeneration: store.generation)
         XCTAssertFalse(store.hasWork)
         let fresh = try XCTUnwrap(store.plan)
         store.set("\(store.prefix)/drill/\(fresh.id)/recall/draft/0", "unfinished answer")
