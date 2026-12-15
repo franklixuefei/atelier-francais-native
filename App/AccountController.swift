@@ -429,6 +429,9 @@ final class AccountController: ObservableObject {
                 switch failure {
                 case .accountChanged, .appleCredential:
                     await invalidate()
+                case .malformedRecord, .revisionMismatch:
+                    // A request queued before this failure must not mask it with another sync.
+                    if queuedSync == token { queuedSync = nil }
                 default: break
                 }
             }
