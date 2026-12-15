@@ -24,17 +24,19 @@ enum CloudProjection {
         let activeStudyPrefix = try validatedStudyPrefix(in: local)
         var wire = Replica()
         let builtins = Set(curriculum.lessons.map(\.id))
-        let paths = Set(curriculum.paths.map(\.id))
+        let paths = Dictionary(uniqueKeysWithValues: curriculum.paths.map { ($0.id, $0) })
         let words = Dictionary(uniqueKeysWithValues: curriculum.words.map { ($0.id, $0) })
         var approvedPlans = Set<String>()
+        var approvedPlanDates: [String: String] = [:]
         for entry in local.entries.values where entry.key.contains("/plan/") {
-            guard let plan: DayPlan = try local.get(entry.key), builtins.contains(plan.lesson.id), paths.contains(plan.pathID) else { continue }
+            guard let plan: DayPlan = try local.get(entry.key), builtins.contains(plan.lesson.id), paths[plan.pathID] != nil else { continue }
             guard DailyGoal.isValid(plan.vocabGoal), DailyGoal.isValid(plan.verbGoal) else { throw ContentError.invalid }
             let descriptor = CloudPlan(id: plan.id, date: plan.date, pathID: plan.pathID, lessonID: plan.lesson.id,
                 revision: plan.lesson.revision, wordIDs: plan.words.map(\.id), prompts: plan.prompts,
                 vocabGoal: plan.vocabGoal, verbGoal: plan.verbGoal)
             wire.entries[entry.key] = try replacing(entry, with: descriptor)
             approvedPlans.insert(plan.id)
+            approvedPlanDates[entry.key] = plan.date
         }
         for entry in local.entries.values {
             let key = entry.key
@@ -52,7 +54,7 @@ enum CloudProjection {
                 }
             } else if preferences.contains(key) {
                 try validatePreference(key, in: local)
-                if key == "pref/path", let path: String = try local.get(key), !paths.contains(path) { continue }
+                if key == "pref/path", let path: String = try local.get(key), paths[path] == nil { continue }
                 wire.entries[key] = entry
             } else if key.hasPrefix("saved/") {
                 let id = String(key.dropFirst(6))
@@ -65,11 +67,12 @@ enum CloudProjection {
                 let planPrefix = "\(components[0])/\(components[1])/plan/"
                 if category == "position" {
                     let pathID = components.dropFirst(3).joined(separator: "/")
-                    guard paths.contains(pathID) else { continue }
+                    guard let path = paths[pathID] else { continue }
+                    try validatePosition(key, in: local, path: path)
                     wire.entries[key] = entry
                 } else if category == "selected" {
                     guard let id: String = try local.get(key), approvedPlans.contains(id) else { continue }
-                    guard wire.entries[planPrefix + id] != nil else { throw ContentError.invalid }
+                    try validateSelectionDate(components[3], planDate: approvedPlanDates[planPrefix + id])
                     wire.entries[key] = entry
                 } else if ["last", "touched"].contains(category), approvedPlans.contains(components[3]) {
                     try validatePlanMetadata(key, category: category, in: local, planExists: wire.entries[planPrefix + components[3]] != nil)
@@ -99,13 +102,13 @@ enum CloudProjection {
         guard wire.entries.count <= 20_000, wire.entries.allSatisfy({ $0.key == $0.value.key }) else { throw ContentError.invalid }
         _ = try validatedStudyPrefix(in: wire)
         var received = Replica()
-        let paths = Set(curriculum.paths.map(\.id))
+        let paths = Dictionary(uniqueKeysWithValues: curriculum.paths.map { ($0.id, $0) })
         let glossary = Dictionary(uniqueKeysWithValues: curriculum.words.map { ($0.id, $0) })
         var plans: [String: DayPlan] = [:]
         for entry in wire.entries.values where entry.key.contains("/plan/") {
             guard let descriptor: CloudPlan = try wire.get(entry.key),
                   let lesson = curriculum.lessons.first(where: { $0.id == descriptor.lessonID && $0.revision == descriptor.revision }),
-                  let path = curriculum.paths.first(where: { $0.id == descriptor.pathID }),
+                  let path = paths[descriptor.pathID],
                   path.lessons.contains(lesson.id), descriptor.id == entry.key.split(separator: "/").last.map(String.init),
                   descriptor.date.range(of: #"^\d{4}-\d{2}-\d{2}$"#, options: .regularExpression) != nil,
                   DailyGoal.isValid(descriptor.vocabGoal), DailyGoal.isValid(descriptor.verbGoal),
@@ -157,7 +160,7 @@ enum CloudProjection {
                 received.entries[key] = entry
             } else if preferences.contains(key) {
                 try validatePreference(key, in: wire)
-                if key == "pref/path", let path: String = try wire.get(key), !paths.contains(path) { throw ContentError.invalid }
+                if key == "pref/path", let path: String = try wire.get(key), paths[path] == nil { throw ContentError.invalid }
                 received.entries[key] = entry
             } else if key.hasPrefix("saved/") {
                 let id = String(key.dropFirst(6))
@@ -174,11 +177,14 @@ enum CloudProjection {
                 switch components[2] {
                 case "plan": continue
                 case "position":
-                    guard paths.contains(components.dropFirst(3).joined(separator: "/")) else { throw ContentError.invalid }
-                    if let position: PathPosition = try wire.get(key), !curriculum.lessons.contains(where: { $0.id == position.lessonID }) { throw ContentError.invalid }
+                    let pathID = components.dropFirst(3).joined(separator: "/")
+                    guard let path = paths[pathID] else { throw ContentError.invalid }
+                    try validatePosition(key, in: wire, path: path)
                     received.entries[key] = entry
                 case "selected":
-                    if let id: String = try wire.get(key), plans[planPrefix + id]?.date != components[3] { throw ContentError.invalid }
+                    if let id: String = try wire.get(key) {
+                        try validateSelectionDate(components[3], planDate: plans[planPrefix + id]?.date)
+                    }
                     received.entries[key] = entry
                 case "last", "touched":
                     try validatePlanMetadata(key, category: components[2], in: wire, planExists: plans[planPrefix + components[3]] != nil)
@@ -220,6 +226,16 @@ enum CloudProjection {
               epoch.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil
         else { throw ContentError.invalid }
         return "study/\(epoch)/"
+    }
+
+    private static func validatePosition(_ key: String, in replica: Replica, path: LearningPath) throws {
+        if let position: PathPosition = try replica.get(key), !path.lessons.contains(position.lessonID) {
+            throw ContentError.invalid
+        }
+    }
+
+    private static func validateSelectionDate(_ date: String, planDate: String?) throws {
+        guard planDate == date else { throw ContentError.invalid }
     }
 
     private static func validatePlanMetadata(_ key: String, category: String, in replica: Replica, planExists: Bool) throws {

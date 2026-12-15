@@ -165,6 +165,87 @@ final class CloudProjectionTests: XCTestCase {
         XCTAssertThrowsError(try CloudProjection.receive(remote, curriculum: curriculum, local: Replica()))
     }
 
+    @MainActor func testReloadedBuiltInPlanRejectsInvalidPositionAndSelectionBeforeExport() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierOutboundMetadata-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let defaults = try legacyDefaults(directory)
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        let store = StudyStore(directory: directory, defaults: defaults, now: { day })
+        let course = try XCTUnwrap(store.curriculum)
+        let plan = try XCTUnwrap(store.plan)
+        XCTAssertEqual(plan.pathID, "original/a1")
+        let sharedLesson = "original/a2-01"
+        let path = try XCTUnwrap(course.paths.first { $0.id == plan.pathID })
+        XCTAssertTrue(course.lessons.contains { $0.id == sharedLesson })
+        XCTAssertFalse(path.lessons.contains(sharedLesson))
+        let position = "\(store.prefix)/position/\(plan.pathID)"
+        let selection = "\(store.prefix)/selected/\(plan.date)"
+        let previousDay = StudyPlanner.dateKey(day.addingTimeInterval(-86_400))
+        let wrongSelection = "\(store.prefix)/selected/\(previousDay)"
+        let valid = try CloudProjection.export(store.replica, curriculum: course)
+        XCTAssertEqual(try valid.get(selection, as: String.self), plan.id)
+        XCTAssertNoThrow(try CloudProjection.receive(valid, curriculum: course, local: Replica(), schemaVersion: 2))
+        let profile = directory.appendingPathComponent("\(StudyStore.digest("guest")).json")
+        let encoder = JSONEncoder()
+        let wrongPath = "known lesson outside its path"
+        let cases = [
+            ("position type", position, try encoder.encode("not a position")),
+            ("unknown position lesson", position, try encoder.encode(PathPosition(lessonID: "missing-lesson", date: nil))),
+            (wrongPath, position, try encoder.encode(PathPosition(lessonID: sharedLesson, date: nil))),
+            ("JSON null is not a position tombstone", position, Data("null".utf8)),
+            ("selection on another day", wrongSelection, try encoder.encode(plan.id))
+        ]
+        let stamp = try XCTUnwrap(store.replica.entries[position]?.stamp)
+        for (label, key, value) in cases {
+            var local = store.replica
+            let row = Entry(key: key, stamp: stamp, value: value)
+            local.entries[key] = row
+            let bytes = try encoder.encode(local)
+            try bytes.write(to: profile, options: .atomic)
+
+            var reloadedDay = day
+            let reloaded = StudyStore(directory: directory, defaults: defaults, now: { reloadedDay })
+            XCTAssertNil(reloaded.error, label)
+            XCTAssertEqual(reloaded.plan, plan, label)
+            XCTAssertEqual(reloaded.replica.entries[key], row, label)
+            var incoming = valid
+            incoming.entries[key] = row
+            XCTAssertThrowsError(try CloudProjection.receive(incoming, curriculum: course, local: Replica()), label)
+            XCTAssertThrowsError(try CloudProjection.export(reloaded.replica, curriculum: course), label)
+            if label == wrongPath {
+                reloadedDay = day.addingTimeInterval(86_400)
+                XCTAssertThrowsError(try reloaded.ensureDay(), "The mismatched position cannot advance the local plan either.")
+            }
+            XCTAssertEqual(try Data(contentsOf: profile), bytes, label)
+        }
+
+        var clears = store.replica
+        let sharedPositions = ["original/travel", "b1-starter/a2-to-b1"].map { "\(store.prefix)/position/\($0)" }
+        for key in sharedPositions {
+            try clears.set(key, PathPosition(lessonID: sharedLesson, date: nil), device: "fixture")
+        }
+        let excluded = "\(store.prefix)/position/private-import/path"
+        try clears.set(excluded, "private position is not decoded for sync", device: "fixture")
+        clears.delete(position, device: "fixture")
+        clears.delete(selection, device: "fixture")
+        var wire = try CloudProjection.export(clears, curriculum: course)
+        XCTAssertEqual(wire.entries[position], try XCTUnwrap(clears.entries[position]))
+        XCTAssertNil(wire.entries[excluded])
+        XCTAssertNil(wire.entries[selection], "Do not expand the sender's selection allowlist for tombstones.")
+        wire.entries[selection] = clears.entries[selection]
+        let received = try CloudProjection.receive(wire, curriculum: course, local: Replica(), schemaVersion: 2)
+        XCTAssertEqual(received.entries[position], clears.entries[position])
+        XCTAssertEqual(received.entries[selection], try XCTUnwrap(clears.entries[selection]))
+        for key in sharedPositions {
+            let entry = try XCTUnwrap(clears.entries[key])
+            XCTAssertEqual(wire.entries[key], entry)
+            XCTAssertEqual(received.entries[key], entry)
+            let position = try XCTUnwrap(received.get(key, as: PathPosition.self))
+            XCTAssertEqual(position.lessonID, sharedLesson)
+            XCTAssertNil(position.date)
+        }
+    }
+
     @MainActor func testResetExportsOnlyActiveEpochAfterStalePeerMerge() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierActiveEpoch-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }

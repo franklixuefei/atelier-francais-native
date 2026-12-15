@@ -553,4 +553,69 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(store.theme, "dark")
         XCTAssertTrue(store.error?.contains("unsupported") == true)
     }
+
+    @MainActor func testInvalidReloadedActiveProgressNeverReachesSave() async throws {
+        let suite = "AtelierOutboundMetadataSync-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        let syncKey = "privateSyncEnabled"
+        let previousEnabled = UserDefaults.standard.object(forKey: syncKey)
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+            UserDefaults.standard.set(previousEnabled, forKey: syncKey)
+        }
+        defaults.set("legacy-outbound-metadata", forKey: "replicaDevice")
+        UserDefaults.standard.set(false, forKey: syncKey)
+
+        let day = Date(timeIntervalSince1970: 1_800_000_000)
+        let transport = FakePrivateStore()
+        let identity = try AppleIdentity(userID: "synthetic-outbound-metadata")
+        func controller() -> AccountController {
+            let client = AtelierCloudClient(identityProvider: AuthorizedIdentity(), store: transport)
+            return AccountController(client: client, identity: identity, configured: true, loadSavedIdentity: {
+                XCTFail("The test already supplied a synthetic identity.")
+                return nil
+            }, clearSavedIdentity: {})
+        }
+        let store = StudyStore(directory: directory, defaults: defaults, now: { day })
+        let account = controller()
+        await account.attach(store)
+        XCTAssertTrue(account.ready)
+        let scope = store.scope
+        XCTAssertNotEqual(scope, "guest")
+        store.resetProgress(expectedGeneration: store.generation)
+        XCTAssertNotEqual(store.epoch, "initial")
+        await account.setEnabled(true)
+        let initialAttempts = await transport.saveAttempts
+        XCTAssertEqual(initialAttempts, 1)
+        let acknowledged = try XCTUnwrap(store.loadSyncBase())
+        let remote = await transport.record
+
+        let plan = try XCTUnwrap(store.plan)
+        XCTAssertEqual(plan.pathID, "original/a1")
+        store.review(try XCTUnwrap(plan.words.first))
+        let position = "\(store.prefix)/position/\(plan.pathID)"
+        store.set(position, PathPosition(lessonID: "original/a2-01", date: nil))
+        let entries = store.replica.entries
+        let profile = directory.appendingPathComponent("\(StudyStore.digest(scope)).json")
+        let bytes = try Data(contentsOf: profile)
+
+        let reopened = StudyStore(directory: directory, defaults: defaults, now: { day })
+        let resumed = controller()
+        await resumed.attach(reopened)
+        let attemptsAfterReload = await transport.saveAttempts
+        let remoteAfterReload = await transport.record
+        XCTAssertTrue(resumed.ready)
+        XCTAssertTrue(resumed.enabled)
+        XCTAssertEqual(attemptsAfterReload, initialAttempts, "Rejected metadata must never reach the save transport.")
+        XCTAssertEqual(remoteAfterReload, remote)
+        XCTAssertEqual(reopened.syncMessage, "Not synced · local changes remain pending")
+        XCTAssertEqual(reopened.error, ContentError.invalid.localizedDescription)
+        XCTAssertFalse(reopened.syncing)
+        XCTAssertEqual(reopened.plan, plan)
+        XCTAssertEqual(reopened.replica.entries, entries)
+        XCTAssertEqual(try Data(contentsOf: profile), bytes)
+        XCTAssertEqual(try reopened.loadSyncBase(), acknowledged)
+    }
 }
