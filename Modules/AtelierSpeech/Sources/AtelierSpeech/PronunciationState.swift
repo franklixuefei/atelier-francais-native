@@ -14,6 +14,23 @@ public enum PronunciationSpeed: Double, CaseIterable, Sendable {
     }
 }
 
+public enum PronunciationSpeedChoice: Equatable, Sendable {
+    /// Follows an explicit local speed change until this request is handed off for playback.
+    case requested(PronunciationSpeed)
+    /// Keeps the selected speed during preparation.
+    case oneShot(PronunciationSpeed)
+
+    public var value: PronunciationSpeed {
+        switch self {
+        case .requested(let speed), .oneShot(let speed): speed
+        }
+    }
+
+    mutating func updateRequested(_ speed: PronunciationSpeed) {
+        if case .requested = self { self = .requested(speed) }
+    }
+}
+
 public enum PronunciationState: Equatable, Sendable {
     case idle
     case preparing

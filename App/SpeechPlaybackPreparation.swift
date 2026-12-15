@@ -16,7 +16,8 @@ final class SpeechPlaybackPreparation {
     private struct Request {
         let id = UUID()
         let owner: Owner
-        let ready: @MainActor () -> Void
+        var speed: PronunciationSpeedChoice
+        let ready: @MainActor (PronunciationSpeedChoice) -> Void
         let failed: @MainActor (Error) -> Void
     }
 
@@ -29,15 +30,24 @@ final class SpeechPlaybackPreparation {
     }
 
     var pendingOwner: Owner? { pending?.owner }
+    var pendingUsesRequestedSpeed: Bool {
+        if case .requested? = pending?.speed { return true }
+        return false
+    }
 
     @discardableResult
-    func submit(owner: Owner, ready: @escaping @MainActor () -> Void,
+    func submit(owner: Owner, speed: PronunciationSpeedChoice, ready: @escaping @MainActor (PronunciationSpeedChoice) -> Void,
                 failed: @escaping @MainActor (Error) -> Void) -> Task<Void, Never> {
-        pending = Request(owner: owner, ready: ready, failed: failed)
+        pending = Request(owner: owner, speed: speed, ready: ready, failed: failed)
         if let worker { return worker }
         let worker = Task { await drain() }
         self.worker = worker
         return worker
+    }
+
+    func updatePendingRequestedSpeed(_ speed: PronunciationSpeed) {
+        guard pendingUsesRequestedSpeed else { return }
+        pending?.speed = .requested(speed)
     }
 
     func cancel() { pending = nil }
@@ -66,11 +76,11 @@ final class SpeechPlaybackPreparation {
                 result = .failure(error)
             }
             // Keep activation serialized even if the system operation outlives its playback request.
-            guard pending?.id == request.id else { continue }
+            guard let current = pending, current.id == request.id else { continue }
             pending = nil
             switch result {
-            case .success: request.ready()
-            case .failure(let error): request.failed(error)
+            case .success: current.ready(current.speed)
+            case .failure(let error): current.failed(error)
             }
         }
     }

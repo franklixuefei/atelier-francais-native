@@ -58,7 +58,9 @@ struct SettingsView: View {
                     SpeechSpeedPicker()
                 }
 
-                Text(store.t("Recordings change speed while playing. Device voice uses the new setting on the next Listen or Replay; timing varies by voice.", "录音播放时可立即变速。设备语音在下次朗读或重播时使用新设置，实际时长因声音而异。")).font(.footnote).foregroundStyle(.secondary)
+                Text(store.t("Listen and Replay use the new speed if they haven’t been handed off for playback. Recordings can also change speed while playing. Device Voice can’t change speed after it’s queued; timing varies by voice.",
+                             "朗读或重播尚未交给播放系统时，会使用新的速度。录音播放中也可以变速。设备语音加入播放队列后无法变速，实际时长因声音而异。"))
+                    .font(.footnote).foregroundStyle(.secondary)
                 VoiceSelectionControls()
                 VStack(alignment: .leading, spacing: 8) {
                     Text(store.t("Device voice preview", "设备语音试听")).font(.headline)

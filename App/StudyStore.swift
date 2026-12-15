@@ -256,8 +256,21 @@ final class StudyStore: ObservableObject {
         refreshPlan(for: previousEpoch == epoch ? displayedDate ?? studyDate : studyDate)
     }
     func set<T: Encodable>(_ key: String, _ value: T) {
-        do { try commit { try $0.set(key, value, device: device) } }
-        catch { self.error = "Could not save: \(error.localizedDescription)" }
+        _ = saveEntry(key, value)
+    }
+
+    func setRequestedSpeed(_ speed: PronunciationSpeed) -> Bool {
+        saveEntry("pref/rate", speed.rawValue)
+    }
+
+    private func saveEntry<T: Encodable>(_ key: String, _ value: T) -> Bool {
+        do {
+            try commit { try $0.set(key, value, device: device) }
+            return true
+        } catch {
+            self.error = "Could not save: \(error.localizedDescription)"
+            return false
+        }
     }
     func delete(_ key: String) {
         do { try commit { $0.delete(key, device: device) } }

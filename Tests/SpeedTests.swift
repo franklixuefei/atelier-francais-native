@@ -12,11 +12,27 @@ final class SpeedTests: XCTestCase {
             defaults.removePersistentDomain(forName: suite)
         }
         let store = StudyStore(directory: directory, defaults: defaults)
-        store.set("pref/rate", PronunciationSpeed.verySlow.rawValue)
+        XCTAssertTrue(store.setRequestedSpeed(.verySlow))
 
         XCTAssertEqual(store.requestedSpeed, .verySlow)
         XCTAssertNil(store.requestedSpeed.nextSlower)
         XCTAssertEqual(StudyStore(directory: directory, defaults: defaults).requestedSpeed, .verySlow)
+    }
+
+    @MainActor func testUnwritableSpeedSelectionDoesNotReportSuccess() throws {
+        let suite = "AtelierUnwritableSpeed-\(UUID().uuidString)"
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: file)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        try Data().write(to: file)
+        let store = StudyStore(directory: file, defaults: defaults)
+
+        XCTAssertFalse(store.setRequestedSpeed(.normal))
+        XCTAssertEqual(store.requestedSpeed, .normal)
+        XCTAssertNotNil(store.error)
     }
 
     @MainActor func testSpeedPersistsThroughRelaunchResetAndMinimalCloudRoundTrip() throws {
