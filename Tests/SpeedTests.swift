@@ -20,17 +20,22 @@ final class SpeedTests: XCTestCase {
     }
 
     @MainActor func testSpeedPersistsThroughRelaunchResetAndMinimalCloudRoundTrip() throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSpeedTest-\(UUID().uuidString)")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = StudyStore(directory: directory)
+        let suite = "AtelierSpeedTest-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
         XCTAssertEqual(store.rate, 1)
         for speed in PronunciationSpeed.allCases {
             store.set("pref/rate", speed.rawValue)
             XCTAssertEqual(store.requestedSpeed, speed)
         }
-        let reloaded = StudyStore(directory: directory)
+        let reloaded = StudyStore(directory: directory, defaults: defaults)
         XCTAssertEqual(reloaded.rate, 2)
-        reloaded.resetProgress()
+        reloaded.resetProgress(expectedGeneration: reloaded.generation)
         XCTAssertEqual(reloaded.rate, 2)
         let curriculum = try XCTUnwrap(store.curriculum)
         let wire = try CloudProjection.export(reloaded.replica, curriculum: curriculum)

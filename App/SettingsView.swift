@@ -6,7 +6,7 @@ struct SettingsView: View {
     @EnvironmentObject private var account: AccountController
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
-    @State private var resetting = false
+    @State private var resetGeneration: UUID?
     @State private var exporting = false
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
@@ -17,6 +17,7 @@ struct SettingsView: View {
     @FocusState private var focusedGoal: DailyGoal?
 
     var body: some View {
+        let displayedGeneration = store.generation
         Form {
             Section(store.t("Help", "帮助")) {
                 NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView() }
@@ -82,7 +83,10 @@ struct SettingsView: View {
                 Button(account.configured
                        ? store.t("Export this profile's study backup", "导出此档案的学习备份")
                        : store.t("Export study backup", "导出学习备份")) { exporting = true }
-                Button(store.t("Reset study progress", "重置学习进度"), role: .destructive) { resetting = true }
+                Button(store.t("Reset study progress", "重置学习进度"), role: .destructive) {
+                    guard displayedGeneration == store.generation else { return }
+                    resetGeneration = displayedGeneration
+                }
                 Text(resetExplanation)
                     .font(.footnote).foregroundStyle(.secondary)
             }
@@ -100,13 +104,18 @@ struct SettingsView: View {
         }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
+        .onChange(of: displayedGeneration) { _, generation in
+            if resetGeneration != generation { resetGeneration = nil }
+        }
         .onDisappear { speechPreparation.stop(speech) }
         .confirmationDialog(account.configured
                             ? store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。")
                             : store.t("Reset study progress? Saved words and preferences stay.", "重置学习进度？保留收藏词汇和偏好。"),
-                            isPresented: $resetting, titleVisibility: .visible) {
-            Button(store.t("Reset progress", "重置进度"), role: .destructive) { store.resetProgress() }
-            Button(store.t("Cancel", "取消"), role: .cancel) { resetting = false }
+                            isPresented: resetPresented, titleVisibility: .visible, presenting: resetGeneration) { generation in
+            Button(store.t("Reset progress", "重置进度"), role: .destructive) {
+                store.resetProgress(expectedGeneration: generation)
+            }
+            Button(store.t("Cancel", "取消"), role: .cancel) { resetGeneration = nil }
         }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "atelier-study-backup") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }
@@ -115,6 +124,11 @@ struct SettingsView: View {
     var backup: JSONDocument<Replica> { JSONDocument(value: store.replica) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
+    }
+
+    private var resetPresented: Binding<Bool> {
+        Binding(get: { resetGeneration == store.generation },
+                set: { if !$0 { resetGeneration = nil } })
     }
 
     private var resetExplanation: String {

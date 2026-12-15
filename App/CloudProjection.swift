@@ -18,8 +18,10 @@ struct CheckedOutcome: Codable { var correct: Bool }
 enum CloudProjection {
     static let schema = 3
     static let readableSchemas = [2, schema]
-    static let preferences = Set(["pref/language", "pref/theme", DailyGoal.vocabulary.rawValue, DailyGoal.conjugation.rawValue, "pref/path", "pref/rate", "progress/epoch"])
+    private static let epochKey = "progress/epoch"
+    static let preferences = Set(["pref/language", "pref/theme", DailyGoal.vocabulary.rawValue, DailyGoal.conjugation.rawValue, "pref/path", "pref/rate", epochKey])
     static func export(_ local: Replica, curriculum: Curriculum) throws -> Replica {
+        let activeStudyPrefix = try validatedStudyPrefix(in: local)
         var wire = Replica()
         let builtins = Set(curriculum.lessons.map(\.id))
         let paths = Set(curriculum.paths.map(\.id))
@@ -60,33 +62,42 @@ enum CloudProjection {
                 let components = key.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
                 guard components.count >= 4 else { continue }
                 let category = components[2]
+                let planPrefix = "\(components[0])/\(components[1])/plan/"
                 if category == "position" {
                     let pathID = components.dropFirst(3).joined(separator: "/")
                     guard paths.contains(pathID) else { continue }
                     wire.entries[key] = entry
                 } else if category == "selected" {
                     guard let id: String = try local.get(key), approvedPlans.contains(id) else { continue }
+                    guard wire.entries[planPrefix + id] != nil else { throw ContentError.invalid }
                     wire.entries[key] = entry
                 } else if ["last", "touched"].contains(category), approvedPlans.contains(components[3]) {
+                    try validatePlanMetadata(key, category: category, in: local, planExists: wire.entries[planPrefix + components[3]] != nil)
                     wire.entries[key] = entry
                 } else if category == "work", components.count >= 6, approvedPlans.contains(components[3]) {
-                    if components[4] == "verbs" {
-                        guard !components.dropFirst(5).joined(separator: "/").hasPrefix("draft/") else { continue }
+                    let activity = components[4]
+                    guard ["verbs", "vocab", "text", "reading"].contains(activity),
+                          activity != "verbs" || !components.dropFirst(5).joined(separator: "/").hasPrefix("draft/") else { continue }
+                    guard wire.entries[planPrefix + components[3]] != nil else { throw ContentError.invalid }
+                    if activity == "verbs" {
                         if entry.value == nil { wire.entries[key] = entry }
                         else if let answer: DrillAnswer = try local.get(key) {
                             wire.entries[key] = try replacing(entry, with: CheckedOutcome(correct: answer.correct))
                         }
-                    } else if ["vocab", "text", "reading"].contains(components[4]) {
+                    } else {
                         wire.entries[key] = entry
                     }
                 }
             }
         }
+        // Validate references against their own epoch even when that epoch will not be sent.
+        wire.entries = wire.entries.filter { !$0.key.hasPrefix("study/") || $0.key.hasPrefix(activeStudyPrefix) }
         return wire
     }
     static func receive(_ wire: Replica, curriculum: Curriculum, local: Replica, schemaVersion: Int = schema) throws -> Replica {
         guard readableSchemas.contains(schemaVersion) else { throw ContentError.invalid }
         guard wire.entries.count <= 20_000, wire.entries.allSatisfy({ $0.key == $0.value.key }) else { throw ContentError.invalid }
+        _ = try validatedStudyPrefix(in: wire)
         var received = Replica()
         let paths = Set(curriculum.paths.map(\.id))
         let glossary = Dictionary(uniqueKeysWithValues: curriculum.words.map { ($0.id, $0) })
@@ -169,13 +180,8 @@ enum CloudProjection {
                 case "selected":
                     if let id: String = try wire.get(key), plans[planPrefix + id]?.date != components[3] { throw ContentError.invalid }
                     received.entries[key] = entry
-                case "last":
-                    guard plans[planPrefix + components[3]] != nil else { throw ContentError.invalid }
-                    let _: Activity? = try wire.get(key)
-                    received.entries[key] = entry
-                case "touched":
-                    guard plans[planPrefix + components[3]] != nil else { throw ContentError.invalid }
-                    let _: Bool? = try wire.get(key)
+                case "last", "touched":
+                    try validatePlanMetadata(key, category: components[2], in: wire, planExists: plans[planPrefix + components[3]] != nil)
                     received.entries[key] = entry
                 case "work":
                     guard components.count >= 6, let plan = plans[planPrefix + components[3]] else { throw ContentError.invalid }
@@ -199,6 +205,32 @@ enum CloudProjection {
         }
         return received
     }
+
+    private static func validatedStudyPrefix(in replica: Replica) throws -> String {
+        let initialPrefix = "study/initial/"
+        guard let reset = replica.entries[epochKey] else {
+            guard !replica.entries.keys.contains(where: { $0.hasPrefix("study/") && !$0.hasPrefix(initialPrefix) })
+            else { throw ContentError.invalid }
+            return initialPrefix
+        }
+        // A tombstone is not a legacy absence: if merged, it would reset the active epoch to initial.
+        guard reset.key == epochKey, reset.stamp.millis >= 0, reset.stamp.counter >= 0,
+              let epoch: String = try replica.get(epochKey), !epoch.isEmpty, epoch.utf8.count < 512,
+              epoch != "initial", !epoch.contains("/"),
+              epoch.rangeOfCharacter(from: .whitespacesAndNewlines.union(.controlCharacters)) == nil
+        else { throw ContentError.invalid }
+        return "study/\(epoch)/"
+    }
+
+    private static func validatePlanMetadata(_ key: String, category: String, in replica: Replica, planExists: Bool) throws {
+        guard planExists else { throw ContentError.invalid }
+        switch category {
+        case "last": let _: Activity? = try replica.get(key)
+        case "touched": let _: Bool? = try replica.get(key)
+        default: throw ContentError.invalid
+        }
+    }
+
     private static func validatePreference(_ key: String, in replica: Replica) throws {
         guard replica.entries[key]?.value != nil else { return }
         switch key {
