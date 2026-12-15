@@ -981,6 +981,58 @@ final class SyncIntegrationTests: XCTestCase {
         }
     }
 
+    @MainActor func testRejectedSaveReplyDiscardsQueuedSyncButAllowsFreshExplicitSync() async throws {
+        let syncKey = "privateSyncEnabled"
+        let previous = UserDefaults.standard.object(forKey: syncKey)
+        defer { UserDefaults.standard.set(previous, forKey: syncKey) }
+        for wrongKey in [false, true] {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierQueuedSave-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let (store, account, transport, scope) = try await setup(directory)
+            await transport.setRecord(try existingConsentFixtureRecord(for: scope))
+            await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+            let priorBase = try XCTUnwrap(store.loadSyncBase())
+            let initialReads = await transport.loadAttempts
+            let initialWrites = await transport.saveAttempts
+
+            store.set("pref/theme", "dark")
+            await transport.pauseNextSave()
+            let pending = Task { await account.sync() }
+            let sent = await transport.waitForPausedSave()
+            store.set("pref/language", "zh")
+            let local = store.replica.entries
+            await account.sync()
+            let reply = wrongKey
+                ? VersionedRecord(payload: sent.payload, schemaVersion: sent.schemaVersion,
+                                  revision: CloudRevision(scopeID: scope.id, key: "wrong-key", systemFields: sent.revision.systemFields))
+                : VersionedRecord(payload: sent.payload, schemaVersion: sent.schemaVersion + 1, revision: sent.revision)
+            await transport.resumeSave(reply: reply)
+            await pending.value
+
+            let failure: CloudFailure = wrongKey ? .revisionMismatch : .malformedRecord
+            let rejectedReads = await transport.loadAttempts
+            let rejectedWrites = await transport.saveAttempts
+            XCTAssertEqual([rejectedReads, rejectedWrites], [initialReads + 1, initialWrites + 1],
+                           "\(failure) must not drain the queued sync")
+            XCTAssertEqual(try store.loadSyncBase(), priorBase, "\(failure) must not advance the base")
+            XCTAssertEqual(store.replica.entries, local)
+            XCTAssertEqual(store.syncMessage, "Not synced · local changes remain pending")
+            XCTAssertEqual(store.error, failure.localizedDescription)
+
+            await account.sync()
+            let freshReads = await transport.loadAttempts
+            let freshWrites = await transport.saveAttempts
+            let server = await transport.record
+            let saved = try XCTUnwrap(server)
+            let final = try JSONDecoder().decode(Replica.self, from: saved.payload)
+            XCTAssertEqual([freshReads, freshWrites], [rejectedReads + 1, rejectedWrites + 1])
+            XCTAssertEqual(try final.get("pref/theme", as: String.self), "dark")
+            XCTAssertEqual(try final.get("pref/language", as: String.self), "zh")
+            XCTAssertNotEqual(try store.loadSyncBase(), priorBase)
+            XCTAssertTrue(store.syncMessage.hasPrefix("Synced"))
+        }
+    }
+
     @MainActor func testExactSaveReplyRetriesWithARealEditMadeWhileSaving() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierConcurrentSave-\(UUID().uuidString)")
         let syncKey = "privateSyncEnabled"
