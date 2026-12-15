@@ -50,6 +50,7 @@ public final class FrenchPronunciation {
     @ObservationIgnored private let recordingDriver: any RecordingDriver
     private var userVoiceID: String?
     @ObservationIgnored private var activeRequestID: UUID?
+    @ObservationIgnored private var deviceSpeedAwaitingEnqueue: PronunciationSpeedChoice?
     @ObservationIgnored private var utteranceOffset = 0
     @ObservationIgnored private var utteranceLength = 0
 
@@ -105,6 +106,11 @@ public final class FrenchPronunciation {
 
     /// Replaces any active pronunciation; errors are observable in playbackState.
     public func pronounce(_ text: String, speed: PronunciationSpeed = .normal, target: PronunciationTarget? = nil) {
+        pronounce(text, speedChoice: .oneShot(speed), target: target)
+    }
+
+    /// Replaces playback and preserves the request's speed policy until it is handed off.
+    public func pronounce(_ text: String, speedChoice: PronunciationSpeedChoice, target: PronunciationTarget? = nil) {
         stop()
         playbackSource = source(for: text)
         let spokenText = text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -122,7 +128,7 @@ public final class FrenchPronunciation {
             }
         }
         lastText = text
-        lastSpeed = speed
+        lastSpeed = speedChoice.value
         lastTarget = target
         if recording == nil {
             utteranceOffset = (text as NSString).rangeOfCharacter(from: .whitespacesAndNewlines.inverted).location
@@ -132,16 +138,31 @@ public final class FrenchPronunciation {
         activeRequestID = requestID
         playbackState = .preparing
         if let recording {
-            recordingDriver.play(recording, speed: speed, requestID: requestID)
+            recordingDriver.play(recording, speedChoice: speedChoice, requestID: requestID)
         } else if case .ready(let voiceID) = voiceAvailability {
+            deviceSpeedAwaitingEnqueue = speedChoice
             recordingDriver.afterStopping { [weak self] in
-                guard let self, activeRequestID == requestID else { return }
+                guard let self, activeRequestID == requestID, let choice = deviceSpeedAwaitingEnqueue else { return }
+                deviceSpeedAwaitingEnqueue = nil
+                lastSpeed = choice.value
                 do throws(PronunciationError) {
-                    try driver.speak(text: spokenText, voiceID: voiceID, speed: speed, requestID: requestID)
+                    try driver.speak(text: spokenText, voiceID: voiceID, speed: choice.value, requestID: requestID)
                 } catch {
                     fail(error)
                 }
             }
+        }
+    }
+
+    /// Applies an explicit local choice to an eligible preparing request, or retimes a playing recording.
+    public func updateRequestedPlaybackSpeed(_ speed: PronunciationSpeed) {
+        guard let requestID = activeRequestID else { return }
+        if deviceSpeedAwaitingEnqueue != nil {
+            deviceSpeedAwaitingEnqueue?.updateRequested(speed)
+        } else if playbackSource == .humanRecording, playbackState == .preparing {
+            recordingDriver.updatePreparingSpeed(speed, requestID: requestID)
+        } else {
+            updateRecordingSpeed(speed)
         }
     }
 
@@ -159,15 +180,20 @@ public final class FrenchPronunciation {
 
     /// Starts a new replay at the requested speed; does not modify an existing utterance.
     public func replay(speed: PronunciationSpeed) {
+        replay(speedChoice: .oneShot(speed))
+    }
+
+    public func replay(speedChoice: PronunciationSpeedChoice) {
         guard let lastText else {
             fail(.nothingToReplay)
             return
         }
-        pronounce(lastText, speed: speed, target: lastTarget)
+        pronounce(lastText, speedChoice: speedChoice, target: lastTarget)
     }
 
     public func stop() {
         activeRequestID = nil
+        deviceSpeedAwaitingEnqueue = nil
         spokenRange = nil
         driver.stop()
         recordingDriver.stop()
@@ -179,9 +205,11 @@ public final class FrenchPronunciation {
         switch event {
         case .started:
             if playbackState == .preparing { playbackState = .speaking }
-            if playbackSource == .humanRecording, let lastText {
-                spokenRange = NSRange(location: 0, length: lastText.utf16.count)
-            }
+        case .recordingStarted(let speed):
+            guard playbackSource == .humanRecording, playbackState == .preparing, let lastText else { return }
+            lastSpeed = speed
+            spokenRange = NSRange(location: 0, length: lastText.utf16.count)
+            playbackState = .speaking
         case .willSpeak(let range):
             guard playbackSource == .deviceVoice, range.location >= 0, range.location < utteranceLength,
                   range.length > 0, range.length <= utteranceLength - range.location else { return }

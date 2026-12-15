@@ -1284,15 +1284,16 @@ struct SpeechButtons: View {
         let slower = store.requestedSpeed.nextSlower
         return Menu {
             Button {
-                if let slower { play(slower) }
+                if let slower { play(.oneShot(slower)) }
             } label: {
                 Label(slowerTitle(slower), systemImage: "tortoise")
             }
             .disabled(slower == nil)
             .accessibilityHint(slower == nil ? "" : store.t("Doesn't change your speed setting.", "不更改速度设置。"))
             Button {
-                let speed = store.requestedSpeed
-                withReadyAudio { [speech] in speech.replay(speed: speed) }
+                withReadyAudio(speed: .requested(store.requestedSpeed)) { [speech] choice in
+                    speech.replay(speedChoice: choice)
+                }
             } label: {
                 Label(store.t("Replay", "重播"), systemImage: "arrow.counterclockwise")
             }
@@ -1316,23 +1317,26 @@ struct SpeechButtons: View {
         if canStop {
             speechPreparation.stop(speech)
         } else {
-            play(store.requestedSpeed)
+            play(.requested(store.requestedSpeed))
         }
     }
-    private func play(_ speed: PronunciationSpeed) {
-        withReadyAudio { [speech, text, target] in speech.pronounce(text, speed: speed, target: target) }
+    private func play(_ speed: PronunciationSpeedChoice) {
+        withReadyAudio(speed: speed) { [speech, text, target] choice in
+            speech.pronounce(text, speedChoice: choice, target: target)
+        }
     }
-    private func withReadyAudio(_ play: @escaping @MainActor () -> Void) {
+    private func withReadyAudio(speed: PronunciationSpeedChoice,
+                                _ play: @escaping @MainActor (PronunciationSpeedChoice) -> Void) {
         #if os(iOS)
-        speechPreparation.submit(owner: .init(control: playbackControl, scope: target?.scope)) {
+        speechPreparation.submit(owner: .init(control: playbackControl, scope: target?.scope), speed: speed) { speed in
             guard UIApplication.shared.applicationState == .active else { return }
-            play()
+            play(speed)
         } failed: { [store] error in
             guard UIApplication.shared.applicationState == .active else { return }
             store.error = store.t("Audio output could not start. ", "音频输出无法启动。") + error.localizedDescription
         }
         #else
-        play()
+        play(speed)
         #endif
     }
 }
@@ -1353,18 +1357,31 @@ private extension View {
 struct SpeechSpeedPicker: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
+    @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
 
     private var timingHint: String {
         if speech.playbackSource == .humanRecording, speech.playbackState == .speaking {
             return store.t("Changes the speed of the current recording.", "立即更改当前录音的播放速度。")
+        }
+        if speechPreparation.pendingUsesRequestedSpeed {
+            return store.t("Changes the speed of the audio that’s preparing.", "更改正在准备的音频的播放速度。")
+        }
+        if speech.playbackState == .preparing {
+            return store.t("Applies to Listen or Replay if it hasn’t been handed off for playback; otherwise applies next.",
+                           "如果朗读或重播尚未交给播放系统，新速度会在本次生效；否则应用于下一次。")
         }
         return store.t("Applies to the next Listen or Replay.", "应用于下一次朗读或重播。")
     }
 
     var body: some View {
         Picker(selection: Binding(get: { store.requestedSpeed }, set: { speed in
-            store.set("pref/rate", speed.rawValue)
-            if store.requestedSpeed == speed { speech.updateRecordingSpeed(speed) }
+            guard store.setRequestedSpeed(speed) else { return }
+            if speechPreparation.pendingOwner != nil {
+                speechPreparation.updatePendingRequestedSpeed(speed)
+                speech.updateRecordingSpeed(speed)
+            } else {
+                speech.updateRequestedPlaybackSpeed(speed)
+            }
         })) {
             ForEach(PronunciationSpeed.allCases, id: \.self) { speed in
                 Text("\(speed.rawValue.formatted())×").tag(speed)

@@ -3,6 +3,7 @@ import Foundation
 
 enum SpeechEvent: Sendable {
     case started
+    case recordingStarted(PronunciationSpeed)
     case willSpeak(NSRange)
     case recordingSpeedChanged(PronunciationSpeed)
     case recordingFailed(PronunciationError)

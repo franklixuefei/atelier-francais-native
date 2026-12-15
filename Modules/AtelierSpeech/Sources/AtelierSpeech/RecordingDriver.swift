@@ -6,7 +6,8 @@ import os
 @MainActor
 protocol RecordingDriver: AnyObject {
     var onEvent: (@MainActor (UUID, SpeechEvent) -> Void)? { get set }
-    func play(_ recording: Recording, speed: PronunciationSpeed, requestID: UUID)
+    func play(_ recording: Recording, speedChoice: PronunciationSpeedChoice, requestID: UUID)
+    func updatePreparingSpeed(_ speed: PronunciationSpeed, requestID: UUID)
     func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID)
     func stop()
     func afterStopping(_ action: @escaping @MainActor () -> Void)
@@ -20,13 +21,18 @@ protocol RecordingPlayer: AnyObject {
     func stop()
 }
 
+private struct RecordingRequest: Sendable {
+    let id: UUID
+    var preparingSpeed: PronunciationSpeedChoice?
+}
+
 @MainActor
 final class NativeRecordingDriver: RecordingDriver {
     typealias PlayerFactory = @Sendable (Recording, PronunciationSpeed, @escaping @Sendable (Bool) -> Void)
         throws(PronunciationError) -> any RecordingPlayer
 
     var onEvent: (@MainActor (UUID, SpeechEvent) -> Void)?
-    private let requested = OSAllocatedUnfairLock<UUID?>(initialState: nil)
+    private let requested = OSAllocatedUnfairLock<RecordingRequest?>(initialState: nil)
     private let commands: AsyncStream<RecordingCommand>.Continuation
     private var stopping: UUID?
     private var onStopped: (@MainActor () -> Void)?
@@ -52,22 +58,29 @@ final class NativeRecordingDriver: RecordingDriver {
         commands.finish()
     }
 
-    func play(_ recording: Recording, speed: PronunciationSpeed, requestID: UUID) {
+    func play(_ recording: Recording, speedChoice: PronunciationSpeedChoice, requestID: UUID) {
         onStopped = nil
-        requested.withLock { $0 = requestID }
-        commands.yield(.start(recording, speed, requestID))
+        requested.withLock { $0 = RecordingRequest(id: requestID, preparingSpeed: speedChoice) }
+        commands.yield(.start(recording, requestID))
+    }
+
+    func updatePreparingSpeed(_ speed: PronunciationSpeed, requestID: UUID) {
+        requested.withLock { request in
+            guard request?.id == requestID else { return }
+            request?.preparingSpeed?.updateRequested(speed)
+        }
     }
 
     func updateSpeed(_ speed: PronunciationSpeed, requestID: UUID) {
-        guard requested.withLock({ $0 == requestID }) else { return }
+        guard requested.withLock({ $0?.id == requestID }) else { return }
         commands.yield(.retime(speed, requestID))
     }
 
     func stop() {
         onStopped = nil
-        let hadRequest = requested.withLock { id in
-            let pending = id != nil
-            id = nil
+        let hadRequest = requested.withLock { request in
+            let pending = request != nil
+            request = nil
             return pending
         }
         guard hadRequest else { return }
@@ -91,7 +104,7 @@ final class NativeRecordingDriver: RecordingDriver {
             action?()
         case .playback(let id, let event):
             let current = requested.withLock { requested in
-                guard requested == id else { return false }
+                guard requested?.id == id else { return false }
                 switch event {
                 case .finished, .cancelled, .recordingFailed: requested = nil
                 default: break
@@ -119,7 +132,7 @@ final class NativeRecordingDriver: RecordingDriver {
 }
 
 private enum RecordingCommand: Sendable {
-    case start(Recording, PronunciationSpeed, UUID)
+    case start(Recording, UUID)
     case retime(PronunciationSpeed, UUID)
     case stop(UUID)
     case completed(UUID, Bool)
@@ -134,12 +147,12 @@ private actor RecordingWorker {
     private nonisolated let queue = DispatchSerialQueue(label: "AtelierSpeech.recording", qos: .userInitiated)
     nonisolated var unownedExecutor: UnownedSerialExecutor { queue.asUnownedSerialExecutor() }
 
-    private let requested: OSAllocatedUnfairLock<UUID?>
+    private let requested: OSAllocatedUnfairLock<RecordingRequest?>
     private let makePlayer: NativeRecordingDriver.PlayerFactory
     private let commands: AsyncStream<RecordingCommand>.Continuation
     private var active: (id: UUID, player: any RecordingPlayer)?
 
-    init(requested: OSAllocatedUnfairLock<UUID?>, makePlayer: @escaping NativeRecordingDriver.PlayerFactory,
+    init(requested: OSAllocatedUnfairLock<RecordingRequest?>, makePlayer: @escaping NativeRecordingDriver.PlayerFactory,
          commands: AsyncStream<RecordingCommand>.Continuation) {
         self.requested = requested
         self.makePlayer = makePlayer
@@ -149,15 +162,18 @@ private actor RecordingWorker {
     func run(_ stream: AsyncStream<RecordingCommand>, emit: @escaping @MainActor @Sendable (RecordingUpdate) -> Void) async {
         for await command in stream {
             switch command {
-            case .start(let recording, let speed, let id):
-                if let event = start(recording, speed: speed, id: id) {
+            case .start(let recording, let id):
+                if let event = start(recording, id: id) {
                     await emit(.playback(id, event))
                 }
             case .retime(let speed, let id):
                 guard isCurrent(id), let active, active.id == id, active.player.isPlaying else { continue }
+                // Stop can invalidate the request while the native isPlaying read is in flight.
+                guard isCurrent(id) else { continue }
                 let rate = Float(speed.rawValue)
-                guard active.player.rate != rate else { continue }
+                guard active.player.rate != rate, isCurrent(id) else { continue }
                 active.player.rate = rate
+                guard isCurrent(id) else { continue }
                 await emit(.playback(id, .recordingSpeedChanged(speed)))
             case .stop(let token):
                 releasePlayer()
@@ -172,33 +188,47 @@ private actor RecordingWorker {
         releasePlayer()
     }
 
-    private func isCurrent(_ id: UUID) -> Bool { requested.withLock { $0 == id } }
+    private func isCurrent(_ id: UUID) -> Bool { requested.withLock { $0?.id == id } }
 
-    private func start(_ recording: Recording, speed: PronunciationSpeed, id: UUID) -> SpeechEvent? {
+    private func start(_ recording: Recording, id: UUID) -> SpeechEvent? {
         releasePlayer()
-        guard isCurrent(id) else { return nil }
+        guard let initialSpeed = requested.withLock({ $0?.id == id ? $0?.preparingSpeed?.value : nil }) else { return nil }
         let player: any RecordingPlayer
         do {
-            player = try makePlayer(recording, speed) { [commands] succeeded in
+            player = try makePlayer(recording, initialSpeed) { [commands] succeeded in
                 commands.yield(.completed(id, succeeded))
             }
         } catch {
             return .recordingFailed(error)
         }
         guard isCurrent(id) else { return nil }
-        let prepared = player.prepareToPlay()
-        // Stop can invalidate a request during hardware calls without holding the UI on the queue.
-        guard isCurrent(id), prepared else {
+        guard player.prepareToPlay() else {
             player.stop()
             return .recordingFailed(.recordingUnavailable(prompt: recording.prompt))
         }
+        guard isCurrent(id) else { player.stop(); return nil }
+        let currentRate = player.rate
+        // Claim the latest rate after preparation, before issuing the final rate/play calls.
+        // The lock protects only the choice; Stop never waits for a player call.
+        let claimedSpeed = requested.withLock { request -> PronunciationSpeed? in
+            guard request?.id == id, let choice = request?.preparingSpeed else { return nil }
+            request?.preparingSpeed = nil
+            return choice.value
+        }
+        guard let claimedSpeed else { player.stop(); return nil }
+        let rate = Float(claimedSpeed.rawValue)
+        if currentRate != rate {
+            guard isCurrent(id) else { player.stop(); return nil }
+            player.rate = rate
+        }
+        guard isCurrent(id) else { player.stop(); return nil }
         let playing = player.play()
         guard isCurrent(id), playing else {
             player.stop()
             return .recordingFailed(.recordingUnavailable(prompt: recording.prompt))
         }
         active = (id, player)
-        return .started
+        return .recordingStarted(claimedSpeed)
     }
 
     private func releasePlayer() {
