@@ -61,7 +61,7 @@ This is a substantial native port, **not full functional parity or a production-
 - Reader position is paragraph-level, not character-level. Word meaning links cover authored marked targets, not arbitrary French selection.
 - Reset applies only to the profile that opened the confirmation. It hides the previous study epoch while keeping saved words, preferences and local history. Cloud sync sends progress from the active epoch only and still reads legacy records containing only initial progress without a reset marker. Reset is **not data erasure** and does not delete copies already held elsewhere. Erase-all-data, cloud deletion, backup restore/import and account-profile migration UI are not implemented.
 - Normal learner controls are EN/简体中文; system/cloud error messages and some diagnostic/import text remain English. App Store assets, privacy submission, production signing, VoiceOver audit, Dynamic Type matrix and older-OS testing are outstanding.
-- In CloudDebug only, sync is foreground, debounced after edits and manually refreshable; no push subscription/background CloudKit refresh.
+- In CloudDebug only, sync is foreground, debounced after edits and manually refreshable; no push subscription/background CloudKit refresh. Turning sync off withdraws the saved choice even while iCloud verification is unavailable. Turning it on requires verifying the same Apple/iCloud pair again. Sync stays off during that check, and Settings lets you cancel the request. Signing out turns off saved sync even if removing the stored sign-in fails; in that case the app reports the failure and leaves sign-in intact. This does not undo a write already submitted to iCloud or bind saved consent to a particular enrollment.
 
 ## Checks
 

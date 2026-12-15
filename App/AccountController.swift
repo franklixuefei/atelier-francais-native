@@ -11,6 +11,7 @@ final class AccountController: ObservableObject {
     @Published private(set) var signedIn = false
     @Published private(set) var enabled = false
     @Published private(set) var ready = false
+    @Published private var pendingSyncOptIn: SyncPreferenceControl?
     private let provider = AppleIdentityProvider()
     private var identity: AppleIdentity?
     private var client: AtelierCloudClient?
@@ -18,6 +19,7 @@ final class AccountController: ObservableObject {
     private weak var store: StudyStore?
     private var pending: Task<Void, Never>?
     private var verificationGeneration = UUID()
+    private var syncPreferenceGeneration = UUID()
     private var queuedSync: UUID?
     private var syncOperation: Task<Void, Never>?
     private var networkObservation: Task<Void, Never>?
@@ -29,6 +31,17 @@ final class AccountController: ObservableObject {
     private let loadSavedIdentity: () throws -> String?
     private let clearSavedIdentity: () throws -> Void
     private let now: () -> ContinuousClock.Instant
+    private static let syncPreferenceKey = "privateSyncEnabled"
+
+    struct SyncPreferenceControl: Equatable {
+        fileprivate let decision: UUID
+        fileprivate let profile: UUID?
+    }
+
+    enum SyncSettingsPresentation: Equatable {
+        case preference(isOn: Bool, isAvailable: Bool, control: SyncPreferenceControl)
+        case verifying(cancelID: UUID)
+    }
 
     private enum ReconnectAction {
         case sync
@@ -68,7 +81,7 @@ final class AccountController: ObservableObject {
         do {
             if identity == nil, let user = try loadSavedIdentity() { identity = try AppleIdentity(userID: user) }
             signedIn = identity != nil
-            enabled = UserDefaults.standard.bool(forKey: "privateSyncEnabled")
+            enabled = UserDefaults.standard.bool(forKey: Self.syncPreferenceKey)
             // A fresh guest can see the guide before CloudKit verification completes.
             if !signedIn { onGuestReady() }
             // This constructor is intentionally never reached in the local-only build.
@@ -93,18 +106,83 @@ final class AccountController: ObservableObject {
             await refresh()
         } catch { store?.error = error.localizedDescription }
     }
-    func setEnabled(_ value: Bool) async {
-        enabled = value
-        UserDefaults.standard.set(value, forKey: "privateSyncEnabled")
-        if value { await refresh() }
-        else {
-            pending?.cancel()
-            syncOperation?.cancel()
-            reconnectRetry = nil
-            store?.syncMessage = "Sync paused · work is saved in this local profile"
+    var syncPreferenceControl: SyncPreferenceControl {
+        SyncPreferenceControl(decision: syncPreferenceGeneration, profile: store?.generation)
+    }
+
+    var canEnableSync: Bool {
+        guard ready, signedIn, let scope = cloudScope else { return false }
+        return store?.scope == scope.id
+    }
+
+    var syncSettingsPresentation: SyncSettingsPresentation {
+        let control = syncPreferenceControl
+        if pendingSyncOptIn == control {
+            return .verifying(cancelID: control.decision)
+        }
+        return .preference(isOn: enabled, isAvailable: enabled || canEnableSync, control: control)
+    }
+
+    @discardableResult
+    func setEnabled(_ value: Bool, from control: SyncPreferenceControl) -> Task<Void, Never>? {
+        guard configured, let store, control.decision == syncPreferenceGeneration else { return nil }
+        if !value {
+            // Withdrawal belongs to the saved decision, even if verification has fallen back to guest.
+            revokeSavedSyncDecision()
+            return nil
+        }
+        guard control.profile == store.generation, pendingSyncOptIn != control,
+              !enabled, canEnableSync, let scope = cloudScope else { return nil }
+        syncPreferenceGeneration = UUID()
+        let request = syncPreferenceControl
+        pendingSyncOptIn = request
+        return Task { [weak self] in
+            guard let self else { return }
+            defer {
+                if self.pendingSyncOptIn == request { self.discardPendingOptIn() }
+            }
+            guard self.canApplyOptIn(request, scope: scope) else { return }
+            await self.verifyAccounts()
+            guard self.canApplyOptIn(request, scope: scope) else { return }
+            UserDefaults.standard.set(true, forKey: Self.syncPreferenceKey)
+            self.enabled = true
+            self.pendingSyncOptIn = nil
+            await self.sync()
         }
     }
+
+    func cancelSyncOptIn(_ requestID: UUID) {
+        guard let request = pendingSyncOptIn, request.decision == requestID, request == syncPreferenceControl else { return }
+        discardPendingOptIn()
+    }
+
+    private func discardPendingOptIn() {
+        guard pendingSyncOptIn != nil else { return }
+        syncPreferenceGeneration = UUID()
+        pendingSyncOptIn = nil
+    }
+
+    private func canApplyOptIn(_ request: SyncPreferenceControl, scope: CloudScope) -> Bool {
+        !Task.isCancelled && !enabled && pendingSyncOptIn == request && request == syncPreferenceControl
+            && canEnableSync && cloudScope == scope
+    }
+
+    private func revokeSavedSyncDecision() {
+        syncPreferenceGeneration = UUID()
+        pendingSyncOptIn = nil
+        UserDefaults.standard.removeObject(forKey: Self.syncPreferenceKey)
+        enabled = false
+        pending?.cancel()
+        pending = nil
+        syncOperation?.cancel()
+        queuedSync = nil
+        reconnectRetry = nil
+        store?.syncMessage = "Sync paused · work is saved in this local profile"
+    }
+
     func signOut() async {
+        verificationGeneration = UUID()
+        revokeSavedSyncDecision()
         do {
             try clearSavedIdentity()
             identity = nil
@@ -115,6 +193,7 @@ final class AccountController: ObservableObject {
         } catch { store?.error = error.localizedDescription }
     }
     func invalidate() async {
+        discardPendingOptIn()
         verificationGeneration = UUID()
         pending?.cancel()
         syncOperation?.cancel()
@@ -130,6 +209,11 @@ final class AccountController: ObservableObject {
         await refresh()
     }
     func refresh(reconnecting expectedScope: CloudScope? = nil) async {
+        discardPendingOptIn()
+        await verifyAccounts(reconnecting: expectedScope)
+    }
+
+    private func verifyAccounts(reconnecting expectedScope: CloudScope? = nil) async {
         guard let client, let store else { return }
         let previousScope = cloudScope.flatMap { $0.id == store.scope ? $0 : nil }
         if previousScope != nil, waitingForNetworkRetry(store) { return }
@@ -262,11 +346,13 @@ final class AccountController: ObservableObject {
 
     func schedule() {
         guard enabled, ready, store?.syncing == false else { return }
+        let decision = syncPreferenceGeneration
         pending?.cancel()
         pending = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) }
             catch { return }
-            await self?.sync()
+            guard !Task.isCancelled, let self, self.syncPreferenceGeneration == decision else { return }
+            await self.sync()
         }
     }
     func sync() async {
@@ -437,13 +523,25 @@ struct AccountSettingsView: View {
                         Task { await account.signIn(result) }
                     }).frame(height: 44)
                 }
-                Toggle(store.t("Sync this profile with private iCloud", "使用私有 iCloud 同步此档案"), isOn: Binding(get: { account.enabled }, set: { value in
-                    Task { await account.setEnabled(value) }
-                })).disabled(!account.signedIn)
-                Button(store.t("Sync now", "立即同步")) { Task { await account.refresh() } }
-                    .disabled(!account.enabled || store.syncing)
-                if store.syncing { ProgressView() }
-                Text(store.syncMessage).font(.footnote)
+                switch account.syncSettingsPresentation {
+                case .verifying(let cancelID):
+                    ProgressView(store.t("Checking accounts. Sync is still off.", "正在验证账户。同步尚未开启。"))
+                        .accessibilityIdentifier("sync.opt-in.verifying")
+                    Button(store.t("Cancel enabling sync", "取消开启同步")) {
+                        account.cancelSyncOptIn(cancelID)
+                    }
+                    .accessibilityIdentifier("sync.opt-in.cancel")
+                case .preference(let isOn, let isAvailable, let control):
+                    Toggle(store.t("Sync this profile with private iCloud", "使用私有 iCloud 同步此档案"), isOn: Binding(get: { isOn }, set: { value in
+                        account.setEnabled(value, from: control)
+                    }))
+                    .accessibilityIdentifier("sync.preference")
+                    .disabled(!isAvailable)
+                    Button(store.t("Sync now", "立即同步")) { Task { await account.refresh() } }
+                        .disabled(!isOn || store.syncing)
+                    if store.syncing { ProgressView() }
+                    Text(store.syncMessage).font(.footnote)
+                }
             }
         }
     }
