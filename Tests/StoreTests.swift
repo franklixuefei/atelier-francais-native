@@ -2,6 +2,62 @@ import XCTest
 @testable import AtelierCore
 
 final class StoreTests: XCTestCase {
+    @MainActor func testGuestLessonPreviewTracksThePersistedNextChoiceWithoutChangingToday() async throws {
+        let suite = "AtelierGuestNextLesson-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        var date = try XCTUnwrap(Calendar.current.date(from: DateComponents(year: 2026, month: 6, day: 10, hour: 12)))
+        let store = StudyStore(directory: directory, defaults: defaults, now: { date })
+        let account = AccountController(configured: false, defaults: defaults)
+        await account.attach(store)
+        let today = try XCTUnwrap(store.plan)
+        let word = try XCTUnwrap(today.words.first)
+        store.review(word)
+        let path = try XCTUnwrap(store.availablePaths.first { $0.id == today.pathID })
+        let candidates = path.lessons.filter { $0 != today.lesson.id }
+        let first = try XCTUnwrap(store.availableLessons.first { $0.id == candidates.first })
+        let second = try XCTUnwrap(store.availableLessons.first { $0.id == candidates.last })
+        func control(_ lesson: Lesson) throws -> AccountController.NextLessonStartControl {
+            try account.nextLessonStartControl(path: path, lesson: lesson, for: store)
+        }
+
+        XCTAssertFalse(try control(first).isScheduled)
+        account.startNextLesson(from: try control(first), for: store)
+        XCTAssertTrue(try control(first).isScheduled)
+        XCTAssertFalse(try control(second).isScheduled)
+
+        let file = directory.appendingPathComponent("\(StudyStore.digest("guest")).json")
+        let backup = directory.appendingPathComponent("saved-guest.json")
+        try FileManager.default.moveItem(at: file, to: backup)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        account.startNextLesson(from: try control(second), for: store)
+        XCTAssertNotNil(store.error)
+        XCTAssertTrue(try control(first).isScheduled)
+        XCTAssertFalse(try control(second).isScheduled)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: backup, to: file)
+
+        account.startNextLesson(from: try control(second), for: store)
+        XCTAssertTrue(try control(second).isScheduled)
+        XCTAssertFalse(try control(first).isScheduled)
+        XCTAssertEqual(store.plan, today)
+        XCTAssertTrue(store.isReviewed(word))
+        let expired = try control(first)
+        let unchanged = store.replica.entries
+        date = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: date))
+        store.error = nil
+        account.startNextLesson(from: expired, for: store)
+        XCTAssertNotNil(store.error)
+        XCTAssertEqual(store.replica.entries, unchanged)
+        let reopened = StudyStore(directory: directory, defaults: defaults, now: { date })
+        XCTAssertEqual(reopened.plan?.lesson, second)
+        XCTAssertFalse(try reopened.isNextLessonScheduled(path: path, lesson: second))
+    }
+
     @MainActor func testSharedAssignmentCheckpointsIgnoreReferenceAndOptionalPractice() throws {
         let suite = "AtelierAssignments-\(UUID().uuidString)"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)

@@ -1588,6 +1588,7 @@ extension AccountController {
         fileprivate let path: LearningPath
         fileprivate let lesson: Lesson
         fileprivate let choices: StudyStore.AppleNextChoices?
+        let isScheduled: Bool
 
         var needsResolution: Bool { (choices?.options.count ?? 0) > 1 }
     }
@@ -1602,7 +1603,8 @@ extension AccountController {
         if shared && enabled && !canEnableSync { throw StudyStore.AppleNextChoiceError.stale }
         let choices = shared && enabled ? try appleNextChoiceControl(for: store)?.choices : nil
         return NextLessonStartControl(consent: syncPreferenceControl, context: store.nextLessonContext,
-                                      path: path, lesson: lesson, choices: choices)
+                                      path: path, lesson: lesson, choices: choices,
+                                      isScheduled: try store.isNextLessonScheduled(path: path, lesson: lesson))
     }
 
     func startNextLesson(from control: NextLessonStartControl, for store: StudyStore) {
@@ -1615,7 +1617,7 @@ extension AccountController {
             let current = try nextLessonStartControl(path: path, lesson: control.lesson, for: store)
             guard current.choices?.observed == control.choices?.observed else { throw StudyStore.AppleNextChoiceError.stale }
             guard !current.needsResolution else { throw StudyStore.AppleNextChoiceError.resolveFirst }
-            store.start(path: path, at: control.lesson.id, today: false)
+            guard !current.isScheduled, store.start(path: path, at: control.lesson.id, today: false) else { return }
             if enabled && canEnableSync && store.usesAppleCourseRecord && store.isBundledPath(path.id) { schedule() }
         } catch { store.reportAppleNextChoice(error) }
     }
