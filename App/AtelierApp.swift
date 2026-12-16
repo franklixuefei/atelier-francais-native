@@ -382,7 +382,9 @@ struct RootView: View {
             if new == .active {
                 speech.refreshVoices()
                 refreshStudyDay(force: true)
+                #if os(iOS)
                 Task { await account.refresh() }
+                #endif
             } else { speechPreparation.stop(speech) }
         }
         .onAppear {

@@ -1,6 +1,9 @@
 import CloudKit
 import XCTest
 import os
+#if os(macOS)
+import AppKit
+#endif
 @testable import AtelierCore
 @testable import AtelierCloud
 
@@ -58,25 +61,26 @@ private final class ConsentRemovalFailingDefaults: UserDefaults, @unchecked Send
 @MainActor
 private final class ICloudFixture {
     let root = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierICloudAccount-\(UUID())")
-    let transport = FakePrivateStore()
+    let transport: FakePrivateStore
     let notifications = NotificationCenter()
     private let deliveries = OSAllocatedUnfairLock(initialState: [AccountController.AccountEventDelivery]())
     let scope: CloudScope
     let defaults: UserDefaults
     let store: StudyStore
     private let syncKey = "privateSyncConsentScopeID"
-    init() throws {
+    init(transport: FakePrivateStore = FakePrivateStore(), now: @escaping () -> Date = Date.init) throws {
+        self.transport = transport
         scope = CloudScope(iCloudAccountID: "test-icloud", storeID: AccountController.storeID)
         defaults = try XCTUnwrap(UserDefaults(suiteName: root.lastPathComponent))
-        store = StudyStore(directory: root, defaults: defaults)
+        store = StudyStore(directory: root, defaults: defaults, now: now)
         defaults.set("old-pair-preference", forKey: syncKey)
     }
 
-    func makeAccount() -> AccountController {
+    func makeAccount(now: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now }) -> AccountController {
         let deliveries = self.deliveries
         return lifecycleController(transport, defaults: defaults, notifications: notifications, dispatchAccountEvent: { delivery in
             deliveries.withLock { $0.append(delivery) }
-        })
+        }, now: now)
     }
 
     func postICloudChange() async -> Int {
@@ -84,6 +88,13 @@ private final class ICloudFixture {
         await Task.detached { center.post(name: CloudKitRecordStore.accountChangedNotification, object: nil) }.value
         return await deliverNotifications()
     }
+
+    #if os(macOS)
+    func activateApplication() async -> Int {
+        notifications.post(name: NSApplication.didBecomeActiveNotification, object: nil)
+        return await deliverNotifications()
+    }
+    #endif
 
     func deliverNotifications() async -> Int {
         let pending = deliveries.withLock { deliveries in
@@ -137,6 +148,7 @@ private actor FakePrivateStore: PrivateCloudRecordStore, LearnerRecordStore {
     private var archiveRead = 0
     private var ignoresWriteCancellation = false
     private var iCloud: ICloudAccountState = .available(accountID: "test-icloud")
+    private(set) var accountChecks = 0
     private var accountFailure: CloudFailure?
     private var accountChecksBeforePause: Int?
     private var pausedAccountCheck: CheckedContinuation<Void, Never>?
@@ -152,6 +164,7 @@ private actor FakePrivateStore: PrivateCloudRecordStore, LearnerRecordStore {
     private(set) var lastConditionalConflict: (revision: CloudRevision, server: VersionedRecord)?
 
     func accountState() async throws -> ICloudAccountState {
+        accountChecks += 1
         let state = iCloud
         let failure = accountFailure
         if let remaining = accountChecksBeforePause {
@@ -470,6 +483,314 @@ final class SyncIntegrationTests: XCTestCase {
         }
         return review
     }
+
+    #if os(macOS)
+    @MainActor func testMacActivationRecoversUnreadyConsentAndReceivesPeerEdit() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let (source, sender) = try f.install()
+        await f.optIn(source, sender)
+        let plan = try XCTUnwrap(source.plan)
+        XCTAssertTrue(source.setRequestedSpeed(.moderatelyFast))
+        for word in plan.words.prefix(2) { source.review(word) }
+        await sender.sync()
+
+        let mac = try ICloudFixture(transport: f.transport, now: { f.date })
+        defer { mac.cleanup() }
+        var clock = ContinuousClock().now
+        let receiver = mac.makeAccount(now: { clock })
+        let store = mac.store
+        await receiver.attach(store)
+        await discoverAndJoin(receiver)
+        receiver.networkAvailabilityChanged(true)
+        let receivedPlan = try XCTUnwrap(store.plan)
+        XCTAssertEqual(store.rate, 1.25)
+        let profile = store.scope
+
+        await f.transport.setICloud(.temporarilyUnavailable)
+        await receiver.refresh()
+        XCTAssertTrue(receiver.enabled)
+        XCTAssertFalse(receiver.ready)
+        XCTAssertEqual(receiver.iCloudStatus, store.t("iCloud is temporarily unavailable", "iCloud 暂时不可用"))
+
+        await f.transport.setICloud(.available(accountID: "test-icloud"))
+        XCTAssertTrue(source.setRequestedSpeed(.normal))
+        await sender.sync()
+        let record = await f.transport.record
+        XCTAssertEqual(try CourseRecordPayload.decode(XCTUnwrap(record).payload).get("pref/rate", as: Double.self), 1)
+        _ = await mac.activateApplication()
+        XCTAssertTrue(receiver.ready)
+        XCTAssertTrue(receiver.enabled)
+        XCTAssertEqual(store.scope, profile)
+        XCTAssertEqual(store.rate, 1)
+        XCTAssertEqual(store.plan, receivedPlan)
+        XCTAssertEqual(store.nextWordIndex(in: receivedPlan), 2)
+        XCTAssertNil(store.error)
+
+        await f.transport.setAccountFailure(.recoverable(.network, retryAfter: 12))
+        await receiver.refresh()
+        XCTAssertFalse(receiver.ready)
+        XCTAssertTrue(receiver.enabled)
+        await f.transport.setAccountFailure(nil)
+        await f.transport.setICloud(.available(accountID: "different-test-icloud"))
+        let checks = await f.transport.accountChecks
+        let ledger = await f.transport.lifecycleCounts()
+        _ = await mac.activateApplication()
+        let delayedChecks = await f.transport.accountChecks
+        XCTAssertEqual(delayedChecks, checks, "Activation must respect the unexpired retry delay")
+        XCTAssertTrue(receiver.enabled)
+        clock = clock.advanced(by: .seconds(12))
+        _ = await mac.activateApplication()
+        let afterMismatch = await f.transport.lifecycleCounts()
+        XCTAssertEqual(afterMismatch, ledger, "A different account must not read or write the learner record")
+        XCTAssertFalse(receiver.enabled)
+        XCTAssertEqual(store.scope, "guest")
+        XCTAssertEqual(store.rate, 1)
+    }
+
+    @MainActor func testMacActivationDoesNotCompeteWithAttachAndCanRecoverGuestAvailability() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        let account = mac.makeAccount()
+        await mac.transport.setICloud(.temporarilyUnavailable)
+        await mac.transport.pauseAccountCheck()
+        let attaching = Task { await account.attach(mac.store) }
+        await mac.transport.waitForPausedAccountCheck()
+        let whileAttaching = await mac.transport.accountChecks
+        _ = await mac.activateApplication()
+        let afterActivation = await mac.transport.accountChecks
+        XCTAssertEqual(afterActivation, whileAttaching)
+        await mac.transport.resumeAccountCheck()
+        await attaching.value
+        XCTAssertFalse(account.ready)
+        XCTAssertFalse(account.enabled)
+
+        let before = await mac.transport.lifecycleCounts()
+        await mac.transport.setICloud(.available(accountID: "test-icloud"))
+        _ = await mac.activateApplication()
+        let after = await mac.transport.lifecycleCounts()
+        XCTAssertEqual(after, before, "Availability recovery cannot read or write a learner record while off")
+        XCTAssertTrue(account.ready)
+        XCTAssertTrue(account.canEnableSync)
+        XCTAssertFalse(account.enabled)
+        XCTAssertEqual(mac.store.scope, "guest")
+        XCTAssertNil(account.learnerAction)
+        XCTAssertNil(mac.store.error)
+    }
+
+    @MainActor func testMacActivationReceivesPeerSpeedWithoutASceneChangeOrReplacingToday() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let (source, sender) = try f.install()
+        await f.optIn(source, sender)
+        let plan = try XCTUnwrap(source.plan)
+        XCTAssertGreaterThan(plan.words.count, 2)
+        XCTAssertTrue(source.setRequestedSpeed(.moderatelyFast))
+        for word in plan.words.prefix(2) { source.review(word) }
+        await sender.sync()
+
+        let mac = try ICloudFixture(transport: f.transport, now: { f.date })
+        defer { mac.cleanup() }
+        let receiver = mac.makeAccount()
+        // Settings and any number of study windows all attach the same controller.
+        await receiver.attach(mac.store)
+        await receiver.attach(mac.store)
+        await discoverAndJoin(receiver)
+        XCTAssertTrue(receiver.enabled)
+        let receivedPlan = try XCTUnwrap(mac.store.plan)
+        XCTAssertEqual(receivedPlan.id, plan.id)
+        XCTAssertEqual(mac.store.requestedSpeed, .moderatelyFast)
+        XCTAssertEqual(mac.store.nextWordIndex(in: receivedPlan), 2)
+        let hold = try mac.store.appleRejoinHold()
+
+        XCTAssertTrue(source.setRequestedSpeed(.normal))
+        await sender.sync()
+        let record = await f.transport.record
+        let wire = try CourseRecordPayload.decode(XCTUnwrap(record).payload)
+        XCTAssertEqual(try wire.get("pref/rate", as: Double.self), 1)
+        XCTAssertEqual(mac.store.rate, 1.25, "An already-active scene alone does not pull the peer edit")
+        let reads = await f.transport.loadAttempts
+        let writes = await f.transport.saveAttempts
+
+        let observers = await mac.activateApplication()
+        let afterReads = await f.transport.loadAttempts
+        let afterWrites = await f.transport.saveAttempts
+        XCTAssertEqual(observers, 1, "Multiple attachments share one process-level observer")
+        XCTAssertEqual(afterReads, reads + 1)
+        XCTAssertEqual(afterWrites, writes)
+        XCTAssertEqual(mac.store.requestedSpeed, .normal)
+        XCTAssertEqual(mac.store.plan, receivedPlan)
+        XCTAssertEqual(receivedPlan.words.filter(mac.store.isReviewed), Array(plan.words.prefix(2)))
+        XCTAssertEqual(mac.store.nextWordIndex(in: receivedPlan), 2)
+        XCTAssertEqual(try mac.store.appleRejoinHold(), hold)
+        XCTAssertNil(mac.store.error)
+    }
+
+    @MainActor func testMacActivationIsInertWhileOffOrConfirmingJoinAndAfterWithdrawal() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        await account.attach(mac.store)
+        let before = await mac.transport.lifecycleCounts()
+        _ = await mac.activateApplication()
+        let off = await mac.transport.lifecycleCounts()
+        XCTAssertEqual(off, before)
+        XCTAssertFalse(account.enabled)
+
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        let offer = try XCTUnwrap(account.learnerAction)
+        XCTAssertEqual(offer.action, .join)
+        let presented = await mac.transport.lifecycleCounts()
+        _ = await mac.activateApplication()
+        XCTAssertEqual(account.learnerAction, offer)
+        let afterOffer = await mac.transport.lifecycleCounts()
+        XCTAssertEqual(afterOffer, presented)
+
+        await mac.transport.pauseAccountCheck()
+        let joining = try XCTUnwrap(account.confirmLearnerAction(offer))
+        await mac.transport.waitForPausedAccountCheck()
+        _ = await mac.activateApplication()
+        XCTAssertFalse(account.enabled)
+        await mac.transport.resumeAccountCheck()
+        await joining.value
+        XCTAssertTrue(account.enabled)
+        XCTAssertNil(mac.store.error)
+
+        let activeProfile = mac.store.scope
+        account.setEnabled(false, from: account.syncPreferenceControl)
+        XCTAssertTrue(mac.store.setRequestedSpeed(.moderatelyFast))
+        let afterWithdrawal = await mac.transport.lifecycleCounts()
+        _ = await mac.activateApplication()
+        let afterReturn = await mac.transport.lifecycleCounts()
+        XCTAssertEqual(afterReturn, afterWithdrawal)
+        XCTAssertFalse(account.enabled)
+        XCTAssertEqual(mac.store.scope, activeProfile)
+        XCTAssertEqual(mac.store.requestedSpeed, .moderatelyFast)
+        let record = await mac.transport.record
+        XCTAssertNil(try CourseRecordPayload.decode(XCTUnwrap(record).payload).get("pref/rate", as: Double.self))
+
+        let relaunched = try ICloudFixture(transport: mac.transport)
+        defer { relaunched.cleanup() }
+        let restarted = relaunched.makeAccount()
+        let restoredStore = StudyStore(directory: mac.root, defaults: mac.defaults)
+        await restarted.attach(restoredStore)
+        _ = await relaunched.activateApplication()
+        let afterRestart = await mac.transport.lifecycleCounts()
+        XCTAssertEqual(afterRestart, afterWithdrawal)
+        XCTAssertFalse(restarted.enabled)
+        XCTAssertEqual(restoredStore.scope, "guest")
+    }
+
+    @MainActor func testMacActivationPreservesExactSetupAndCanceledJoinStaysOff() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        await account.attach(mac.store)
+
+        func assertActivationIsInert(for setup: AccountController.SyncSetupPresentation?) async {
+            let checks = await mac.transport.accountChecks
+            let requests = await mac.transport.lifecycleCounts()
+            let deliveries = await mac.activateApplication()
+            let afterChecks = await mac.transport.accountChecks
+            let afterRequests = await mac.transport.lifecycleCounts()
+            XCTAssertEqual(deliveries, 1)
+            XCTAssertEqual(afterChecks, checks)
+            XCTAssertEqual(afterRequests, requests)
+            XCTAssertEqual(account.syncSetupPresentation, setup)
+            XCTAssertFalse(account.enabled)
+        }
+
+        await mac.transport.pauseAccountCheck()
+        let discovery = try XCTUnwrap(account.setEnabled(true, from: account.syncPreferenceControl))
+        let checking = try XCTUnwrap(account.syncSetupPresentation)
+        await mac.transport.waitForPausedAccountCheck()
+        await assertActivationIsInert(for: checking)
+        await mac.transport.resumeAccountCheck()
+        await discovery.value
+
+        let offer = try XCTUnwrap(account.syncSetupPresentation)
+        let join = try XCTUnwrap(account.learnerAction)
+        XCTAssertEqual(offer.id, checking.id)
+        XCTAssertEqual(offer.step, .confirmation(join))
+        XCTAssertEqual(join.action, .join)
+        await assertActivationIsInert(for: offer)
+
+        await mac.transport.pauseAccountCheck()
+        let joining = try XCTUnwrap(account.confirmLearnerAction(join))
+        let pendingJoin = try XCTUnwrap(account.syncSetupPresentation)
+        XCTAssertEqual(pendingJoin.id, offer.id)
+        await mac.transport.waitForPausedAccountCheck()
+        await assertActivationIsInert(for: pendingJoin)
+        account.cancelSyncSetup(pendingJoin)
+        XCTAssertNil(account.syncSetupPresentation)
+        await mac.transport.resumeAccountCheck()
+        await joining.value
+
+        XCTAssertNil(account.learnerAction)
+        XCTAssertNil(account.confirmLearnerAction(join), "A stale Join cannot reauthorize canceled setup.")
+        XCTAssertEqual(mac.store.scope, "guest")
+        let writes = await mac.transport.saveAttempts
+        let updates = await mac.transport.learnerUpdates
+        XCTAssertEqual(writes, 0)
+        XCTAssertEqual(updates, 0)
+        await assertActivationIsInert(for: nil)
+    }
+
+    @MainActor func testMacActivationDoesNotQueueDuringSyncOrDisplaceResetAndShareReviews() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        let store = mac.store
+        await account.attach(store)
+        await discoverAndJoin(account)
+        XCTAssertTrue(account.enabled)
+
+        let initialReads = await mac.transport.loadAttempts
+        await mac.transport.pauseAccountCheck()
+        let running = Task { await account.sync() }
+        await mac.transport.waitForPausedAccountCheck()
+        XCTAssertTrue(store.syncing)
+        _ = await mac.activateApplication()
+        XCTAssertTrue(store.syncing)
+        await mac.transport.resumeAccountCheck()
+        await running.value
+        let settledReads = await mac.transport.loadAttempts
+        XCTAssertEqual(settledReads, initialReads + 1, "Activation must not queue a second read")
+        XCTAssertNil(store.error)
+
+        await account.reviewSharedReset()?.value
+        let reset = try XCTUnwrap(account.progressResetControl)
+        let resetReads = await mac.transport.loadAttempts
+        _ = await mac.activateApplication()
+        let afterResetOffer = await mac.transport.loadAttempts
+        XCTAssertEqual(afterResetOffer, resetReads)
+        XCTAssertEqual(account.progressResetControl, reset)
+        account.dismissProgressReset(reset)
+
+        account.setEnabled(false, from: account.syncPreferenceControl)
+        XCTAssertTrue(store.setRequestedSpeed(.moderatelyFast))
+        await discoverAndJoin(account)
+        let review = try await reviewShare(account) { $0.title == store.t("Playback speed", "朗读速度") }
+        let shareReads = await mac.transport.loadAttempts
+        let writes = await mac.transport.saveAttempts
+        _ = await mac.activateApplication()
+        let afterShareOffer = await mac.transport.loadAttempts
+        let afterWrites = await mac.transport.saveAttempts
+        XCTAssertEqual(afterShareOffer, shareReads)
+        XCTAssertEqual(afterWrites, writes)
+        guard case .review(let current) = account.earlierShare.stage else {
+            return XCTFail("Activation displaced the Share confirmation")
+        }
+        XCTAssertEqual(current.id, review.id)
+        XCTAssertEqual(store.requestedSpeed, .moderatelyFast)
+        XCTAssertNil(store.error)
+    }
+    #endif
 
     @MainActor func testEarlierShareControllerPublishesOnlySelectedRowsAndDeclineOrStaleCannotWrite() async throws {
         let f = AppleCourseFixture()
@@ -1514,13 +1835,23 @@ final class SyncIntegrationTests: XCTestCase {
         await sender.refresh()
         var counts = await f.transport.lifecycleCounts()
         XCTAssertEqual(counts, [0, 0, 0, 0, 0])
-        await sender.setEnabled(true, from: sender.syncPreferenceControl)?.value
+        let discovery = try XCTUnwrap(sender.setEnabled(true, from: sender.syncPreferenceControl))
+        let checking = try XCTUnwrap(sender.syncSetupPresentation)
+        guard case .checking(_, nil) = checking.step else { return XCTFail("Setup should show the check while sync is off") }
+        await discovery.value
         let prepare = try XCTUnwrap(sender.learnerAction)
+        let prepareSheet = try XCTUnwrap(sender.syncSetupPresentation)
+        XCTAssertEqual(prepareSheet.id, checking.id)
+        XCTAssertEqual(prepareSheet.step, .confirmation(prepare))
         XCTAssertEqual(prepare.action, .prepare)
         XCTAssertFalse(sender.enabled)
         counts = await f.transport.lifecycleCounts()
         XCTAssertEqual(counts, [1, 0, 0, 0, 0])
-        await sender.confirmLearnerAction(prepare)?.value
+        let preparation = try XCTUnwrap(sender.confirmLearnerAction(prepare))
+        let preparing = try XCTUnwrap(sender.syncSetupPresentation)
+        XCTAssertEqual(preparing.id, prepareSheet.id)
+        guard case .checking(_, .prepare) = preparing.step else { return XCTFail("Preparation should stay in the setup sheet") }
+        await preparation.value
         XCTAssertNil(sender.confirmLearnerAction(prepare))
         let prepared = await f.transport.learnerSnapshot
         let blank = try XCTUnwrap(prepared)
@@ -1528,9 +1859,29 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(Set(blank.revision.presentKeys), LearnerRecordField.blankKeys)
         XCTAssertFalse(sender.enabled)
         let activate = try XCTUnwrap(sender.learnerAction)
+        let startSheet = try XCTUnwrap(sender.syncSetupPresentation)
+        XCTAssertEqual(startSheet.id, prepareSheet.id)
+        XCTAssertNotEqual(startSheet.stepID, prepareSheet.stepID)
+        XCTAssertEqual(startSheet.step, .confirmation(activate))
+        sender.cancelSyncSetup(prepareSheet)
+        sender.cancelSyncSetup(preparing)
+        XCTAssertEqual(sender.syncSetupPresentation, startSheet)
         XCTAssertEqual(activate.action, .activate)
-        await sender.confirmLearnerAction(activate)?.value
+        sender.cancelSyncSetup(startSheet)
+        XCTAssertNil(sender.syncSetupPresentation)
+        XCTAssertNil(sender.confirmLearnerAction(activate))
+        let stillBlank = await f.transport.learnerSnapshot
+        XCTAssertEqual(stillBlank, blank, "Cancelling Start Sync must leave the prepared record untouched")
+        await sender.setEnabled(true, from: sender.syncPreferenceControl)?.value
+        let reopened = try XCTUnwrap(sender.syncSetupPresentation)
+        let freshActivate = try XCTUnwrap(sender.learnerAction)
+        XCTAssertNotEqual(reopened.id, startSheet.id)
+        XCTAssertEqual(reopened.step, .confirmation(freshActivate))
+        sender.cancelSyncSetup(startSheet)
+        XCTAssertEqual(sender.syncSetupPresentation, reopened)
+        await sender.confirmLearnerAction(freshActivate)?.value
         XCTAssertTrue(sender.enabled)
+        XCTAssertNil(sender.syncSetupPresentation)
         XCTAssertNotEqual(source.scope, "guest")
         XCTAssertNotEqual(source.scope, f.scope.id)
         XCTAssertEqual(source.theme, "system")
@@ -4207,12 +4558,14 @@ final class SyncIntegrationTests: XCTestCase {
         }
         let enable = try XCTUnwrap(account.setEnabled(true, from: control))
         let visibleCancel = pendingCancelID(account)
+        let setup = try XCTUnwrap(account.syncSetupPresentation)
         XCTAssertNotNil(visibleCancel, "The request must be visible before the verification task runs.")
         await transport.waitForPausedAccountCheck()
         XCTAssertEqual(visibleCancel, pendingCancelID(account))
         XCTAssertFalse(account.enabled, "Opt-in must not take effect before verification.")
         XCTAssertNil(UserDefaults.standard.object(forKey: syncKey))
-        if let visibleCancel { account.cancelSyncOptIn(visibleCancel) }
+        account.cancelSyncSetup(setup)
+        XCTAssertNil(account.syncSetupPresentation)
         XCTAssertEqual(account.syncSettingsPresentation,
                        .preference(isOn: false, isAvailable: true, control: account.syncPreferenceControl))
         await transport.resumeAccountCheck()
@@ -4234,10 +4587,17 @@ final class SyncIntegrationTests: XCTestCase {
         let previous = UserDefaults.standard.object(forKey: syncKey)
         defer { UserDefaults.standard.set(previous, forKey: syncKey) }
         let failure = CloudFailure.permissionDenied
-        for fail in [true, false] {
+        let scenarios: [(language: String, expectedError: String?)] = [
+            ("en", failure.localizedDescription),
+            ("zh", "Atelier 无权访问 iCloud 私有存储。"),
+            ("en", nil)
+        ]
+        for (language, expectedError) in scenarios {
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierPendingOutcome-\(UUID().uuidString)")
             defer { try? FileManager.default.removeItem(at: directory) }
             let (store, account, transport, scope) = try await setup(directory)
+            store.set("pref/language", language)
+            let fail = expectedError != nil
             await transport.setRecord(try existingConsentFixtureRecord(for: scope))
             await transport.setAccountFailure(fail ? failure : nil)
             await transport.pauseAccountCheck()
@@ -4245,6 +4605,7 @@ final class SyncIntegrationTests: XCTestCase {
                 return XCTFail("The verified off display must offer opt-in.")
             }
             let enable = try XCTUnwrap(account.setEnabled(true, from: control))
+            let setup = try XCTUnwrap(account.syncSetupPresentation)
             await transport.waitForPausedAccountCheck()
             let oldCancel = pendingCancelID(account)
             XCTAssertNotNil(oldCancel)
@@ -4256,10 +4617,22 @@ final class SyncIntegrationTests: XCTestCase {
             XCTAssertEqual(account.syncSettingsPresentation,
                            .preference(isOn: false, isAvailable: true, control: account.syncPreferenceControl))
             XCTAssertEqual(account.learnerAction?.action, fail ? nil : .join)
-            if !fail { await confirmExistingJoin(account) }
+            if fail {
+                XCTAssertNil(account.syncSetupPresentation)
+            } else {
+                let join = try XCTUnwrap(account.learnerAction)
+                let reviewing = try XCTUnwrap(account.syncSetupPresentation)
+                XCTAssertEqual(reviewing.id, setup.id)
+                XCTAssertEqual(reviewing.step, .confirmation(join))
+                account.cancelSyncSetup(setup)
+                XCTAssertEqual(account.syncSetupPresentation, reviewing)
+                await confirmExistingJoin(account)
+                XCTAssertNil(account.syncSetupPresentation)
+            }
             XCTAssertEqual(account.enabled, !fail)
             XCTAssertNil(UserDefaults.standard.object(forKey: syncKey))
-            XCTAssertEqual(store.error, fail ? failure.localizedDescription : nil)
+            XCTAssertEqual(store.error, expectedError, language)
+            if let expectedError { XCTAssertEqual(store.syncMessage, expectedError, language) }
             let loads = await transport.loadAttempts
             let saves = await transport.saveAttempts
             XCTAssertEqual(loads, fail ? 0 : 1)
@@ -4278,11 +4651,13 @@ final class SyncIntegrationTests: XCTestCase {
             await transport.setRecord(try existingConsentFixtureRecord(for: scope))
             await transport.pauseAccountCheck()
             let original = try XCTUnwrap(account.setEnabled(true, from: account.syncPreferenceControl))
+            let originalSetup = try XCTUnwrap(account.syncSetupPresentation)
             await transport.waitForPausedAccountCheck()
             let staleCancel = pendingCancelID(account)
             XCTAssertNotNil(staleCancel)
             if signOut { await transport.setICloud(.noAccount) }
             await account.refresh()
+            XCTAssertNil(account.syncSetupPresentation)
             XCTAssertEqual(account.syncSettingsPresentation,
                            .preference(isOn: false, isAvailable: !signOut, control: account.syncPreferenceControl))
 
@@ -4290,10 +4665,13 @@ final class SyncIntegrationTests: XCTestCase {
                 let later = account.setEnabled(true, from: account.syncPreferenceControl)
                 XCTAssertNotNil(later)
                 let currentCancel = pendingCancelID(account)
+                let currentSetup = try XCTUnwrap(account.syncSetupPresentation)
                 XCTAssertNotNil(currentCancel)
                 XCTAssertNotEqual(currentCancel, staleCancel)
                 if let staleCancel { account.cancelSyncOptIn(staleCancel) }
+                account.cancelSyncSetup(originalSetup)
                 XCTAssertEqual(pendingCancelID(account), currentCancel)
+                XCTAssertEqual(account.syncSetupPresentation, currentSetup)
                 await later?.value
                 await confirmExistingJoin(account)
             }
