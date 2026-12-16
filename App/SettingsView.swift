@@ -78,7 +78,22 @@ struct SettingsView: View {
             .controlSize(.large)
             #endif
             Section(store.t("Recording credits", "录音鸣谢")) {
-                Text(FrenchPronunciation.recordingCredits).font(.footnote).textSelection(.enabled)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(store.t("Nicolas Vion recorded these words for the Shtooka Project’s Base Audio Libre de Mots Français (fra-balm-voc).",
+                                 "这些单词由 Nicolas Vion 录制，来自 Shtooka 项目的 Base Audio Libre de Mots Français（fra-balm-voc）。"))
+                    Text(store.t("The package notice lists © 2006–2007 Nicolas Vion and identifies CC BY 2.0 FR. These are copyright years, not a recording date range; one included recording is dated April 21, 2008.",
+                                 "资源包声明载有 © 2006–2007 Nicolas Vion，并注明 CC BY 2.0 FR 许可。这里的年份是版权声明年份，并非录制日期范围；其中一段录音的日期为 2008 年 4 月 21 日。"))
+                    Text(verbatim: store.t("Historical source address: http://shtooka.net/audio-base/fra/",
+                                           "原始来源网址：http://shtooka.net/audio-base/fra/"))
+                    Text(store.t("We converted the FLAC files to 64 kb/s mono MP3, trimmed silence at the start and end, and normalized the volume. Credit does not imply that Nicolas Vion or the Shtooka Project endorses Atelier.",
+                                 "我们将 FLAC 文件转换为 64 kb/s 单声道 MP3，裁去开头和结尾的静音，并对音量进行归一化。署名不代表 Nicolas Vion 或 Shtooka 项目为 Atelier 背书。"))
+                }
+                .font(.footnote)
+                .textSelection(.enabled)
+                Link(store.t("Shtooka package notice (archive)", "Shtooka 资源包声明（存档）"),
+                     destination: URL(string: "https://web.archive.org/web/20241229021857id_/https://packs.shtooka.net/fra-balm-voc/readme.txt")!)
+                Link(store.t("CC BY 2.0 FR license", "CC BY 2.0 FR 许可条款"),
+                     destination: URL(string: "https://creativecommons.org/licenses/by/2.0/fr/")!)
             }
             AccountSettingsView()
             Section(store.t("Your data", "你的数据")) {
