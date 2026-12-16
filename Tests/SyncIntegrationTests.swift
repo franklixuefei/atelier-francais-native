@@ -2943,6 +2943,8 @@ final class SyncIntegrationTests: XCTestCase {
         let travel = try XCTUnwrap(b.availablePaths.first { $0.id == "official:atelier-a2-b1-extended/travel" })
         let same = "official:atelier-a2-b1-extended/a2-06", left = "official:atelier-a1-extended/a1-08"
         let right = "official:atelier-a2-b1-extended/b1-05", unseen = "official:atelier-a2-b1-extended/a2-04"
+        let sameLesson = try XCTUnwrap(a.availableLessons.first { $0.id == same })
+        let leftLesson = try XCTUnwrap(a.availableLessons.first { $0.id == left })
         let tomorrow = StudyPlanner.dateKey(f.date.addingTimeInterval(86_400))
         func wire() async throws -> Replica {
             let record = await f.transport.record
@@ -2955,6 +2957,7 @@ final class SyncIntegrationTests: XCTestCase {
         await sender.sync()
         XCTAssertEqual(try a.appleNextLessons(on: tomorrow).map(\.lessonID), [same])
         XCTAssertEqual(try sender.appleNextChoiceControl(for: a)?.choices.options.count, 1)
+        XCTAssertTrue(try sender.nextLessonStartControl(path: a2, lesson: sameLesson, for: a).isScheduled)
 
         a.start(path: a1, at: left, today: false)
         b.start(path: b1, at: right, today: false)
@@ -2962,6 +2965,9 @@ final class SyncIntegrationTests: XCTestCase {
         await sender.sync()
         let conflict = try XCTUnwrap(sender.appleNextChoiceControl(for: a))
         XCTAssertEqual(Set(conflict.choices.options.map(\.id.lessonID)), [left, right])
+        let conflictingPreview = try sender.nextLessonStartControl(path: a1, lesson: leftLesson, for: a)
+        XCTAssertTrue(conflictingPreview.needsResolution)
+        XCTAssertFalse(conflictingPreview.isScheduled)
         XCTAssertEqual(Set(conflict.choices.options.map(\.path.en)), [a1.label.en, b1.label.en])
         XCTAssertEqual(Set(conflict.choices.options.map(\.path.zh)), [a1.label.zh, b1.label.zh])
         XCTAssertEqual(a.plan, aToday)
@@ -2988,6 +2994,7 @@ final class SyncIntegrationTests: XCTestCase {
         sender.resolveAppleNextLesson(leftOption.id, from: observed, for: a)
         XCTAssertNil(a.error)
         XCTAssertEqual(try a.appleNextLessons(on: tomorrow).map(\.lessonID), [left])
+        XCTAssertTrue(try sender.nextLessonStartControl(path: a1, lesson: leftLesson, for: a).isScheduled)
         XCTAssertEqual(a.plan, aToday)
         let historical = try await wire()
         await receiver.sync()

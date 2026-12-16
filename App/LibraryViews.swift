@@ -282,10 +282,14 @@ struct LessonPreview: View {
                 Text(store.t("Previewing never changes today's lesson.", "预览不会改变今日课程。")).font(.footnote).foregroundStyle(.secondary)
                 switch Result(catching: { try account.nextLessonStartControl(path: path, lesson: lesson, for: store) }) {
                 case .success(let control) where control.needsResolution:
-                    NavigationLink(store.t("Resolve next lesson choices", "解决下节课的选项冲突")) {
+                    studyNavigationLink(.row) {
                         Form { AppleNextLessonSection() }
                             .navigationTitle(store.t("Next study day", "下个学习日"))
+                    } label: {
+                        Text(store.t("Resolve next lesson choices", "解决下节课的选项冲突"))
                     }
+                case .success(let control) where control.isScheduled:
+                    Label(store.t("Selected for the next study day", "已选为下个学习日的课程"), systemImage: "checkmark.circle")
                 case .success(let control):
                     Button(store.t("Start here next study day", "下个学习日从这里开始")) {
                         account.startNextLesson(from: control, for: store)

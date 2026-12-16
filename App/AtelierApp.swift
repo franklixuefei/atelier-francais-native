@@ -274,16 +274,98 @@ extension View {
     }
 }
 
-@MainActor
-func studyLink<Page: View, Label: View>(offersSearch: Bool = true, @ViewBuilder destination: () -> Page,
-                                       @ViewBuilder label: () -> Label) -> some View {
-    NavigationLink(destination: { destination().pushedStudyToolbar(offersSearch: offersSearch) }, label: label)
+enum StudyLinkPresentation {
+    case row, inline, button
 }
 
 @MainActor
-func studyLink<Page: View>(_ title: String, offersSearch: Bool = true, @ViewBuilder destination: () -> Page) -> some View {
-    NavigationLink(title) { destination().pushedStudyToolbar(offersSearch: offersSearch) }
+func studyNavigationLink<Page: View, Label: View>(_ presentation: StudyLinkPresentation,
+                                                 @ViewBuilder destination: @escaping () -> Page,
+                                                 @ViewBuilder label: @escaping () -> Label) -> some View {
+    #if os(macOS)
+    MacStudyLink(presentation: presentation, destination: destination, label: label)
+    #else
+    NavigationLink(destination: destination, label: label)
+    #endif
 }
+
+@MainActor
+func studyLink<Page: View, Label: View>(offersSearch: Bool = true, presentation: StudyLinkPresentation = .row,
+                                       @ViewBuilder destination: @escaping () -> Page,
+                                       @ViewBuilder label: @escaping () -> Label) -> some View {
+    studyNavigationLink(presentation, destination: { destination().pushedStudyToolbar(offersSearch: offersSearch) }, label: label)
+}
+
+@MainActor
+func studyLink<Page: View>(_ title: String, offersSearch: Bool = true, presentation: StudyLinkPresentation = .row,
+                           @ViewBuilder destination: @escaping () -> Page) -> some View {
+    studyLink(offersSearch: offersSearch, presentation: presentation, destination: destination) { Text(title) }
+}
+
+#if os(macOS)
+private final class MacStudyPage: Hashable {
+    let view: @MainActor () -> AnyView
+
+    init(_ view: @escaping @MainActor () -> AnyView) {
+        self.view = view
+    }
+
+    static func == (lhs: MacStudyPage, rhs: MacStudyPage) -> Bool { lhs === rhs }
+    func hash(into hasher: inout Hasher) { hasher.combine(ObjectIdentifier(self)) }
+}
+
+private struct PushMacStudyPageKey: EnvironmentKey {
+    static let defaultValue: (@MainActor (MacStudyPage) -> Void)? = nil
+}
+
+private struct MacStudyStack<Content: View>: View {
+    let selection: Destination
+    @ViewBuilder let content: () -> Content
+    @State private var path: [MacStudyPage] = []
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            content().navigationDestination(for: MacStudyPage.self) { $0.view() }
+        }
+        .environment(\.macStudyPush, { path.append($0) })
+        .onChange(of: selection) { _, _ in path.removeAll() }
+    }
+}
+
+private extension EnvironmentValues {
+    var macStudyPush: (@MainActor (MacStudyPage) -> Void)? {
+        get { self[PushMacStudyPageKey.self] }
+        set { self[PushMacStudyPageKey.self] = newValue }
+    }
+}
+
+private struct MacStudyLink<Page: View, LinkLabel: View>: View {
+    @Environment(\.macStudyPush) private var push
+    let presentation: StudyLinkPresentation
+    let destination: () -> Page
+    let label: () -> LinkLabel
+
+    var body: some View {
+        if let push {
+            // In a Mac List, selecting an already-selected row is not a new navigation action.
+            let open = { push(MacStudyPage { AnyView(destination()) }) }
+            switch presentation {
+            case .row:
+                Button(action: open) {
+                    label().frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            case .inline:
+                Button(action: open, label: label).buttonStyle(.link)
+            case .button:
+                Button(action: open, label: label)
+            }
+        } else {
+            NavigationLink(destination: destination, label: label)
+        }
+    }
+}
+#endif
 
 struct RootView: View {
     let launchIntro: LaunchIntroClaim
@@ -501,7 +583,11 @@ struct RootView: View {
             studySidebar(adaptsLibraryLabels: adaptsLibraryLabels)
                 .navigationSplitViewColumnWidth(min: 190, ideal: 220)
         } detail: {
+            #if os(macOS)
+            MacStudyStack(selection: selected ?? .today) { screen(selected ?? .today) }
+            #else
             NavigationStack { screen(selected ?? .today) }
+            #endif
         }
         .environment(\.usesStudySidebar, true)
     }
@@ -845,7 +931,7 @@ private struct TodayView: View {
                 }
                 todayChoices()
                 if !store.hasWork && store.dayPlans.allSatisfy({ $0.date == plan.date }) {
-                    studyLink(store.t("Choose a starting path", "选择起始学习路径")) { LessonsView() }
+                    studyLink(store.t("Choose a starting path", "选择起始学习路径"), presentation: .inline) { LessonsView() }
                 }
             } else if store.todayAlternatives.count > 1 {
                 todayChoices()
@@ -853,7 +939,7 @@ private struct TodayView: View {
                 VStack(alignment: .leading, spacing: 16) {
                     ContentUnavailableView(store.t("This path is finished", "这条路径已学完"), systemImage: "checkmark.seal",
                                            description: Text(store.t("Choose another path for your next study day.", "选择下个学习日的路径。")))
-                    studyLink(store.t("Browse learning paths", "浏览学习路径")) { LessonsView() }
+                    studyLink(store.t("Browse learning paths", "浏览学习路径"), presentation: .inline) { LessonsView() }
                 }
             }
             Divider()
@@ -915,9 +1001,9 @@ private struct TodayView: View {
         }
     }
 
-    private func todayActivityLink<Label: View>(_ activity: Activity, @ViewBuilder label: () -> Label) -> some View {
+    private func todayActivityLink<Label: View>(_ activity: Activity, @ViewBuilder label: @escaping () -> Label) -> some View {
         let services = legacyActivityServices
-        return NavigationLink(destination: { todayActivityDestination(activity, services: services) }, label: label)
+        return studyNavigationLink(.button, destination: { todayActivityDestination(activity, services: services) }, label: label)
     }
 
     private func resumeCue(_ plan: DayPlan) -> some View {
@@ -950,7 +1036,7 @@ private struct TodayView: View {
                 Label(store.t("Today is complete", "今日学习已完成"), systemImage: "checkmark.circle")
                     .font(.title2.weight(.semibold))
                 Text(store.t("Come back tomorrow, or revisit a word whenever you like.", "明天再来，或随时回顾想复习的单词。")).foregroundStyle(.secondary)
-                studyLink(store.t("Review mistakes", "复习错误")) { MistakesView() }
+                studyLink(store.t("Review mistakes", "复习错误"), presentation: .inline) { MistakesView() }
             }
         }
     }
@@ -1000,10 +1086,10 @@ private struct TodayView: View {
         }
     }
     @ViewBuilder private var libraryLinks: some View {
-        studyLink { VocabularyView() } label: { Label(store.t("Vocabulary", "单词"), systemImage: "character.book.closed") }
-        studyLink { TextsView() } label: { Label(store.t("Texts", "文本"), systemImage: "text.book.closed") }
-        studyLink { ConjugationView() } label: { Label(store.t("Conjugation", "动词变位"), systemImage: "pencil.line") }
-        studyLink { GrammarView() } label: { Label(Destination.grammar.title(store), systemImage: Destination.grammar.icon) }
+        studyLink(presentation: .inline) { VocabularyView() } label: { Label(store.t("Vocabulary", "单词"), systemImage: "character.book.closed") }
+        studyLink(presentation: .inline) { TextsView() } label: { Label(store.t("Texts", "文本"), systemImage: "text.book.closed") }
+        studyLink(presentation: .inline) { ConjugationView() } label: { Label(store.t("Conjugation", "动词变位"), systemImage: "pencil.line") }
+        studyLink(presentation: .inline) { GrammarView() } label: { Label(Destination.grammar.title(store), systemImage: Destination.grammar.icon) }
     }
     private func resumeLabel(_ activity: Activity, _ plan: DayPlan) -> String {
         switch activity {

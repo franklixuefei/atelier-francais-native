@@ -495,6 +495,20 @@ final class StudyStore: ObservableObject {
         return StudyPlanner.dateKey(tomorrow)
     }
 
+    func isNextLessonScheduled(path: LearningPath, lesson: Lesson) throws -> Bool {
+        if usesAppleCourseRecord, isBundledPath(path.id) {
+            guard isBundledPath(pathID),
+                  let choice = try dueAppleNextLesson(on: nextStudyDate(), in: replica)?.lesson,
+                  choice.pathID == path.id, choice.lessonID == lesson.id, choice.revision == lesson.revision
+            else { return false }
+            return try choice.lessonFingerprint == CloudProjection.publicFingerprint(lesson)
+        }
+        guard pathID == path.id,
+              let position: PathPosition = try replica.get("\(prefix)/position/\(path.id)")
+        else { return false }
+        return position.date == nil && position.lessonID == lesson.id
+    }
+
     func appleNextChoices() throws -> AppleNextChoices? {
         guard usesAppleCourseRecord else { return nil }
         let context = nextLessonContext
@@ -913,7 +927,8 @@ final class StudyStore: ObservableObject {
         }
     }
 
-    func start(path: LearningPath, at lessonID: String? = nil, today: Bool) {
+    @discardableResult
+    func start(path: LearningPath, at lessonID: String? = nil, today: Bool) -> Bool {
         do {
             let date = studyDate
             if today, (plan != nil && hasWork || dayPlans.contains(where: { $0.date != date })) {
@@ -929,7 +944,7 @@ final class StudyStore: ObservableObject {
                 let choice = try CloudProjection.AppleNextLesson(pathID: trusted.id, lessonID: first,
                     revision: lesson.revision, lessonFingerprint: CloudProjection.publicFingerprint(lesson))
                 try writeAppleNext(choice, on: tomorrow, superseding: heads.keys.sorted())
-                return
+                return true
             }
             try commit {
                 try writePathPreference(path.id, in: &$0, sharing: today)
@@ -946,7 +961,11 @@ final class StudyStore: ObservableObject {
                 }
             }
             if today { try ensureDay(forceNew: true) }
-        } catch { reportAppleNextChoice(error) }
+            return true
+        } catch {
+            reportAppleNextChoice(error)
+            return false
+        }
     }
     var assignment: StudyAssignment? {
         plan.map { StudyAssignment(generation: generation, planID: $0.id, studyPrefix: prefix) }
