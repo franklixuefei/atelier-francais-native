@@ -65,9 +65,17 @@ struct SettingsView: View {
     @State private var goalInputErrors: [DailyGoal: DailyGoal.InputError] = [:]
     @State private var savedTiming: StudyStore.GoalTiming?
     @State private var syncSetupID: UUID?
+    #if os(macOS)
+    @State private var settingsReviewOwner = UUID()
+    #endif
     @FocusState private var focusedGoal: DailyGoal?
 
     var body: some View {
+        #if os(macOS)
+        let reviewOwner: UUID? = settingsReviewOwner
+        #else
+        let reviewOwner: UUID? = nil
+        #endif
         Form {
             Section(store.t("Help", "帮助")) {
                 NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView() }
@@ -143,7 +151,7 @@ struct SettingsView: View {
                         .textSelection(.enabled)
                 }
             }
-            AccountSettingsView { syncSetupID = $0 }
+            AccountSettingsView(reviewOwner: reviewOwner) { syncSetupID = $0 }
             Section(store.t("Your data", "你的数据")) {
                 Button(account.configured
                        ? store.t("Export this profile's study backup", "导出此档案的学习备份")
@@ -160,7 +168,7 @@ struct SettingsView: View {
                         } catch { store.error = error.localizedDescription }
                     }
                 }
-                StudyResetSettingsView()
+                StudyResetSettingsView(reviewOwner: reviewOwner)
             }
             Section(store.t("Native-port limits", "原生版本限制")) {
                 Text(store.t("New text-only JSON packs are supported. ZIP/audio imports, course revision replacement, browser-state migration and erase-all-data are not implemented. Companion JSON uses the native schema, not the web export schema.",
@@ -184,7 +192,15 @@ struct SettingsView: View {
         }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
-        .onDisappear { speechPreparation.stop(speech) }
+        .onDisappear {
+            speechPreparation.stop(speech)
+            #if os(macOS)
+            if let reviewOwner {
+                account.settingsReviewDidClose(reviewOwner)
+                if settingsReviewOwner == reviewOwner { settingsReviewOwner = UUID() }
+            }
+            #endif
+        }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json,
                       defaultFilename: archivedBackup == nil ? "atelier-study-backup" : "atelier-archived-local-study") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }

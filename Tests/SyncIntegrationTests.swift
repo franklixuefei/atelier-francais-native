@@ -466,10 +466,10 @@ final class SyncIntegrationTests: XCTestCase {
         }
     }
 
-    @MainActor private func reviewShare(_ account: AccountController,
+    @MainActor private func reviewShare(_ account: AccountController, settingsReviewOwner: UUID? = nil,
                                         selecting isSelected: (EarlierShareRow) -> Bool) async throws -> EarlierShareFlow.Review {
         let live = try XCTUnwrap(account.earlierShareAuthority())
-        await account.earlierShare.review(live)?.value
+        await account.earlierShare.review(live, settingsReviewOwner: settingsReviewOwner)?.value
         guard case .select(let selection) = account.earlierShare.stage else {
             XCTFail("No selection was offered: \(account.earlierShare.message ?? "none")")
             throw ContentError.invalid
@@ -694,6 +694,7 @@ final class SyncIntegrationTests: XCTestCase {
         func assertActivationIsInert(for setup: AccountController.SyncSetupPresentation?) async {
             let checks = await mac.transport.accountChecks
             let requests = await mac.transport.lifecycleCounts()
+            account.settingsReviewDidClose(UUID())
             let deliveries = await mac.activateApplication()
             let afterChecks = await mac.transport.accountChecks
             let afterRequests = await mac.transport.lifecycleCounts()
@@ -738,6 +739,163 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(writes, 0)
         XCTAssertEqual(updates, 0)
         await assertActivationIsInert(for: nil)
+    }
+
+    @MainActor private func assertMacActivationReads(_ count: Int, on mac: ICloudFixture,
+                                                    file: StaticString = #filePath, line: UInt = #line) async {
+        let before = await mac.transport.loadAttempts
+        let observers = await mac.activateApplication()
+        let after = await mac.transport.loadAttempts
+        XCTAssertEqual(observers, 1, file: file, line: line)
+        XCTAssertEqual(after - before, count, file: file, line: line)
+    }
+
+    @MainActor func testMacClosedSettingsReleasesOnlyItsRemovalReview() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        await account.attach(mac.store)
+        await discoverAndJoin(account)
+        let peer = try ICloudFixture(transport: mac.transport)
+        defer { peer.cleanup() }
+        let sender = peer.makeAccount()
+        await sender.attach(peer.store)
+        await discoverAndJoin(sender)
+        let first = UUID(), replacement = UUID()
+        await account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: first)?.value
+        let original = try XCTUnwrap(account.learnerAction)
+        XCTAssertEqual(original.action, .remove)
+        XCTAssertTrue(account.presentsLearnerReview(in: first))
+        XCTAssertFalse(account.presentsLearnerReview(in: replacement))
+        account.settingsReviewDidClose(replacement)
+        XCTAssertEqual(account.learnerAction, original)
+        XCTAssertTrue(peer.store.setRequestedSpeed(.moderatelyFast))
+        await sender.sync()
+        let record = await mac.transport.record
+        await assertMacActivationReads(0, on: mac)
+        XCTAssertEqual(mac.store.requestedSpeed, .normal)
+
+        account.settingsReviewDidClose(first)
+        XCTAssertNil(account.learnerAction)
+        await assertMacActivationReads(1, on: mac)
+        XCTAssertEqual(mac.store.requestedSpeed, .moderatelyFast)
+
+        await account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: replacement)?.value
+        let current = try XCTUnwrap(account.learnerAction)
+        XCTAssertNotEqual(current, original)
+        account.settingsReviewDidClose(first)
+        XCTAssertEqual(account.learnerAction, current)
+        XCTAssertNil(account.confirmLearnerAction(original))
+        account.settingsReviewDidClose(replacement)
+        XCTAssertNil(account.learnerAction)
+        XCTAssertTrue(account.enabled)
+        let unchanged = await mac.transport.record
+        let updates = await mac.transport.learnerUpdates
+        XCTAssertEqual(unchanged, record)
+        XCTAssertEqual(updates, 0)
+        XCTAssertNil(try mac.store.loadLifecycleJournal(accountScope: mac.scope.id))
+    }
+
+    @MainActor func testMacClosedSettingsCannotBeReopenedByLateRemovalRead() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        await account.attach(mac.store)
+        await discoverAndJoin(account)
+        let owner = UUID()
+        await mac.transport.pauseAccountCheck(after: 1)
+        let review = try XCTUnwrap(account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: owner))
+        await mac.transport.waitForPausedAccountCheck()
+        await assertMacActivationReads(0, on: mac)
+        account.settingsReviewDidClose(owner)
+        await mac.transport.resumeAccountCheck()
+        await review.value
+
+        XCTAssertNil(account.learnerAction)
+        XCTAssertTrue(account.enabled)
+        XCTAssertNil(mac.store.error)
+        await assertMacActivationReads(1, on: mac)
+        let updates = await mac.transport.learnerUpdates
+        XCTAssertEqual(updates, 0)
+    }
+
+    @MainActor func testMacClosedSettingsReleasesUnconfirmedResetReview() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        await account.attach(mac.store)
+        await discoverAndJoin(account)
+        let owner = UUID()
+        let resetState = try mac.store.loadStudyResetState()
+        await account.reviewSharedReset(settingsReviewOwner: owner)?.value
+        XCTAssertEqual(account.progressResetControl?.kind, .publish)
+        XCTAssertFalse(account.presentsResetReview(in: UUID()))
+        await assertMacActivationReads(0, on: mac)
+        account.settingsReviewDidClose(owner)
+        XCTAssertNil(account.progressResetControl)
+        await assertMacActivationReads(1, on: mac)
+        let pendingOwner = UUID()
+        await mac.transport.pauseAccountCheck()
+        let pending = try XCTUnwrap(account.reviewSharedReset(settingsReviewOwner: pendingOwner))
+        await mac.transport.waitForPausedAccountCheck()
+        account.settingsReviewDidClose(pendingOwner)
+        await mac.transport.resumeAccountCheck()
+        await pending.value
+        XCTAssertNil(account.progressResetControl)
+        XCTAssertFalse(account.checkingStudyReset)
+        XCTAssertEqual(try mac.store.loadStudyResetState(), resetState)
+        let writes = await mac.transport.saveAttempts
+        XCTAssertEqual(writes, 0)
+    }
+
+    @MainActor func testMacClosedSettingsReleasesShareSelectionAndReview() async throws {
+        let mac = try ICloudFixture()
+        defer { mac.cleanup() }
+        await mac.transport.setRecord(lifecycleFixtureRecord(scope: mac.scope))
+        let account = mac.makeAccount()
+        await account.attach(mac.store)
+        await discoverAndJoin(account)
+        account.setEnabled(false, from: account.syncPreferenceControl)
+        XCTAssertTrue(mac.store.setRequestedSpeed(.moderatelyFast))
+        await discoverAndJoin(account)
+        let hold = try XCTUnwrap(mac.store.appleRejoinHold())
+        let first = UUID(), replacement = UUID()
+        let live = try XCTUnwrap(account.earlierShareAuthority())
+        let flow = account.earlierShare
+
+        await flow.review(live, settingsReviewOwner: first)?.value
+        guard case .select = flow.stage else { return XCTFail("Expected a Share selection.") }
+        await assertMacActivationReads(0, on: mac)
+        account.settingsReviewDidClose(first)
+        if case .select = flow.stage { XCTFail("The abandoned Share selection is still presented.") }
+        await assertMacActivationReads(1, on: mac)
+
+        await flow.review(live, settingsReviewOwner: replacement)?.value
+        guard case .select(let selection) = flow.stage else { return XCTFail("Expected a new Share selection.") }
+        await flow.reviewSelection(Set(selection.rows.map(\.id)), draftID: selection.id, live: live)?.value
+        guard case .review(let review) = flow.stage else { return XCTFail("Expected a final Share review.") }
+        XCTAssertEqual(flow.reviewOwner, replacement)
+        account.settingsReviewDidClose(first)
+        await assertMacActivationReads(0, on: mac)
+        account.settingsReviewDidClose(replacement)
+        if case .review = flow.stage { XCTFail("The abandoned final Share review is still presented.") }
+        await assertMacActivationReads(1, on: mac)
+        if case .idle = flow.stage { XCTAssertNil(flow.confirm(review.id, live: live)) }
+        let pendingOwner = UUID()
+        await mac.transport.pauseAccountCheck()
+        let pending = try XCTUnwrap(flow.review(live, settingsReviewOwner: pendingOwner))
+        await mac.transport.waitForPausedAccountCheck()
+        account.settingsReviewDidClose(pendingOwner)
+        await mac.transport.resumeAccountCheck()
+        await pending.value
+        if case .idle = flow.stage {} else { XCTFail("A late read restored the Share review.") }
+        XCTAssertEqual(try mac.store.appleRejoinHold(), hold)
+        XCTAssertFalse(mac.store.earlierShareEvidence.exists)
+        let writes = await mac.transport.saveAttempts
+        XCTAssertEqual(writes, 0)
     }
 
     @MainActor func testMacActivationDoesNotQueueDuringSyncOrDisplaceResetAndShareReviews() async throws {
@@ -908,12 +1066,22 @@ final class SyncIntegrationTests: XCTestCase {
         source.set("pref/theme", "dark")
         source.set("pref/language", "en")
         await discoverAndJoin(sender)
-        let reviewed = try await reviewShare(sender) { $0.title == source.t("Appearance", "外观") }
+        let owner = UUID()
+        let reviewed = try await reviewShare(sender, settingsReviewOwner: owner) { $0.title == source.t("Appearance", "外观") }
         await f.transport.loseNextOrdinaryReply()
-        await sender.earlierShare.confirm(reviewed.id, live: try XCTUnwrap(sender.earlierShareAuthority()))?.value
+        await f.transport.pauseNextSubmittedSave()
+        let sharing = try XCTUnwrap(sender.earlierShare.confirm(reviewed.id, live: try XCTUnwrap(sender.earlierShareAuthority())))
+        let submitted = await f.transport.waitForSubmittedSave()
+        XCTAssertTrue(submitted)
+        sender.settingsReviewDidClose(owner)
+        XCTAssertTrue(sender.earlierShare.isBusy, "Closing Settings cannot cancel a confirmed Share.")
+        await f.transport.resumeSubmittedSave(commit: true)
+        await sharing.value
         XCTAssertTrue(source.earlierShareEvidence.exists)
         let initialPending = try XCTUnwrap(sender.earlierSharePendingControl)
         let pendingEvidence = try XCTUnwrap(source.earlierShareEvidence.load())
+        sender.settingsReviewDidClose(owner)
+        XCTAssertEqual(sender.earlierSharePendingControl, initialPending)
         XCTAssertEqual(try sender.earlierStudyWorkSummary(for: source)?.preferencesAndBookmarks, 2)
         XCTAssertFalse(source.replica.entries.keys.contains { $0.contains("share") })
 
@@ -1555,12 +1723,15 @@ final class SyncIntegrationTests: XCTestCase {
         await f.optIn(source, sender)
         await f.optIn(peer, receiver)
         let epoch = source.epoch
-        await sender.reviewSharedReset()?.value
+        let owner = UUID()
+        await sender.reviewSharedReset(settingsReviewOwner: owner)?.value
         let reviewed = try XCTUnwrap(sender.progressResetControl)
         await f.transport.pauseNextSubmittedSave()
         let save = try XCTUnwrap(sender.confirmProgressReset(reviewed))
         await f.transport.waitForSubmittedSave()
         let attempt = try XCTUnwrap(source.loadStudyResetState().attemptedReset)
+        sender.settingsReviewDidClose(owner)
+        XCTAssertTrue(sender.checkingStudyReset, "Closing Settings cannot cancel a confirmed Reset.")
         await sender.refresh()
         guard let stale = sender.progressResetControl else {
             await f.transport.resumeSubmittedSave(commit: false)
@@ -1568,6 +1739,9 @@ final class SyncIntegrationTests: XCTestCase {
             return XCTFail("Refreshing while the submitted Reset is suspended should offer an exact choice.")
         }
         XCTAssertEqual(stale.kind, .stopChecking)
+        sender.settingsReviewDidClose(owner)
+        XCTAssertEqual(sender.progressResetControl, stale)
+        XCTAssertEqual(try source.loadStudyResetState().attemptedReset, attempt)
         peer.set("pref/rate", 1.25)
         await receiver.sync()
         await sender.confirmProgressReset(stale)?.value
@@ -2005,9 +2179,26 @@ final class SyncIntegrationTests: XCTestCase {
         let afterJoin = await f.transport.lifecycleCounts()
         XCTAssertEqual(Array(afterJoin[1...2]), [1, 1], "Recovery and joining must not replay setup.")
 
-        await sender.reviewLearnerRecord(forRemoval: true)?.value
+        let owner = UUID()
+        await sender.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: owner)?.value
         await f.transport.loseNextLifecycleReply()
-        await sender.confirmLearnerAction(try XCTUnwrap(sender.learnerAction))?.value
+        await f.transport.pauseNextLifecycleReply()
+        let removal = try XCTUnwrap(sender.confirmLearnerAction(try XCTUnwrap(sender.learnerAction)))
+        await f.transport.waitForLifecycleReply()
+        sender.settingsReviewDidClose(owner)
+        guard case .verifying = sender.syncSettingsPresentation else {
+            await f.transport.resumeLifecycleReply()
+            await removal.value
+            return XCTFail("Closing Settings cannot cancel a confirmed removal.")
+        }
+        await f.transport.resumeLifecycleReply()
+        await removal.value
+        let unresolved = try XCTUnwrap(sender.learnerAction)
+        XCTAssertEqual(unresolved.action, .recover)
+        let journal = try XCTUnwrap(source.loadLifecycleJournal(accountScope: f.scope.id))
+        sender.settingsReviewDidClose(owner)
+        XCTAssertEqual(sender.learnerAction, unresolved)
+        XCTAssertEqual(try source.loadLifecycleJournal(accountScope: f.scope.id), journal)
         XCTAssertFalse(sender.enabled)
         XCTAssertFalse(source.syncMessage.contains("was removed"))
         let beforeSecondOpen = await f.transport.lifecycleCounts()

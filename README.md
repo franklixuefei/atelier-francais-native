@@ -30,6 +30,8 @@ A local-only Reset never enables sync or changes iCloud. If you later return to 
 
 **Review iCloud record removal** is separate from Turn Off, local Reset and purging offline files. Removal is conditional on the exact record reviewed and leaves one private record containing a fresh random version, format, and Apple metadata (including the record identifier, creator/modifier, timestamps and change tag). It retains no study data, settings or bookmarks. Offline copies remain. If the result is unknown, the app checks only an exact saved receipt on request; it never repeats the write, treats absence as proof, or enables sync from a receipt.
 
+On Mac, leaving the Settings view that opened a removal, synced Reset, or earlier-work Share review abandons that review if it has not been confirmed. This does not cancel a confirmed action or discard evidence from an unconfirmed result.
+
 ## Before an App Store build
 
 - The full-color **Atelier cat** icon pairs larger cobalt lowercase letters with the original A-shaped ears. The iPhone and iPad Default master is opaque at 1024 × 1024. The iOS/iPadOS catalog also supplies a transparent-background Dark master and a high-contrast grayscale Tinted master for the system to color. The Mac master keeps the approved cat artwork inset with transparent margins, and the legacy `.icns` sizes are scaled from that master. There is no custom Clear or Mac appearance artwork. The original outlined SVG is in `Artwork/AppIcon/atelier-francais-cat.svg` and is not bundled. The in-app Appearance picker does not change the system icon appearance.
