@@ -107,6 +107,7 @@ struct EarlierShareRow: Identifiable {
 
 struct EarlierShareSettingsView: View {
     @ObservedObject var flow: EarlierShareFlow
+    let reviewOwner: UUID?
     @EnvironmentObject private var account: AccountController
     @EnvironmentObject private var store: StudyStore
     @State private var choices: Set<UUID> = []
@@ -117,7 +118,7 @@ struct EarlierShareSettingsView: View {
         Group {
             if flow.isBusy {
                 ProgressView(store.t("Checking earlier study work…", "正在检查较早的学习记录…"))
-            } else {
+            } else if flow.reviewOwner == nil || flow.reviewOwner == reviewOwner {
                 switch flow.stage {
                 case .idle: start
                 case .select(let selection): picker(selection)
@@ -155,7 +156,7 @@ struct EarlierShareSettingsView: View {
         } else {
             Button(store.t("Review earlier work to share", "查看可分享的较早记录")) {
                 choices = []
-                if let live = account.earlierShareAuthority() { flow.review(live) }
+                if let live = account.earlierShareAuthority() { flow.review(live, settingsReviewOwner: reviewOwner) }
             }
             .disabled(!account.earlierShareAvailable)
         }

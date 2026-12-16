@@ -3,6 +3,7 @@ import SwiftUI
 struct StudyResetSettingsView: View {
     @EnvironmentObject private var store: StudyStore
     @EnvironmentObject private var account: AccountController
+    let reviewOwner: UUID?
     @State private var localReset: LocalReset?
     @State private var confirmLocalReset = false
 
@@ -16,6 +17,8 @@ struct StudyResetSettingsView: View {
         Group {
             if let control = account.progressResetControl {
                 switch control.kind {
+                case .publish where !account.presentsResetReview(in: reviewOwner):
+                    EmptyView()
                 case .publish:
                     Text(store.t("Reset progress for this iCloud study profile? Saved words and preferences remain. This does not remove the iCloud record.",
                                  "要重置此 iCloud 学习档案的进度吗？收藏词汇和偏好将保留，不会删除 iCloud 记录。"))
@@ -53,7 +56,7 @@ struct StudyResetSettingsView: View {
                 ProgressView(store.t("Checking iCloud progress…", "正在检查 iCloud 进度…"))
             } else if account.enabled {
                 Button(store.t("Review synced progress reset", "查看同步进度重置")) {
-                    account.reviewSharedReset()
+                    account.reviewSharedReset(settingsReviewOwner: reviewOwner)
                 }
                 .disabled(!account.ready || store.syncing)
             } else {

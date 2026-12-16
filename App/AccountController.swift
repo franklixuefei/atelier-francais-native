@@ -2,6 +2,41 @@ import AtelierCloud
 import Combine
 import Network
 import SwiftUI
+#if os(macOS)
+import AppKit
+
+@MainActor
+final class MacSettingsReviewLifetime: ObservableObject {
+    @Published private(set) var owner = UUID()
+    private let notifications: NotificationCenter
+    private weak var window: NSObject?
+    private var onClose: (@MainActor (UUID) -> Void)?
+    private var observation: AnyCancellable?
+
+    init(notifications: NotificationCenter = .default) {
+        self.notifications = notifications
+    }
+
+    func attach(to window: NSObject, onClose: @escaping @MainActor (UUID) -> Void) {
+        self.window = window
+        self.onClose = onClose
+        guard observation == nil else { return }
+        // Filter by the attached window without letting the subscription retain it.
+        let token = notifications.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] notice in
+            guard let closingWindow = notice.object as? NSObject else { return }
+            let identity = ObjectIdentifier(closingWindow)
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window, ObjectIdentifier(window) == identity else { return }
+                let retired = self.owner
+                let dismiss = self.onClose
+                self.owner = UUID()
+                dismiss?(retired)
+            }
+        }
+        observation = AnyCancellable { [notifications] in notifications.removeObserver(token) }
+    }
+}
+#endif
 
 @MainActor
 final class AccountController: ObservableObject {
@@ -13,8 +48,11 @@ final class AccountController: ObservableObject {
     @Published private(set) var ready = false
     @Published private var pendingSyncOptIn: SyncPreferenceControl?
     @Published private var learnerOffer: LearnerOffer?
+    private var pendingSyncSetup: (id: UUID, action: LearnerActionControl.Action?)?
+    private var pendingRemovalReviewOwner: UUID?
     @Published private var resetOffer: ResetOffer?
     @Published private(set) var checkingStudyReset = false
+    private var pendingResetReviewOwner: UUID?
     private var client: AtelierCloudClient?
     private var lifecycle: LearnerRecordLifecycle?
     private var cloudScope: CloudScope?
@@ -26,6 +64,7 @@ final class AccountController: ObservableObject {
     private var resetTask: Task<Void, Never>?
     private var resetOperationID: UUID?
     private weak var store: StudyStore?
+    private var accountChecksInFlight = 0
     private var pending: Task<Void, Never>?
     private var verificationGeneration = UUID()
     private var syncPreferenceGeneration = UUID()
@@ -37,6 +76,9 @@ final class AccountController: ObservableObject {
     private var reconnectRetry: ReconnectRetry?
     private var networkRetryDelay: (scopeID: String, until: ContinuousClock.Instant)?
     private var accountObservation: AnyCancellable?
+    #if os(macOS)
+    private var applicationActivationObservation: AnyCancellable?
+    #endif
     private let configurationOverride: Bool?
     private let defaults: UserDefaults
     private let notifications: NotificationCenter
@@ -123,6 +165,25 @@ final class AccountController: ObservableObject {
         let boundary: SyncBoundary
         let observation: LearnerRecordObservation?
         let journalID: UUID?
+        let setupID: UUID?
+        let reviewOwner: UUID?
+    }
+
+    struct SyncSetupPresentation: Identifiable, Equatable {
+        enum Step: Equatable {
+            case checking(cancelID: UUID, action: LearnerActionControl.Action?)
+            case confirmation(LearnerActionControl)
+        }
+
+        let id: UUID
+        let step: Step
+
+        var stepID: UUID {
+            switch step {
+            case .checking(let cancelID, _): cancelID
+            case .confirmation(let control): control.id
+            }
+        }
     }
 
     enum SyncSettingsPresentation: Equatable {
@@ -193,6 +254,9 @@ final class AccountController: ObservableObject {
             onGuestReady()
             return
         }
+        #if os(macOS)
+        observeApplicationActivation()
+        #endif
         defaults.removeObject(forKey: Self.legacySyncPreferenceKey)
         hasPreviousSyncChoice = hasLegacyPreference
         if store.scope == "guest" { onGuestReady() }
@@ -230,6 +294,16 @@ final class AccountController: ObservableObject {
         return .preference(isOn: enabled, isAvailable: enabled || canEnableSync, control: control)
     }
 
+    var syncSetupPresentation: SyncSetupPresentation? {
+        if let pendingSyncSetup, let pendingSyncOptIn {
+            return .init(id: pendingSyncSetup.id, step: .checking(cancelID: pendingSyncOptIn.decision, action: pendingSyncSetup.action))
+        }
+        if let learnerOffer, let setupID = learnerOffer.setupID {
+            return .init(id: setupID, step: .confirmation(learnerOffer.control))
+        }
+        return nil
+    }
+
     @discardableResult
     func setEnabled(_ value: Bool, from control: SyncPreferenceControl) -> Task<Void, Never>? {
         guard configured, let store, control.decision == syncPreferenceGeneration else { return nil }
@@ -244,11 +318,12 @@ final class AccountController: ObservableObject {
     }
 
     @discardableResult
-    func reviewLearnerRecord(forRemoval: Bool) -> Task<Void, Never>? {
+    func reviewLearnerRecord(forRemoval: Bool, settingsReviewOwner: UUID? = nil) -> Task<Void, Never>? {
         guard let lifecycle, let scope = cloudScope, let store, ready, pendingSyncOptIn == nil,
               !earlierShare.isBusy, !checkingStudyReset else { return nil }
         guard forRemoval || !enabled else { return nil }
-        return startLearnerAction(scope: scope, store: store) { current in
+        return startLearnerAction(scope: scope, store: store, setupID: forRemoval ? nil : UUID(),
+                                  removalReviewOwner: forRemoval ? settingsReviewOwner : nil) { current in
             do {
                 if let journal = try self.readJournal(for: scope, store: store) {
                     if current() { self.presentJournal(journal, scope: scope, store: store) }
@@ -271,7 +346,7 @@ final class AccountController: ObservableObject {
               cloudScope == offer.scope, ready, syncBoundary(for: store) == offer.boundary else { return nil }
         if control.action == .remove { revokeSyncDecision() }
         let scope = offer.scope
-        return startLearnerAction(scope: scope, store: store) { current in
+        return startLearnerAction(scope: scope, store: store, setupID: offer.setupID, setupAction: control.action) { current in
             do {
                 switch control.action {
                 case .prepare:
@@ -304,16 +379,22 @@ final class AccountController: ObservableObject {
         }
     }
 
-    private func startLearnerAction(scope: CloudScope, store: StudyStore,
+    private func startLearnerAction(scope: CloudScope, store: StudyStore, setupID: UUID? = nil,
+                                    setupAction: LearnerActionControl.Action? = nil,
+                                    removalReviewOwner: UUID? = nil,
                                     operation: @escaping @MainActor (@MainActor () -> Bool) async -> Void) -> Task<Void, Never> {
         let request = SyncPreferenceControl(decision: UUID(), profile: store.generation)
         let boundary = syncBoundary(for: store)
+        pendingSyncSetup = setupID.map { (id: $0, action: setupAction) }
+        pendingRemovalReviewOwner = removalReviewOwner
         learnerOffer = nil
         pendingSyncOptIn = request
         let task = Task { [weak self] in
             guard let self else { return }
             defer {
                 if self.pendingSyncOptIn == request {
+                    self.pendingSyncSetup = nil
+                    self.pendingRemovalReviewOwner = nil
                     self.pendingSyncOptIn = nil
                     self.lifecycleTask = nil
                 }
@@ -339,6 +420,33 @@ final class AccountController: ObservableObject {
         learnerOffer = nil
     }
 
+    func presentsLearnerReview(in owner: UUID?) -> Bool {
+        learnerOffer?.reviewOwner.map { $0 == owner } ?? true
+    }
+
+    func settingsReviewDidClose(_ owner: UUID) {
+        // Only read-only reviews belong to Settings; confirmed actions and recovery retain their own lifetime.
+        if pendingRemovalReviewOwner == owner, let request = pendingSyncOptIn {
+            cancelSyncOptIn(request.decision)
+        } else if let offer = learnerOffer, offer.reviewOwner == owner {
+            cancelLearnerOffer(offer.control)
+        }
+        if pendingResetReviewOwner == owner {
+            cancelResetAction()
+        } else if let offer = resetOffer, offer.reviewOwner == owner {
+            dismissProgressReset(offer.control)
+        }
+        earlierShare.dismissReview(ownedBy: owner)
+    }
+
+    func cancelSyncSetup(_ presentation: SyncSetupPresentation) {
+        guard syncSetupPresentation == presentation else { return }
+        switch presentation.step {
+        case .checking(let cancelID, _): cancelSyncOptIn(cancelID)
+        case .confirmation(let control): cancelLearnerOffer(control)
+        }
+    }
+
     func forgetUnconfirmedResult(_ control: LearnerActionControl) {
         guard let offer = learnerOffer, offer.control == control, control.action == .recover,
               let store, cloudScope == offer.scope, ready, syncBoundary(for: store) == offer.boundary else { return }
@@ -356,6 +464,8 @@ final class AccountController: ObservableObject {
         lifecycleTask?.cancel()
         if adopting != nil { endMembership() }
         lifecycleTask = nil
+        pendingSyncSetup = nil
+        pendingRemovalReviewOwner = nil
         pendingSyncOptIn = nil
         learnerOffer = nil
     }
@@ -399,26 +509,34 @@ final class AccountController: ObservableObject {
 
     private func offer(_ action: LearnerActionControl.Action, scope: CloudScope, store: StudyStore,
                        observation: LearnerRecordObservation? = nil, journalID: UUID? = nil) {
+        let setupID: UUID? = switch action {
+        case .prepare, .activate, .join: pendingSyncSetup?.id
+        case .remove, .recover, .dismissUnconfirmed: nil
+        }
         learnerOffer = LearnerOffer(control: .init(id: UUID(), action: action), scope: scope,
-                                    boundary: syncBoundary(for: store), observation: observation, journalID: journalID)
+                                    boundary: syncBoundary(for: store), observation: observation, journalID: journalID,
+                                    setupID: setupID, reviewOwner: action == .remove ? pendingRemovalReviewOwner : nil)
     }
 
     private func reportLearnerError(_ error: any Error, store: StudyStore) {
-        switch error as? CloudFailure {
+        let cloudFailure = error as? CloudFailure
+        switch cloudFailure {
         case .accountChanged, .iCloudUnavailable(.noAccount), .iCloudUnavailable(.restricted):
             invalidateLocalAccount()
         default: break
         }
-        let message = switch error as? SyncError {
-        case .recordUnproven:
+        let message = switch (error as? SyncError, cloudFailure) {
+        case (.recordUnproven, _):
             store.t("No compatible record was confirmed. Nothing was merged or confirmed removed.",
                     "未确认兼容的记录。未合并数据，也未确认删除。")
-        case .unrecognizedLearner:
+        case (.unrecognizedLearner, _):
             store.t("This iCloud record is incompatible. Nothing was imported. You can review it for removal separately.",
                     "此 iCloud 记录不兼容，未导入任何内容。可单独查看并选择删除。")
-        case .learnerChanged:
+        case (.learnerChanged, _):
             store.t("The iCloud record or confirmation changed. Check again before making another choice.",
                     "iCloud 记录或确认已更改。请重新检查后再选择。")
+        case (_, .permissionDenied):
+            store.t(error.localizedDescription, "Atelier 无权访问 iCloud 私有存储。")
         default: error.localizedDescription
         }
         store.syncMessage = message
@@ -700,6 +818,7 @@ final class AccountController: ObservableObject {
             membership = member
             adopting = nil
             approvedScope = scope
+            pendingSyncSetup = nil
             pendingSyncOptIn = nil
             lifecycleTask = nil
             store.error = nil
@@ -785,7 +904,29 @@ final class AccountController: ObservableObject {
         }
     }
 
+    #if os(macOS)
+    private func observeApplicationActivation() {
+        let dispatch = dispatchAccountEvent
+        applicationActivationObservation = notifications.publisher(for: NSApplication.didBecomeActiveNotification).sink { @Sendable [weak self] _ in
+            dispatch { [weak self] in await self?.syncOnApplicationActivation() }
+        }
+    }
+
+    private func syncOnApplicationActivation() async {
+        guard let store, accountChecksInFlight == 0, !store.syncing, pendingSyncOptIn == nil, learnerOffer == nil,
+              !checkingStudyReset, resetOffer == nil, !earlierShare.isBusy, case .idle = earlierShare.stage else { return }
+        // Ordinary sync checks the current account without superseding consent or an explicit action.
+        if !ready {
+            await checkAccounts()
+        } else if enabled {
+            await sync()
+        }
+    }
+    #endif
+
     func accountNotification() async {
+        accountChecksInFlight += 1
+        defer { accountChecksInFlight -= 1 }
         invalidateLocalAccount()
         let token = verificationGeneration
         if let client { await queueMembershipChange { await client.invalidateAccount() }.value }
@@ -793,10 +934,17 @@ final class AccountController: ObservableObject {
         await refresh()
     }
     func refresh(reconnecting expectedScope: CloudScope? = nil) async {
-        guard configured, let store, !earlierShare.isBusy else { return }
+        guard configured, store != nil, !earlierShare.isBusy else { return }
         discardPendingOptIn()
         cancelResetAction()
         earlierShare.invalidate()
+        await checkAccounts(reconnecting: expectedScope)
+    }
+
+    private func checkAccounts(reconnecting expectedScope: CloudScope? = nil) async {
+        guard let store else { return }
+        accountChecksInFlight += 1
+        defer { accountChecksInFlight -= 1 }
         do {
             try startClientIfNeeded()
             observeAccountNotifications()
@@ -843,7 +991,7 @@ final class AccountController: ObservableObject {
                 ready = true
                 store.syncMessage = canSync(scope)
                     ? store.t("iCloud verified · syncing…", "iCloud 已验证，正在同步…")
-                    : store.t("Sync is off. Turn it on to sync.", "同步已关闭，可开启同步。")
+                    : store.t("Sync is off. Set up iCloud sync to get started.", "同步已关闭。可在设置中开启 iCloud 同步。")
                 if current, canSync(scope) { await sync() }
             } else if let previousScope, current, enabled,
                       isRetryableConnectivityFailure(CloudFailure.iCloudUnavailable(state.iCloud), since: reconnectAtStart) {
@@ -1237,9 +1385,14 @@ extension AccountController {
         let record: VersionedRecord
         let joining: Bool
         var unconfirmedAttempt: StudyResetReceipt? = nil
+        var reviewOwner: UUID? = nil
     }
 
     var progressResetControl: ProgressResetControl? { resetOffer?.control }
+    func presentsResetReview(in owner: UUID?) -> Bool {
+        resetOffer?.reviewOwner.map { $0 == owner } ?? true
+    }
+
     var canResetStudyLocally: Bool { !enabled && pendingSyncOptIn == nil && resetOffer == nil && !checkingStudyReset }
 
     func resetStudyLocally(generation: UUID, epoch: String, from control: SyncPreferenceControl) {
@@ -1251,6 +1404,7 @@ extension AccountController {
         resetTask?.cancel()
         resetTask = nil
         resetOperationID = nil
+        pendingResetReviewOwner = nil
         resetOffer = nil
         checkingStudyReset = false
     }
@@ -1261,9 +1415,10 @@ extension AccountController {
             (offer.joining ? !enabled : membership == offer.membership && canSync(offer.scope))
     }
 
-    private func startResetAction(_ action: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
+    private func startResetAction(reviewOwner: UUID? = nil, _ action: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let id = UUID()
         resetOperationID = id
+        pendingResetReviewOwner = reviewOwner
         checkingStudyReset = true
         let task = Task { [weak self] in
             guard let self else { return }
@@ -1280,23 +1435,25 @@ extension AccountController {
     private func cancelResetActionIfFinished() {
         resetTask = nil
         resetOperationID = nil
+        pendingResetReviewOwner = nil
         checkingStudyReset = false
     }
 
     @discardableResult
-    func reviewSharedReset() -> Task<Void, Never>? {
+    func reviewSharedReset(settingsReviewOwner: UUID? = nil) -> Task<Void, Never>? {
         guard let store, let scope = cloudScope, let member = membership, let client,
               ready, canSync(scope), !store.syncing, !checkingStudyReset, !earlierShare.isBusy, pendingSyncOptIn == nil else { return nil }
         earlierShare.invalidate()
         let boundary = syncBoundary(for: store)
         resetOffer = nil
-        return startResetAction {
+        return startResetAction(reviewOwner: settingsReviewOwner) {
             @MainActor func current() -> Bool {
                 !Task.isCancelled && self.syncBoundary(for: store) == boundary && self.membership == member && self.canSync(scope)
             }
             do {
                 let resetState = try store.loadStudyResetState()
                 guard resetState.awaitingChoice == nil else { throw StudyResetFailure.changed }
+                if resetState.attemptedReset != nil { self.pendingResetReviewOwner = nil }
                 let (curriculum, apple) = try self.appleCatalog(for: store)
                 guard let base = try self.loadBase(from: store, membership: member),
                       let accepted = try await self.decodeBase(base, membership: member, curriculum: curriculum, apple: apple),
@@ -1316,7 +1473,8 @@ extension AccountController {
                     return
                 }
                 self.resetOffer = ResetOffer(control: .init(id: UUID(), kind: .publish), boundary: boundary,
-                                             membership: member, scope: scope, record: record, joining: false)
+                                             membership: member, scope: scope, record: record, joining: false,
+                                             reviewOwner: settingsReviewOwner)
             } catch {
                 if current() { self.reportResetFailure(error, store: store) }
             }
@@ -1701,6 +1859,9 @@ private enum SyncError: LocalizedError {
 struct AccountSettingsView: View {
     @EnvironmentObject private var store: StudyStore
     @EnvironmentObject private var account: AccountController
+    let reviewOwner: UUID?
+    let onStartSyncSetup: (UUID) -> Void
+
     var body: some View {
         if account.configured {
             Section(store.t("iCloud sync", "iCloud 同步")) {
@@ -1727,11 +1888,20 @@ struct AccountSettingsView: View {
                         }
                     }
                 case .preference(let isOn, let isAvailable, let control):
-                    Toggle(store.t("Sync with iCloud", "与 iCloud 同步"), isOn: Binding(get: { isOn }, set: { value in
-                        account.setEnabled(value, from: control)
-                    }))
-                    .accessibilityIdentifier("sync.preference")
-                    .disabled(!isAvailable)
+                    if isOn {
+                        Toggle(store.t("Sync with iCloud", "与 iCloud 同步"), isOn: Binding(get: { isOn }, set: { value in
+                            account.setEnabled(value, from: control)
+                        }))
+                        .accessibilityIdentifier("sync.preference")
+                    } else {
+                        LabeledContent(store.t("Sync with iCloud", "与 iCloud 同步"), value: store.t("Off", "已关闭"))
+                        Button(store.t("Set Up iCloud Sync", "设置 iCloud 同步")) {
+                            guard account.setEnabled(true, from: control) != nil, let setup = account.syncSetupPresentation else { return }
+                            onStartSyncSetup(setup.id)
+                        }
+                        .accessibilityIdentifier("sync.opt-in.start")
+                        .disabled(!isAvailable)
+                    }
                     if !isOn, account.hasPreviousSyncChoice {
                         Button(store.t("Remove previous sync choice", "移除旧的同步选择")) {
                             account.setEnabled(false, from: control)
@@ -1747,12 +1917,14 @@ struct AccountSettingsView: View {
                     if store.syncing { ProgressView() }
                     Text(store.syncMessage).font(.footnote)
                     earlierWork
-                    if isOn { EarlierShareSettingsView(flow: account.earlierShare) }
+                    if isOn { EarlierShareSettingsView(flow: account.earlierShare, reviewOwner: reviewOwner) }
                     if let control = account.learnerAction {
-                        learnerConfirmation(control)
+                        if account.syncSetupPresentation == nil, account.presentsLearnerReview(in: reviewOwner) {
+                            learnerConfirmation(control)
+                        }
                     } else {
                         Button(store.t("Review iCloud record removal", "查看 iCloud 记录删除选项")) {
-                            account.reviewLearnerRecord(forRemoval: true)
+                            account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: reviewOwner)
                         }
                         .disabled(!account.canReviewRemoval)
                     }

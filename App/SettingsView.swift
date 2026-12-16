@@ -64,7 +64,9 @@ struct SettingsView: View {
     @State private var conjugation: String?
     @State private var goalInputErrors: [DailyGoal: DailyGoal.InputError] = [:]
     @State private var savedTiming: StudyStore.GoalTiming?
+    @State private var syncSetupID: UUID?
     @FocusState private var focusedGoal: DailyGoal?
+    var reviewOwner: UUID? = nil
 
     var body: some View {
         Form {
@@ -142,7 +144,7 @@ struct SettingsView: View {
                         .textSelection(.enabled)
                 }
             }
-            AccountSettingsView()
+            AccountSettingsView(reviewOwner: reviewOwner) { syncSetupID = $0 }
             Section(store.t("Your data", "你的数据")) {
                 Button(account.configured
                        ? store.t("Export this profile's study backup", "导出此档案的学习备份")
@@ -159,7 +161,7 @@ struct SettingsView: View {
                         } catch { store.error = error.localizedDescription }
                     }
                 }
-                StudyResetSettingsView()
+                StudyResetSettingsView(reviewOwner: reviewOwner)
             }
             Section(store.t("Native-port limits", "原生版本限制")) {
                 Text(store.t("New text-only JSON packs are supported. ZIP/audio imports, course revision replacement, browser-state migration and erase-all-data are not implemented. Companion JSON uses the native schema, not the web export schema.",
@@ -169,6 +171,14 @@ struct SettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle(store.t("Settings", "设置"))
+        .sheet(item: Binding(get: {
+            account.syncSetupPresentation.flatMap { $0.id == syncSetupID ? $0 : nil }
+        }, set: { _ in
+            // Only the rendered step's Cancel or disappearance may cancel the operation.
+        })) { setup in
+            SyncSetupSheet(id: setup.id)
+                .dynamicTypeSize(typeSize)
+        }
         #if os(iOS)
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if focusedGoal != nil { focusedGoalSaveBar }
@@ -181,6 +191,121 @@ struct SettingsView: View {
             if case .failure(let error) = result { store.error = error.localizedDescription }
         }
     }
+
+    private struct SyncSetupSheet: View {
+        @EnvironmentObject private var store: StudyStore
+        @EnvironmentObject private var account: AccountController
+        @Environment(\.dynamicTypeSize) private var typeSize
+        @AccessibilityFocusState private var headingFocused: Bool
+        let id: UUID
+
+        var body: some View {
+            if let setup = account.syncSetupPresentation, setup.id == id {
+                let copy = wording(for: setup.step)
+                VStack(spacing: 0) {
+                    ViewThatFits(in: .vertical) {
+                        explanation(setup, title: copy.title, detail: copy.detail)
+                        ScrollView {
+                            explanation(setup, title: copy.title, detail: copy.detail)
+                        }
+                    }
+                    Divider()
+                    ViewThatFits(in: .horizontal) {
+                        HStack { Spacer(); actions(setup, primary: copy.primary) }
+                        VStack(alignment: .trailing) { actions(setup, primary: copy.primary) }
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .id(setup.stepID)
+                    .padding(20)
+                    .layoutPriority(1)
+                }
+                #if os(macOS)
+                .frame(minWidth: 360, idealWidth: 420, maxWidth: 480, minHeight: 240, idealHeight: 270)
+                #else
+                .frame(maxWidth: 508)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .presentationDetents(typeSize.isAccessibilitySize ? [.large] : [.medium, .large])
+                #endif
+                .interactiveDismissDisabled()
+                .onChange(of: setup.stepID, initial: true) { _, _ in headingFocused = true }
+                .onDisappear { account.cancelSyncSetup(setup) }
+                .accessibilityIdentifier("sync.opt-in.sheet")
+            }
+        }
+
+        private func explanation(_ setup: AccountController.SyncSetupPresentation, title: String, detail: String) -> some View {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title)
+                    .font(.title2.bold())
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityFocused($headingFocused)
+                    .id(setup.stepID)
+                if case .checking = setup.step {
+                    ProgressView()
+                        .accessibilityHidden(true)
+                }
+                Text(detail)
+                Text(store.t("Sync is off. Guest study stays on this device.",
+                             "同步仍未开启。访客学习记录保留在此设备。"))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(24)
+        }
+
+        @ViewBuilder private func actions(_ setup: AccountController.SyncSetupPresentation, primary: String?) -> some View {
+            Button(store.t("Cancel", "取消"), role: .cancel) { account.cancelSyncSetup(setup) }
+                .buttonStyle(.bordered)
+                .keyboardShortcut(.cancelAction)
+                .accessibilityIdentifier("sync.opt-in.sheet.cancel")
+            if let primary, case .confirmation(let control) = setup.step {
+                Button(primary) { account.confirmLearnerAction(control) }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("sync.opt-in.sheet.confirm")
+            }
+        }
+
+        private func wording(for step: AccountController.SyncSetupPresentation.Step) -> (title: String, detail: String, primary: String?) {
+            switch step {
+            case .checking(_, .prepare):
+                (store.t("Preparing an empty record…", "正在准备空白记录…"),
+                 store.t("No study data is sent.", "不会上传任何学习数据。"), nil)
+            case .checking(_, .activate):
+                (store.t("Starting iCloud sync…", "正在开启 iCloud 同步…"),
+                 store.t("Waiting for iCloud to confirm the new study profile.", "正在等待 iCloud 确认新的学习档案。"), nil)
+            case .checking(_, .join):
+                (store.t("Joining the iCloud study profile…", "正在加入 iCloud 学习档案…"),
+                 store.t("Checking the profile again before joining.", "加入前会再次检查此档案。"), nil)
+            case .checking:
+                (store.t("Checking iCloud…", "正在检查 iCloud…"),
+                 store.t("Looking for an iCloud study record.", "正在查找 iCloud 学习记录。"), nil)
+            case .confirmation(let control):
+                switch control.action {
+                case .prepare:
+                    (store.t("Prepare an empty iCloud record?", "准备空白 iCloud 记录？"),
+                     store.t("No record was found. Preparing writes only the record format and a random version to iCloud, not study data. You’ll confirm separately to start sync.",
+                             "未找到记录。准备空白记录只向 iCloud 写入记录格式和随机版本，不会上传学习数据。开启同步需要另行确认。"),
+                     store.t("Prepare Record", "准备记录"))
+                case .activate:
+                    (store.t("Start sync with an empty record?", "从空白记录开始同步？"),
+                     store.t("Start Sync opens a separate iCloud study profile. Cancel leaves the prepared empty record in iCloud.",
+                             "开始同步会打开独立的 iCloud 学习档案。取消不会删除 iCloud 中已准备好的空白记录。"),
+                     store.t("Start Sync", "开始同步"))
+                case .join:
+                    (store.t("Join this iCloud study profile?", "加入此 iCloud 学习档案？"),
+                     store.t("Use the existing profile on this device. Earlier changes won’t upload automatically.",
+                             "在此设备上使用现有档案。之前的更改不会自动上传。"),
+                     store.t("Join", "加入"))
+                case .remove, .recover, .dismissUnconfirmed:
+                    (store.t("Sync setup changed", "同步设置已更改"),
+                     store.t("Close this window and review the current action in Settings.", "关闭此窗口，在设置中查看当前操作。"), nil)
+                }
+            }
+        }
+    }
+
     var backup: JSONDocument<Replica> { JSONDocument(value: archivedBackup ?? store.replica) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
