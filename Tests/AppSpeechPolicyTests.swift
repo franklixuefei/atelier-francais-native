@@ -1,25 +1,30 @@
-import AtelierSpeech
+@testable import AtelierSpeech
 import Foundation
 import XCTest
 @testable import AtelierCore
 
 final class AppSpeechPolicyTests: XCTestCase {
-    @MainActor func testPackagedPolicyResolvesInstalledFranceThomasWithoutPlaying() {
-        let speech = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load())
-        XCTAssertNotEqual(speech.voiceAvailability, .automaticVoicePolicyUnavailable)
-        let thomasNames = ["Thomas", "Thomas (Enhanced)", "Thomas (Premium)"]
-        let thomas = speech.availableVoices.filter { thomasNames.contains($0.name) && $0.language == "fr-FR" }
-        if let bestQuality = thomas.map(\.quality).max(), let automatic = speech.automaticVoice {
-            XCTAssertTrue(thomas.contains(automatic))
-            XCTAssertEqual(automatic.quality, bestQuality)
-        } else {
-            XCTAssertTrue(thomas.isEmpty, "Automatic did not resolve an installed France Thomas.")
-        }
-        if let automatic = speech.automaticVoice {
-            XCTAssertEqual(automatic.language, "fr-FR")
-            print("Bundled policy -> \(automatic.name) | \(automatic.language) | \(automatic.quality) | \(automatic.id)")
-        }
-        XCTAssertEqual(speech.playbackState, .idle)
+    @MainActor func testPackagedPolicyPrefersThomasAndNeverFallsBackToExcludedVoices() {
+        let driver = PickerDevice()
+        let thomas = FrenchVoice(id: "thomas", name: "Thomas (Enhanced)", language: "fr-FR", quality: .enhanced)
+        let compact = FrenchVoice(id: "compact", name: "Thomas", language: "fr-FR", quality: .standard)
+        let eddy = FrenchVoice(id: "eddy", name: "Eddy", language: "fr-FR", quality: .premium)
+        let fallback = FrenchVoice(id: "fallback", name: "Amélie", language: "fr-FR", quality: .premium)
+        driver.voices = [eddy, fallback, compact, thomas]
+        let speech = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load(), driver: driver)
+        XCTAssertEqual(speech.automaticVoice, thomas)
+        driver.voices = [eddy, fallback]
+        speech.refreshVoices()
+        XCTAssertEqual(speech.automaticVoice, fallback)
+        driver.voices = [eddy]
+        speech.refreshVoices()
+        XCTAssertFalse(speech.canPronounce("le café"))
+        speech.pronounce("le café")
+        XCTAssertEqual(speech.playbackState, .failed(.automaticFranceVoiceUnavailable))
+        XCTAssertTrue(driver.requests.isEmpty)
+        speech.selectVoice(identifier: eddy.id)
+        speech.pronounce("le café")
+        XCTAssertEqual(driver.requests.count, 1)
     }
 
     @MainActor func testMissingMalformedAndInvalidConfigurationDisableOnlyAutomatic() throws {
@@ -39,11 +44,11 @@ final class AppSpeechPolicyTests: XCTestCase {
             return AppSpeechPolicy.load(from: url)
         } + [AppSpeechPolicy.load(from: nil)]
         for policy in policies {
-            let speech = FrenchPronunciation(automaticVoicePolicy: policy)
+            let speech = FrenchPronunciation(automaticVoicePolicy: policy, driver: PickerDevice())
             XCTAssertEqual(speech.voiceAvailability, .automaticVoicePolicyUnavailable)
             XCTAssertNil(speech.automaticVoice)
             XCTAssertFalse(speech.canPronounce("Une phrase."))
-            XCTAssertTrue(speech.canPronounce("le café"))
+            XCTAssertFalse(speech.canPronounce("le café"))
         }
     }
 }

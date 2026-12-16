@@ -1,13 +1,63 @@
 import SwiftUI
 import AtelierSpeech
 
+struct AppleNextLessonSection: View {
+    @EnvironmentObject private var store: StudyStore
+    @EnvironmentObject private var account: AccountController
+
+    var body: some View {
+        switch Result(catching: { try account.appleNextChoiceControl(for: store) }) {
+        case .success(let control?):
+            let conflict = control.choices.options.count > 1
+            Section {
+                ForEach(control.choices.options) { option in
+                    let path = option.path.text(store.language)
+                    if conflict {
+                        Button {
+                            account.resolveAppleNextLesson(option.id, from: control, for: store)
+                        } label: {
+                            lessonLabel(option.lesson, path: path)
+                        }
+                        .accessibilityLabel(Text(verbatim: store.t("Choose \(option.lesson), \(path)", "选择 \(path) 的 \(option.lesson)")))
+                    } else {
+                        lessonLabel(option.lesson, path: path)
+                    }
+                }
+            } header: {
+                Text(conflict ? store.t("Choose your next lesson", "选择下节课")
+                     : store.t("Shared next lesson", "共享的下节课"))
+            } footer: {
+                if conflict {
+                    Text(store.t("Different lessons were selected. If you don’t choose, your usual path continues. Today’s lesson stays the same.",
+                                 "下节课有不同的选择。如果暂不选择，会继续按原路径学习。今天的课程不会改变。"))
+                } else if !store.isBundledPath(store.pathID) {
+                    Text(store.t("This device will continue on its local path.", "此设备会继续按本地路径学习。"))
+                }
+            }
+        case .failure:
+            Text(store.t("The next lesson choices couldn’t be verified.", "无法验证下节课的选项。"))
+                .font(.footnote).foregroundStyle(.secondary)
+        case .success(nil):
+            EmptyView()
+        }
+    }
+
+    private func lessonLabel(_ lesson: String, path: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(verbatim: lesson)
+            Text(verbatim: path).font(.footnote).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.leading)
+    }
+}
+
 struct SettingsView: View {
     @EnvironmentObject private var store: StudyStore
     @EnvironmentObject private var account: AccountController
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
-    @State private var resetGeneration: UUID?
     @State private var exporting = false
+    @State private var archivedBackup: Replica?
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
     @State private var vocabulary: String?
@@ -17,7 +67,6 @@ struct SettingsView: View {
     @FocusState private var focusedGoal: DailyGoal?
 
     var body: some View {
-        let displayedGeneration = store.generation
         Form {
             Section(store.t("Help", "帮助")) {
                 NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView() }
@@ -34,12 +83,18 @@ struct SettingsView: View {
                     Text(store.t("Light", "浅色")).tag("light")
                     Text(store.t("Dark", "深色")).tag("dark")
                 }
-                Picker(store.t("Next study day's path", "下个学习日的路径"),
+                Picker(store.usesAppleCourseRecord ? store.t("Usual study path", "常用学习路径")
+                       : store.t("Next study day's path", "下个学习日的路径"),
                        selection: Binding(get: { store.pathID }, set: store.selectPath)) {
                     ForEach(store.availablePaths) { path in Text(store.pathLabel(path)).tag(path.id) }
                 }
-                Text(store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。")).font(.footnote).foregroundStyle(.secondary)
+                Text(store.usesAppleCourseRecord
+                     ? store.t("This sets your usual path. It does not choose between shared next lessons. Imported paths stay on this device.",
+                               "此设置用于选择常用路径，不会替你选择共享的下节课。导入的路径仅保存在本机。")
+                     : store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。"))
+                    .font(.footnote).foregroundStyle(.secondary)
             }
+            AppleNextLessonSection()
             Section {
                 dailyGoalFields
             } header: {
@@ -48,6 +103,7 @@ struct SettingsView: View {
                 Text(store.t("New goals apply today if you haven’t started studying, otherwise on your next study day. Each lesson uses only its own words and forms.",
                              "尚未开始学习时，目标今日生效；否则下个学习日生效。每课只分配该课已有的单词和动词变位。"))
             }
+
             #if os(macOS)
             .controlSize(.large)
             #endif
@@ -58,8 +114,8 @@ struct SettingsView: View {
                     SpeechSpeedPicker()
                 }
 
-                Text(store.t("Listen and Replay use the new speed if they haven’t been handed off for playback. Recordings can also change speed while playing. Device Voice can’t change speed after it’s queued; timing varies by voice.",
-                             "朗读或重播尚未交给播放系统时，会使用新的速度。录音播放中也可以变速。设备语音加入播放队列后无法变速，实际时长因声音而异。"))
+                Text(store.t("Change speed before Device Voice is queued or after it stops. This also applies to the preview.",
+                             "可在设备语音加入播放队列前或停止后更改速度，试听也一样。"))
                     .font(.footnote).foregroundStyle(.secondary)
                 VoiceSelectionControls()
                 VStack(alignment: .leading, spacing: 8) {
@@ -69,43 +125,41 @@ struct SettingsView: View {
                 #if os(macOS)
                 .padding(.vertical, 6)
                 #endif
-                Text(store.t("Recorded words use their original speaker. Other prompts use an installed French voice.",
-                             "有录音的单词使用原录音者的声音；其他内容使用已安装的法语语音。"))
+                Text(speech.recordingCredits == nil
+                     ? store.t("All pronunciation uses an installed French voice. Once installed, it works offline without a microphone. Your voice choice stays on this device.",
+                               "所有发音均由已安装的法语语音朗读。安装后可离线使用，无需麦克风。语音选择仅保存在本机。")
+                     : store.t("Available recordings play offline and can change speed while playing. Other prompts use an installed French voice. Your voice choice stays on this device.",
+                               "有录音的内容可离线播放，并可在播放中变速。其他内容由已安装的法语语音朗读。语音选择仅保存在本机。"))
                     .font(.footnote).foregroundStyle(.secondary)
-                Text(store.t("Your device voice choice stays on this device. Neither playback source needs a microphone or network.", "设备语音选择仅保存在本机。两种发音来源均不需要麦克风或网络。")).font(.footnote).foregroundStyle(.secondary)
             }
             #if os(macOS)
             .controlSize(.large)
             #endif
-            Section(store.t("Recording credits", "录音鸣谢")) {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(store.t("Nicolas Vion recorded these words for the Shtooka Project’s Base Audio Libre de Mots Français (fra-balm-voc).",
-                                 "这些单词由 Nicolas Vion 录制，来自 Shtooka 项目的 Base Audio Libre de Mots Français（fra-balm-voc）。"))
-                    Text(store.t("The package notice lists © 2006–2007 Nicolas Vion and identifies CC BY 2.0 FR. These are copyright years, not a recording date range; one included recording is dated April 21, 2008.",
-                                 "资源包声明载有 © 2006–2007 Nicolas Vion，并注明 CC BY 2.0 FR 许可。这里的年份是版权声明年份，并非录制日期范围；其中一段录音的日期为 2008 年 4 月 21 日。"))
-                    Text(verbatim: store.t("Historical source address: http://shtooka.net/audio-base/fra/",
-                                           "原始来源网址：http://shtooka.net/audio-base/fra/"))
-                    Text(store.t("We converted the FLAC files to 64 kb/s mono MP3, trimmed silence at the start and end, and normalized the volume. Credit does not imply that Nicolas Vion or the Shtooka Project endorses Atelier.",
-                                 "我们将 FLAC 文件转换为 64 kb/s 单声道 MP3，裁去开头和结尾的静音，并对音量进行归一化。署名不代表 Nicolas Vion 或 Shtooka 项目为 Atelier 背书。"))
+            if let credits = speech.recordingCredits {
+                Section(store.t("Recording credits", "录音鸣谢")) {
+                    Text(verbatim: store.t(credits.english, credits.simplifiedChinese))
+                        .font(.footnote)
+                        .textSelection(.enabled)
                 }
-                .font(.footnote)
-                .textSelection(.enabled)
-                Link(store.t("Shtooka package notice (archive)", "Shtooka 资源包声明（存档）"),
-                     destination: URL(string: "https://web.archive.org/web/20241229021857id_/https://packs.shtooka.net/fra-balm-voc/readme.txt")!)
-                Link(store.t("CC BY 2.0 FR license", "CC BY 2.0 FR 许可条款"),
-                     destination: URL(string: "https://creativecommons.org/licenses/by/2.0/fr/")!)
             }
             AccountSettingsView()
             Section(store.t("Your data", "你的数据")) {
                 Button(account.configured
                        ? store.t("Export this profile's study backup", "导出此档案的学习备份")
-                       : store.t("Export study backup", "导出学习备份")) { exporting = true }
-                Button(store.t("Reset study progress", "重置学习进度"), role: .destructive) {
-                    guard displayedGeneration == store.generation else { return }
-                    resetGeneration = displayedGeneration
+                       : store.t("Export study backup", "导出学习备份")) {
+                    archivedBackup = nil
+                    exporting = true
                 }
-                Text(resetExplanation)
-                    .font(.footnote).foregroundStyle(.secondary)
+                if store.hasLocalResetArchive {
+                    Button(store.t("Export latest archived local study", "导出最近存档的本地学习记录")) {
+                        do {
+                            guard let archived = try store.latestLocalResetArchive() else { throw ContentError.invalid }
+                            archivedBackup = archived
+                            exporting = true
+                        } catch { store.error = error.localizedDescription }
+                    }
+                }
+                StudyResetSettingsView()
             }
             Section(store.t("Native-port limits", "原生版本限制")) {
                 Text(store.t("New text-only JSON packs are supported. ZIP/audio imports, course revision replacement, browser-state migration and erase-all-data are not implemented. Companion JSON uses the native schema, not the web export schema.",
@@ -121,39 +175,15 @@ struct SettingsView: View {
         }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
-        .onChange(of: displayedGeneration) { _, generation in
-            if resetGeneration != generation { resetGeneration = nil }
-        }
         .onDisappear { speechPreparation.stop(speech) }
-        .confirmationDialog(account.configured
-                            ? store.t("Reset this profile's progress? Saved words and preferences stay.", "重置此档案的进度？保留收藏词汇和偏好。")
-                            : store.t("Reset study progress? Saved words and preferences stay.", "重置学习进度？保留收藏词汇和偏好。"),
-                            isPresented: resetPresented, titleVisibility: .visible, presenting: resetGeneration) { generation in
-            Button(store.t("Reset progress", "重置进度"), role: .destructive) {
-                store.resetProgress(expectedGeneration: generation)
-            }
-            Button(store.t("Cancel", "取消"), role: .cancel) { resetGeneration = nil }
-        }
-        .fileExporter(isPresented: $exporting, document: backup, contentType: .json, defaultFilename: "atelier-study-backup") { result in
+        .fileExporter(isPresented: $exporting, document: backup, contentType: .json,
+                      defaultFilename: archivedBackup == nil ? "atelier-study-backup" : "atelier-archived-local-study") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }
         }
     }
-    var backup: JSONDocument<Replica> { JSONDocument(value: store.replica) }
+    var backup: JSONDocument<Replica> { JSONDocument(value: archivedBackup ?? store.replica) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
-    }
-
-    private var resetPresented: Binding<Bool> {
-        Binding(get: { resetGeneration == store.generation },
-                set: { if !$0 { resetGeneration = nil } })
-    }
-
-    private var resetExplanation: String {
-        let local = store.t("Reset removes the active study history, drills, mistakes and readings from view; saved words, lookups, imported courses, companion records, grammar references and preferences remain.",
-                            "重置会清除当前可见的学习历史、练习、错误和阅读；保留收藏、查词、课程包、伴学记录、语法参考和偏好设置。")
-        return account.configured
-            ? local + store.t(" An epoch prevents old offline work from returning after sync.", "新的进度纪元会防止旧离线进度在同步后恢复。")
-            : local
     }
 
     private var hasGoalDraft: Bool { vocabulary != nil || conjugation != nil }

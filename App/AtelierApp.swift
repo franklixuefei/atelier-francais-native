@@ -9,16 +9,26 @@ import UIKit
 // one resume action, and bilingual explanations beside original French.
 @main
 struct AtelierApp: App {
-    @StateObject private var store = StudyStore()
-    @State private var pronunciation = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load())
-    @State private var speechPreparation = SpeechPlaybackPreparation {
-        #if os(iOS)
-        try await AppSpeechAudioSession.prepare()
-        #endif
-    }
+    @StateObject private var store: StudyStore
+    @State private var pronunciation: FrenchPronunciation
+    @State private var speechPreparation: SpeechPlaybackPreparation
     @StateObject private var account = AccountController()
     @State private var appliedVoice: String?
     @State private var launchIntro = LaunchIntroClaim()
+
+    @MainActor init() {
+        let pronunciation = FrenchPronunciation(automaticVoicePolicy: AppSpeechPolicy.load())
+        let speechPreparation = SpeechPlaybackPreparation {
+            #if os(iOS)
+            try await AppSpeechAudioSession.prepare()
+            #endif
+        }
+        _pronunciation = State(initialValue: pronunciation)
+        _speechPreparation = State(initialValue: speechPreparation)
+        _store = StateObject(wrappedValue: StudyStore(onProfileChange: {
+            speechPreparation.profileChanged(pronunciation)
+        }))
+    }
 
     var body: some SwiftUI.Scene {
         studyWindow
@@ -53,7 +63,6 @@ struct AtelierApp: App {
             .preferredColorScheme(store.preferredColorScheme)
             #endif
             .tint(Color.accentColor)
-            .onChange(of: store.scope) { _, _ in speechPreparation.stop(pronunciation) }
             .onChange(of: store.localVoiceID, initial: true) { _, identifier in
                 guard appliedVoice != identifier else { return }
                 appliedVoice = identifier
@@ -834,31 +843,12 @@ private struct TodayView: View {
                 if let assignment = store.assignment, !plan.remainingWords.isEmpty {
                     LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
                 }
-                let alternatives = store.todayAlternatives
-                if alternatives.count > 1 {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text(account.configured
-                             ? store.t("Plans created offline on other devices", "其他设备离线创建的计划")
-                             : store.t("Other study plans", "其他学习计划")).font(.headline)
-                        Text(store.t("Both plans and their answers are preserved. Choose the one to continue; answers never transfer to a different lesson.",
-                                     "两个计划及其答案都已保留。选择继续的计划；答案不会套用到其他课程。")).font(.footnote)
-                        ForEach(alternatives) { other in
-                            Button {
-                                store.selectPlan(other)
-                            } label: {
-                                VStack(alignment: .leading, spacing: 4) {
-                                    Text(other.lesson.title)
-                                    Text(store.t("\(other.words.count) words · \(other.prompts.count) forms",
-                                                 "\(other.words.count) 个单词 · \(other.prompts.count) 个变位"))
-                                        .font(.footnote).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                todayChoices()
                 if !store.hasWork && store.dayPlans.allSatisfy({ $0.date == plan.date }) {
                     studyLink(store.t("Choose a starting path", "选择起始学习路径")) { LessonsView() }
                 }
+            } else if store.todayAlternatives.count > 1 {
+                todayChoices()
             } else {
                 VStack(alignment: .leading, spacing: 16) {
                     ContentUnavailableView(store.t("This path is finished", "这条路径已学完"), systemImage: "checkmark.seal",
@@ -895,6 +885,34 @@ private struct TodayView: View {
         if #available(iOS 27.1, *) { return 660 }
         #endif
         return 760
+    }
+
+    @ViewBuilder private func todayChoices() -> some View {
+        let alternatives = store.todayAlternatives
+        if alternatives.count > 1 {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(store.t("Choose a plan for Today", "选择今日计划"))
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Text(store.t("Each plan keeps its own progress. Choose the one to continue.",
+                             "每个计划独立保留进度。请选择要继续的计划。")).font(.footnote)
+                ForEach(alternatives) { other in
+                    let choice = store.todayChoice(for: other)
+                    let progress = store.todayChoiceProgress(other)
+                    Button {
+                        store.selectTodayPlan(choice)
+                    } label: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(other.lesson.title)
+                            Text(verbatim: progress)
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .accessibilityLabel(Text(verbatim: other.lesson.title))
+                    .accessibilityValue(Text(verbatim: progress))
+                }
+            }
+        }
     }
 
     private func todayActivityLink<Label: View>(_ activity: Activity, @ViewBuilder label: () -> Label) -> some View {
@@ -1155,7 +1173,7 @@ struct SpeechButtons: View {
     @State private var playbackControl = UUID()
     private var source: PronunciationSource { speech.source(for: text) }
     private var matchesLast: Bool {
-        speech.lastTarget == target && speech.lastText == text && speech.playbackSource == source
+        speechPreparation.matchesLast(command(.replay), in: store, using: speech)
     }
     private var canPlay: Bool { speech.canPronounce(text) }
     private var isPlaying: Bool { isNarratingExcerpt || (matchesLast && speech.hasActivePlayback) }
@@ -1256,9 +1274,10 @@ struct SpeechButtons: View {
         }
     }
     @ViewBuilder private var playbackButton: some View {
+        let listen = command(.listen)
         switch style {
         case .prompt, .passage:
-            Button(action: togglePlayback) {
+            Button { togglePlayback(listen) } label: {
                 titledPlaybackLabel
                     .labelStyle(.titleAndIcon)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1267,7 +1286,7 @@ struct SpeechButtons: View {
             .buttonStyle(.bordered)
             .disabled(!canPlay && !canStop)
         case .excerpt:
-            Button(action: togglePlayback) {
+            Button { togglePlayback(listen) } label: {
                 Image(systemName: playbackIcon)
                     .foregroundStyle(.tint)
                     .audioTouchTarget()
@@ -1282,18 +1301,18 @@ struct SpeechButtons: View {
     }
     private var audioOptions: some View {
         let slower = store.requestedSpeed.nextSlower
+        let listen = command(.listen)
+        let replay = command(.replay)
         return Menu {
             Button {
-                if let slower { play(.oneShot(slower)) }
+                if let slower { play(listen, speed: .oneShot(slower)) }
             } label: {
                 Label(slowerTitle(slower), systemImage: "tortoise")
             }
             .disabled(slower == nil)
             .accessibilityHint(slower == nil ? "" : store.t("Doesn't change your speed setting.", "不更改速度设置。"))
             Button {
-                withReadyAudio(speed: .requested(store.requestedSpeed)) { [speech] choice in
-                    speech.replay(speedChoice: choice)
-                }
+                play(replay, speed: .requested(store.requestedSpeed))
             } label: {
                 Label(store.t("Replay", "重播"), systemImage: "arrow.counterclockwise")
             }
@@ -1313,30 +1332,24 @@ struct SpeechButtons: View {
         let factor = speed.rawValue.formatted()
         return store.t("Slower · \(factor)×", "更慢 · \(factor) 倍速")
     }
-    private func togglePlayback() {
+    private func togglePlayback(_ command: SpeechPlaybackPreparation.Command) {
+        guard command.profile == store.generation else { return }
         if canStop {
             speechPreparation.stop(speech)
         } else {
-            play(.requested(store.requestedSpeed))
+            play(command, speed: .requested(store.requestedSpeed))
         }
     }
-    private func play(_ speed: PronunciationSpeedChoice) {
-        withReadyAudio(speed: speed) { [speech, text, target] choice in
-            speech.pronounce(text, speedChoice: choice, target: target)
-        }
+    private func command(_ action: SpeechPlaybackPreparation.Command.Action) -> SpeechPlaybackPreparation.Command {
+        .init(action: action, text: text, target: target, control: playbackControl, profile: store.generation)
     }
-    private func withReadyAudio(speed: PronunciationSpeedChoice,
-                                _ play: @escaping @MainActor (PronunciationSpeedChoice) -> Void) {
+    private func play(_ command: SpeechPlaybackPreparation.Command, speed: PronunciationSpeedChoice) {
         #if os(iOS)
-        speechPreparation.submit(owner: .init(control: playbackControl, scope: target?.scope), speed: speed) { speed in
-            guard UIApplication.shared.applicationState == .active else { return }
-            play(speed)
-        } failed: { [store] error in
-            guard UIApplication.shared.applicationState == .active else { return }
-            store.error = store.t("Audio output could not start. ", "音频输出无法启动。") + error.localizedDescription
-        }
+        speechPreparation.play(command, speed: speed, in: store, using: speech, afterActivationIf: {
+            UIApplication.shared.applicationState == .active
+        })
         #else
-        play(speed)
+        speechPreparation.play(command, speed: speed, in: store, using: speech)
         #endif
     }
 }
@@ -1360,6 +1373,10 @@ struct SpeechSpeedPicker: View {
     @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
 
     private var timingHint: String {
+        if !speech.canChangePlaybackSpeed {
+            return store.t("Stop Device Voice or wait for it to finish to change speed.",
+                           "停止设备语音或等待播放结束后，即可更改速度。")
+        }
         if speech.playbackSource == .humanRecording, speech.playbackState == .speaking {
             return store.t("Changes the speed of the current recording.", "立即更改当前录音的播放速度。")
         }
@@ -1375,13 +1392,7 @@ struct SpeechSpeedPicker: View {
 
     var body: some View {
         Picker(selection: Binding(get: { store.requestedSpeed }, set: { speed in
-            guard store.setRequestedSpeed(speed) else { return }
-            if speechPreparation.pendingOwner != nil {
-                speechPreparation.updatePendingRequestedSpeed(speed)
-                speech.updateRecordingSpeed(speed)
-            } else {
-                speech.updateRequestedPlaybackSpeed(speed)
-            }
+            speechPreparation.selectRequestedSpeed(speed, in: store, speech: speech)
         })) {
             ForEach(PronunciationSpeed.allCases, id: \.self) { speed in
                 Text("\(speed.rawValue.formatted())×").tag(speed)
@@ -1390,6 +1401,7 @@ struct SpeechSpeedPicker: View {
             Label("\(store.rate.formatted())×", systemImage: "speedometer")
         }
         .pickerStyle(.menu)
+        .disabled(!speech.canChangePlaybackSpeed)
         .accessibilityLabel(store.t("Requested playback speed", "请求的朗读速度"))
         .accessibilityValue("\(store.rate.formatted())×")
         .accessibilityHint(timingHint)

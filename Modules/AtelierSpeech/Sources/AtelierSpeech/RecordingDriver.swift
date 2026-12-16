@@ -37,9 +37,10 @@ final class NativeRecordingDriver: RecordingDriver {
     private var stopping: UUID?
     private var onStopped: (@MainActor () -> Void)?
 
-    convenience init() {
+    convenience init(recordingsDirectory: URL) {
         self.init { recording, speed, complete throws(PronunciationError) in
-            NativeRecordingPlayer(player: try Self.makePlayer(recording: recording, speed: speed), complete: complete)
+            let player = try Self.makePlayer(recording: recording, speed: speed, in: recordingsDirectory)
+            return NativeRecordingPlayer(player: player, complete: complete)
         }
     }
 
@@ -116,9 +117,9 @@ final class NativeRecordingDriver: RecordingDriver {
     }
 
     nonisolated static func makePlayer(
-        recording: Recording, speed: PronunciationSpeed
+        recording: Recording, speed: PronunciationSpeed, in directory: URL
     ) throws(PronunciationError) -> AVAudioPlayer {
-        let data = try recording.verifiedData()
+        let data = try recording.verifiedData(in: directory)
         let player: AVAudioPlayer
         do {
             player = try AVAudioPlayer(data: data, fileTypeHint: AVFileType.mp3.rawValue)

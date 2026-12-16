@@ -62,8 +62,8 @@ struct FrenchPronunciationTests {
         #expect(speech.voiceAvailability == .noAutomaticFranceVoice)
         #expect(speech.selectedVoiceID == nil)
         #expect(!speech.canPronounce("Une phrase."))
-        #expect(speech.canPronounce("le café"))
-        speech.pronounce("Une phrase.")
+        #expect(!speech.canPronounce("le café"))
+        speech.pronounce("le café")
         #expect(speech.playbackState == .failed(.automaticFranceVoiceUnavailable))
         #expect(driver.requests.isEmpty)
         for voice in [eddy, jacques, canada] {
@@ -83,17 +83,17 @@ struct FrenchPronunciationTests {
         #expect(speech.voiceAvailability == .ready(voiceID: "new-system-id"))
     }
 
-    @Test func unavailablePolicyCannotUseCatalogFallbackButManualAndRecordingsRemainUsable() {
+    @Test func unavailablePolicyCannotUseCatalogFallbackButManualVoiceRemainsUsable() {
         let driver = FakeSpeechDriver(voices: [france, canada])
         let speech = FrenchPronunciation(automaticVoicePolicy: .unavailable, driver: driver)
         #expect(speech.automaticVoice == nil)
         #expect(speech.voiceAvailability == .automaticVoicePolicyUnavailable)
-        #expect(speech.canPronounce("le café"))
-        speech.pronounce("Une phrase.")
+        #expect(!speech.canPronounce("le café"))
+        speech.pronounce("le café")
         #expect(speech.playbackState == .failed(.automaticVoicePolicyUnavailable))
         #expect(driver.requests.isEmpty)
         speech.selectVoice(identifier: canada.id)
-        speech.pronounce("Une phrase.")
+        speech.pronounce("le café")
         #expect(driver.requests.last?.voiceID == canada.id)
         speech.selectVoice(identifier: nil)
         #expect(speech.voiceAvailability == .automaticVoicePolicyUnavailable)

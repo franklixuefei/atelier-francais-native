@@ -3,7 +3,7 @@ import CryptoKit
 
 // Per-field hybrid logical clocks provide deterministic, commutative merges.
 // Deleted values retain their stamps; progress resets use a separate epoch.
-struct Stamp: Codable, Comparable, Equatable {
+struct Stamp: Codable, Comparable, Equatable, Sendable {
     var millis: Int64
     var counter: Int
     var device: String
@@ -13,12 +13,12 @@ struct Stamp: Codable, Comparable, Equatable {
         return lhs.device < rhs.device
     }
 }
-struct Entry: Codable, Equatable {
+struct Entry: Codable, Equatable, Sendable {
     var key: String
     var stamp: Stamp
     var value: Data?
 }
-struct Replica: Codable {
+struct Replica: Codable, Sendable {
     var entries: [String: Entry] = [:]
     mutating func merge(_ other: Replica) {
         for entry in other.entries.values { merge(entry) }
@@ -75,6 +75,8 @@ struct Reading: Codable, Hashable {
     }
 }
 struct DayPlan: Codable, Identifiable, Hashable {
+    static let appleCourseIDPrefix = "apple-course-"
+
     var id: String
     var date: String
     var pathID: String
@@ -86,7 +88,8 @@ struct DayPlan: Codable, Identifiable, Hashable {
     var reading: Reading
 
     static func replacementID(_ previous: String, vocabulary: Int, conjugation: Int) -> String {
-        SHA256.hash(data: Data("goals|\(previous)|\(vocabulary)|\(conjugation)".utf8))
+        let prefix = previous.hasPrefix(appleCourseIDPrefix) ? appleCourseIDPrefix : ""
+        return prefix + SHA256.hash(data: Data("goals|\(previous)|\(vocabulary)|\(conjugation)".utf8))
             .map { String(format: "%02x", $0) }.joined()
     }
 

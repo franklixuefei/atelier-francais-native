@@ -39,8 +39,8 @@ struct LessonsView: View {
                 }
             }
             Section(store.t("Content and rights", "内容与权利")) {
-                Text(store.t("Original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course. Pronunciation uses credited human recordings and your device's French voice.",
-                             "原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。发音使用注明来源的真人录音及设备法语语音。"))
+                Text(store.t("Original A1–B1 lessons, AI-assisted. Not textbook chapters or a certified course.",
+                             "原创 A1–B1 材料，使用 AI 辅助创作。并非教材章节或认证课程。"))
                 ForEach((store.curriculum?.packs ?? []) + (store.bundledCourses?.credits ?? [])) { credit in
                     VStack(alignment: .leading) { Text(credit.title.text(store.language)); Text(credit.author).font(.footnote).foregroundStyle(.secondary) }
                 }
@@ -220,16 +220,23 @@ private extension View {
 struct PathView: View {
     let path: LearningPath
     @EnvironmentObject private var store: StudyStore
+    @EnvironmentObject private var account: AccountController
     var body: some View {
         List {
             Section {
                 Text(store.pathLabel(path)).font(.title2)
                 if let summary = path.summary { Text(summary.text(store.language)) }
                 if BundledCourseCatalog.owns(path.id) {
-                    Text(store.t("Available offline. Progress on this path stays on this device.",
-                                 "可离线学习。此路径的进度仅保存在本机。")).foregroundStyle(.secondary)
+                    Text(availabilityLabel).foregroundStyle(.secondary)
                 }
-                Button(store.t("Use this path from my next study day", "从下个学习日使用此路径")) { store.selectPath(path.id) }
+                Button(store.usesAppleCourseRecord ? store.t("Use as my usual study path", "设为常用学习路径")
+                       : store.t("Use this path from my next study day", "从下个学习日使用此路径")) {
+                    store.selectPath(path.id)
+                }
+                if store.usesAppleCourseRecord {
+                    Text(store.t("Choosing a path is separate from choosing a specific next lesson.",
+                                 "选择常用路径不会替你选择下节课。")).font(.footnote).foregroundStyle(.secondary)
+                }
                 if store.plan == nil || !store.hasWork && store.dayPlans.allSatisfy({ $0.date == StudyPlanner.dateKey() }) {
                     Button(store.t("Start this path today", "今天开始此路径")) { store.start(path: path, today: true) }
                 }
@@ -251,20 +258,45 @@ struct PathView: View {
             }
         }.navigationTitle(store.pathLabel(path))
     }
+
+    private var availabilityLabel: String {
+        if !store.usesAppleCourseRecord {
+            return store.t("Available offline. Progress on this path stays on this device.", "可离线学习。此路径的进度仅保存在本机。")
+        }
+        if account.enabled && account.canEnableSync {
+            return store.t("Available offline. Eligible progress syncs while iCloud sync is on.", "可离线学习。启用 iCloud 同步时，符合条件的进度会同步。")
+        }
+        return store.t("Available offline. iCloud sync is not active.", "可离线学习。iCloud 同步当前未启用。")
+    }
 }
 struct LessonPreview: View {
     let lesson: Lesson
     let path: LearningPath
     @EnvironmentObject private var store: StudyStore
+    @EnvironmentObject private var account: AccountController
     var body: some View {
         List {
             Section {
                 Text(lesson.title).font(.title2)
                 if let practises = lesson.practises { Text(practises.text(store.language)) }
                 Text(store.t("Previewing never changes today's lesson.", "预览不会改变今日课程。")).font(.footnote).foregroundStyle(.secondary)
-                Button(store.t("Start here next study day", "下个学习日从这里开始")) { store.start(path: path, at: lesson.id, today: false) }
+                switch Result(catching: { try account.nextLessonStartControl(path: path, lesson: lesson, for: store) }) {
+                case .success(let control) where control.needsResolution:
+                    NavigationLink(store.t("Resolve next lesson choices", "解决下节课的选项冲突")) {
+                        Form { AppleNextLessonSection() }
+                            .navigationTitle(store.t("Next study day", "下个学习日"))
+                    }
+                case .success(let control):
+                    Button(store.t("Start here next study day", "下个学习日从这里开始")) {
+                        account.startNextLesson(from: control, for: store)
+                    }
+                case .failure:
+                    Text(store.t("The next lesson choices couldn’t be verified.", "无法验证下节课的选项。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
                 studyLink(store.t("Read lesson text", "阅读课程文本")) { ReaderView(daily: false, preview: lesson) }
             }
+            earlierProgress
             Section(store.t("Words", "单词")) {
                 ForEach(lesson.words) { word in studyLink(word.prompt) { WordDetail(word: word) } }
             }
@@ -281,6 +313,44 @@ struct LessonPreview: View {
         .environment(\.defaultMinListRowHeight, 36)
         #endif
         .navigationTitle(lesson.level)
+    }
+
+    @ViewBuilder private var earlierProgress: some View {
+        let rows = Result {
+            try store.earlierAppleProgress(path: path, lesson: lesson).map { day in
+                (day: day, date: try day.dateLabel(language: store.language))
+            }
+        }
+        switch rows {
+        case .success(let days) where !days.isEmpty:
+            Section {
+                ForEach(days, id: \.day.id) { row in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(verbatim: row.date).font(.subheadline.weight(.semibold))
+                        Text(verbatim: row.day.vocabularyLabel(language: store.language))
+                        ForEach(row.day.activities) { activity in
+                            Text(verbatim: activity.label(language: store.language))
+                            if row.day.vocabularyGoals.count > 1 {
+                                Text(store.t("Goals: \(activity.vocabularyGoal) words · \(activity.verbGoal) forms",
+                                             "目标：\(activity.vocabularyGoal) 个单词 · \(activity.verbGoal) 个变位"))
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+            } header: {
+                Text(store.t("Earlier progress", "以往进度"))
+            } footer: {
+                Text(store.t("Read only. Your current lesson stays the same.", "仅供查看。当前课程不会改变。"))
+            }
+        case .failure:
+            Section(store.t("Earlier progress", "以往进度")) {
+                Text(store.t("Earlier progress couldn’t be verified.", "无法验证以往进度。")).foregroundStyle(.secondary)
+            }
+        default:
+            EmptyView()
+        }
     }
 }
 struct ConjugationView: View {

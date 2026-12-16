@@ -1,14 +1,14 @@
 import Foundation
 import OSLog
 
-struct Translation: Codable, Hashable {
+struct Translation: Codable, Hashable, Sendable {
     var en: String
     var zh: String
     func text(_ language: String) -> String {
         (language == "zh" ? zh : en).replacingOccurrences(of: "{", with: "").replacingOccurrences(of: "}", with: "")
     }
 }
-struct Example: Codable, Hashable {
+struct Example: Codable, Hashable, Sendable {
     var fr: String
     var en: String
     var zh: String
@@ -17,7 +17,7 @@ struct Example: Codable, Hashable {
         ReadingText(sentences: [fr]).plain
     }
 }
-struct Word: Codable, Identifiable, Hashable {
+struct Word: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var fr: String
     var pos: String
@@ -33,17 +33,17 @@ struct Word: Codable, Identifiable, Hashable {
         return article + (article.hasSuffix("'") ? "" : " ") + fr
     }
 }
-struct LessonText: Codable, Hashable {
+struct LessonText: Codable, Hashable, Sendable {
     var title: String
     var paragraphs: [[Example]]
     var plain: String { paragraphs.map { $0.map(\.plain).joined(separator: " ") }.joined(separator: "\n\n") }
 }
-struct SelfCheck: Codable, Identifiable, Hashable {
+struct SelfCheck: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var prompt: Translation
     var model: Example
 }
-struct Lesson: Codable, Identifiable, Hashable {
+struct Lesson: Codable, Identifiable, Hashable, Sendable {
     var id: String
     var packId: String
     var revision: Int
@@ -58,20 +58,20 @@ struct Lesson: Codable, Identifiable, Hashable {
     var grammar: [String]
     var selfCheck: [SelfCheck]?
 }
-struct LearningPath: Codable, Identifiable {
+struct LearningPath: Codable, Identifiable, Sendable {
     var id: String
     var label: Translation
     var summary: Translation?
     var focus: Translation?
     var lessons: [String]
 }
-struct PackCredit: Codable, Identifiable {
+struct PackCredit: Codable, Identifiable, Sendable {
     var id: String
     var title: Translation
     var author: String
     var summary: Translation
 }
-struct Verb: Codable, Identifiable {
+struct Verb: Codable, Identifiable, Sendable {
     var id: String
     var infinitive: String
     var group: Int
@@ -102,7 +102,7 @@ struct Verb: Codable, Identifiable {
         }
     }
 }
-struct GrammarNote: Codable, Identifiable {
+struct GrammarNote: Codable, Identifiable, Sendable {
     var id: String
     var group: String
     var level: String
@@ -113,11 +113,11 @@ struct GrammarNote: Codable, Identifiable {
     var related: [String]
     var lessons: [String]
 }
-struct GrammarGroup: Codable, Identifiable {
+struct GrammarGroup: Codable, Identifiable, Sendable {
     var id: String
     var title: Translation
 }
-struct SceneSlot: Codable {
+struct SceneSlot: Codable, Sendable {
     var id: String
     var pos: String
     var tags: [String]
@@ -129,14 +129,14 @@ struct SceneSlot: Codable {
         word.pos == pos && tags.allSatisfy { word.tags?.contains($0) == true }
     }
 }
-struct Scene: Codable, Identifiable {
+struct Scene: Codable, Identifiable, Sendable {
     var id: String
     var level: String
     var title: String
     var slots: [SceneSlot]
     var sentences: [String]
 }
-struct Curriculum: Codable {
+struct Curriculum: Codable, Sendable {
     var lessons: [Lesson]
     var paths: [LearningPath]
     var packs: [PackCredit]
@@ -207,7 +207,7 @@ struct Curriculum: Codable {
     var words: [Word] { lessons.flatMap(\.words) }
 }
 
-struct VocabularyPronunciation: Decodable {
+struct VocabularyPronunciation: Decodable, Sendable {
     let id: String
     let prompt: String
     let ipa: String

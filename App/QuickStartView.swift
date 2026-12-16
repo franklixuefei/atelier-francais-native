@@ -53,8 +53,11 @@ struct QuickStartView: View {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(store.t("Add French speech", "添加法语语音"))
                             .font(.headline).accessibilityAddTraits(.isHeader)
-                        Text(store.t("You can study now. An installed French voice can read words without recordings and full passages.",
-                                     "现在就可以开始学习。安装法语语音后，设备可朗读没有录音的单词和整篇文章。"))
+                        Text(speech.recordingCredits == nil
+                             ? store.t("You can study without audio. Install a French voice to hear words, examples, and full passages.",
+                                       "无需音频也可以学习。安装法语语音后，即可收听单词、例句和整篇文章。")
+                             : store.t("You can keep studying without a voice. Install a French voice to hear prompts without a recording.",
+                                       "没有设备语音也可以继续学习。安装法语语音后，即可收听没有录音的内容。"))
                             .foregroundStyle(.secondary)
                         SettingsView.VoiceRecoveryNotice()
                     }
