@@ -36,21 +36,29 @@ public final class FrenchPronunciation {
     /// UTF-16 range in `lastText`, not in the internally trimmed utterance.
     public private(set) var spokenRange: NSRange?
 
-    public static let recordingCredits = """
-    Human recordings: Nicolas Vion (2006–2007), Base Audio Libre de Mots Français \
-    (fra-balm-voc), Shtooka Project. Source: http://shtooka.net/audio-base/fra/
-    Licensed under CC BY 2.0 FR: https://creativecommons.org/licenses/by/2.0/fr/
-    Edits: FLAC converted to 64 kb/s mono MP3; leading and trailing silence trimmed; \
-    level normalized. No endorsement implied.
-    """
+    /// False from Device Voice handoff until that request ends. Recordings never lock speed selection.
+    public var canChangePlaybackSpeed: Bool {
+        guard playbackSource == .deviceVoice else { return true }
+        switch playbackState {
+        case .preparing: return deviceSpeedAwaitingEnqueue != nil
+        case .speaking: return false
+        case .idle, .failed: return true
+        }
+    }
+
+    /// Attribution for the recordings supplied by the release catalog, if any.
+    public var recordingCredits: (english: String, simplifiedChinese: String)? {
+        guard let recordingPlayback, !recordingPlayback.catalog.isEmpty else { return nil }
+        return recordingPlayback.credits
+    }
 
     public let preferredLocale: String
     @ObservationIgnored private let automaticVoicePolicy: AutomaticVoicePolicy
     @ObservationIgnored private let driver: any SpeechDriver
-    @ObservationIgnored private let recordingDriver: any RecordingDriver
+    @ObservationIgnored private let recordingPlayback: RecordingPlayback?
     private var userVoiceID: String?
     @ObservationIgnored private var activeRequestID: UUID?
-    @ObservationIgnored private var deviceSpeedAwaitingEnqueue: PronunciationSpeedChoice?
+    private var deviceSpeedAwaitingEnqueue: PronunciationSpeedChoice?
     @ObservationIgnored private var utteranceOffset = 0
     @ObservationIgnored private var utteranceLength = 0
 
@@ -58,20 +66,32 @@ public final class FrenchPronunciation {
         self.init(preferredLocale: preferredLocale, automaticVoicePolicy: automaticVoicePolicy, driver: NativeSpeechDriver())
     }
 
+    // Keep absent until specific clips and their attribution are verified for both Stores.
+    private static let verifiedShippingRecordings: RecordingPlayback? = nil
+
+    convenience init(
+        preferredLocale: String = "fr-FR",
+        automaticVoicePolicy: AutomaticVoicePolicy = .catalogOrder,
+        driver: any SpeechDriver
+    ) {
+        self.init(preferredLocale: preferredLocale, automaticVoicePolicy: automaticVoicePolicy, driver: driver,
+                  recordingPlayback: Self.verifiedShippingRecordings)
+    }
+
     init(
         preferredLocale: String = "fr-FR",
         automaticVoicePolicy: AutomaticVoicePolicy = .catalogOrder,
         driver: any SpeechDriver,
-        recordingDriver: any RecordingDriver = NativeRecordingDriver()
+        recordingPlayback: RecordingPlayback?
     ) {
         self.preferredLocale = preferredLocale
         self.automaticVoicePolicy = automaticVoicePolicy
         self.driver = driver
-        self.recordingDriver = recordingDriver
+        self.recordingPlayback = recordingPlayback
         driver.onEvent = { [weak self] id, event in
             self?.receive(event, requestID: id)
         }
-        recordingDriver.onEvent = { [weak self] id, event in
+        recordingPlayback?.driver.onEvent = { [weak self] id, event in
             self?.receive(event, requestID: id)
         }
         refreshVoices()
@@ -85,9 +105,9 @@ public final class FrenchPronunciation {
         )
     }
 
-    /// Exact written-prompt routing; articles, accents, case, and spacing are significant.
+    /// Defaults to Device Voice. Only an explicitly supplied recording catalog can match a prompt.
     public func source(for text: String) -> PronunciationSource {
-        Recording.matching(text) == nil ? .deviceVoice : .humanRecording
+        recordingPlayback?.matching(text) == nil ? .deviceVoice : .humanRecording
     }
 
     public func canPronounce(_ text: String) -> Bool {
@@ -112,14 +132,13 @@ public final class FrenchPronunciation {
     /// Replaces playback and preserves the request's speed policy until it is handed off.
     public func pronounce(_ text: String, speedChoice: PronunciationSpeedChoice, target: PronunciationTarget? = nil) {
         stop()
-        playbackSource = source(for: text)
+        let recording = recordingPlayback?.matching(text)
+        playbackSource = recording == nil ? .deviceVoice : .humanRecording
         let spokenText = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !spokenText.isEmpty else {
             fail(.emptyText)
             return
         }
-        let recording = Recording.matching(text)
-
         if recording == nil {
             refreshVoices()
             if let error = voiceAvailability.error {
@@ -136,21 +155,23 @@ public final class FrenchPronunciation {
         }
         let requestID = UUID()
         activeRequestID = requestID
+        deviceSpeedAwaitingEnqueue = recording == nil ? speedChoice : nil
         playbackState = .preparing
-        if let recording {
-            recordingDriver.play(recording, speedChoice: speedChoice, requestID: requestID)
+        if let recordingPlayback, let recording {
+            recordingPlayback.driver.play(recording, speedChoice: speedChoice, requestID: requestID)
         } else if case .ready(let voiceID) = voiceAvailability {
-            deviceSpeedAwaitingEnqueue = speedChoice
-            recordingDriver.afterStopping { [weak self] in
+            let enqueue: @MainActor () -> Void = { [weak self] in
                 guard let self, activeRequestID == requestID, let choice = deviceSpeedAwaitingEnqueue else { return }
-                deviceSpeedAwaitingEnqueue = nil
                 lastSpeed = choice.value
+                deviceSpeedAwaitingEnqueue = nil
                 do throws(PronunciationError) {
                     try driver.speak(text: spokenText, voiceID: voiceID, speed: choice.value, requestID: requestID)
                 } catch {
                     fail(error)
                 }
             }
+                if let recordingPlayback { recordingPlayback.driver.afterStopping(enqueue) }
+                else { enqueue() }
         }
     }
 
@@ -160,7 +181,7 @@ public final class FrenchPronunciation {
         if deviceSpeedAwaitingEnqueue != nil {
             deviceSpeedAwaitingEnqueue?.updateRequested(speed)
         } else if playbackSource == .humanRecording, playbackState == .preparing {
-            recordingDriver.updatePreparingSpeed(speed, requestID: requestID)
+            recordingPlayback?.driver.updatePreparingSpeed(speed, requestID: requestID)
         } else {
             updateRecordingSpeed(speed)
         }
@@ -170,7 +191,7 @@ public final class FrenchPronunciation {
     public func updateRecordingSpeed(_ speed: PronunciationSpeed) {
         guard playbackSource == .humanRecording, playbackState == .speaking,
               let requestID = activeRequestID else { return }
-        recordingDriver.updateSpeed(speed, requestID: requestID)
+        recordingPlayback?.driver.updateSpeed(speed, requestID: requestID)
     }
 
     /// Uses the last accepted text/speed and the currently selected voice.
@@ -193,11 +214,22 @@ public final class FrenchPronunciation {
 
     public func stop() {
         activeRequestID = nil
-        deviceSpeedAwaitingEnqueue = nil
         spokenRange = nil
         driver.stop()
-        recordingDriver.stop()
+        recordingPlayback?.driver.stop()
         playbackState = .idle
+        deviceSpeedAwaitingEnqueue = nil
+    }
+
+    /// Stops playback and discards replay history when the host changes profiles.
+    public func stopAndClearHistory() {
+        stop()
+        lastText = nil
+        lastTarget = nil
+        lastSpeed = .normal
+        playbackSource = nil
+        utteranceOffset = 0
+        utteranceLength = 0
     }
 
     private func receive(_ event: SpeechEvent, requestID: UUID) {

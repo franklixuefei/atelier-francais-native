@@ -9,7 +9,7 @@ import Testing
 struct HybridPronunciationTests {
     @Test func recordingHighlightsOnlyTheWholePromptWhilePlaying() throws {
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(recording))
         speech.pronounce("le café", target: PronunciationTarget(scope: UUID(), excerpt: 0))
         let request = try #require(recording.requests.last)
         #expect(speech.spokenRange == nil)
@@ -23,7 +23,7 @@ struct HybridPronunciationTests {
 
     @Test func recordingSpeedChangesStayOnTheSameRequestAndKeepItsHighlight() throws {
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(recording))
         let target = PronunciationTarget(scope: UUID())
         speech.pronounce("le café", target: target)
         let id = try #require(recording.requests.last?.id)
@@ -52,7 +52,7 @@ struct HybridPronunciationTests {
     @Test func recordingSpeedUpdateCannotAlterDeviceSpeechOrInactiveRecording() throws {
         let device = HybridSpeechDriver(withFrenchVoice: true)
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         speech.pronounce("bonjour")
         let id = try #require(recording.requests.last?.id)
         speech.updateRecordingSpeed(.fast)
@@ -85,7 +85,7 @@ struct HybridPronunciationTests {
     func nextSlowerPresetReachesBothDrivers(selected: PronunciationSpeed, expected: PronunciationSpeed) throws {
         let device = HybridSpeechDriver(withFrenchVoice: true)
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         let slower = try #require(selected.nextSlower)
 
         speech.pronounce("bonjour", speed: slower)
@@ -100,7 +100,7 @@ struct HybridPronunciationTests {
     }
 
     @Test func matchesOnlyExactWrittenPromptsWithCanonicalUnicodeAndApostrophes() {
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: FakeRecordingDriver())
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(FakeRecordingDriver()))
         for prompt in ["bonjour", "le café", "le cafe\u{301}", "l’eau", "l'eau", "c’est pourquoi", "c'est pourquoi"] {
             #expect(speech.source(for: prompt) == .humanRecording)
         }
@@ -116,7 +116,7 @@ struct HybridPronunciationTests {
     func selectedPresetReachesRecordingDriverWithoutFrenchVoices(speed: PronunciationSpeed) {
         let device = HybridSpeechDriver()
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         #expect(speech.voiceAvailability == .noFrenchVoices)
         #expect(!speech.canPronounce("Une phrase."))
         #expect(speech.canPronounce("l'eau"))
@@ -137,7 +137,7 @@ struct HybridPronunciationTests {
     @Test func nonmatchNeedsDeviceVoiceAndWhitespaceDoesNotChangeSourceOnReplay() {
         let device = HybridSpeechDriver()
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         speech.pronounce("eau")
         #expect(speech.playbackSource == .deviceVoice)
         #expect(speech.playbackState == .failed(.missingFrenchVoices))
@@ -157,7 +157,7 @@ struct HybridPronunciationTests {
         let device = HybridSpeechDriver(withFrenchVoice: true)
         let recording = FakeRecordingDriver()
         recording.error = .recordingUnavailable(prompt: "bonjour")
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         speech.pronounce("bonjour")
         #expect(speech.playbackState == .failed(.recordingUnavailable(prompt: "bonjour")))
         #expect(speech.playbackSource == .humanRecording)
@@ -175,7 +175,7 @@ struct HybridPronunciationTests {
     @Test func backendReplacementAndStopIgnoreBothKindsOfStaleCallback() throws {
         let device = HybridSpeechDriver(withFrenchVoice: true)
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         speech.pronounce("Une phrase.")
         let voiceID = try #require(device.requests.last?.id)
         #expect(device.active)
@@ -214,7 +214,7 @@ struct HybridPronunciationTests {
     @Test func recordingCompletionAndCatalogRefreshLeavePlaybackCoherent() throws {
         let device = HybridSpeechDriver()
         let recording = FakeRecordingDriver()
-        let speech = FrenchPronunciation(driver: device, recordingDriver: recording)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(recording))
         speech.pronounce("le café")
         let id = try #require(recording.requests.last?.id)
         recording.start(id: id)
@@ -227,22 +227,24 @@ struct HybridPronunciationTests {
         #expect(speech.playbackState == .idle)
     }
 
-    @Test(arguments: PronunciationSpeed.allCases)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ATELIER_RECORDING_AUDIO_QA"] == "1"),
+          arguments: PronunciationSpeed.allCases)
     func nativePlayerReceivesEveryRateWithoutMutatingEarlierPlayer(speed: PronunciationSpeed) throws {
-        let recording = try #require(Recording.matching("bonjour"))
-        let player = try NativeRecordingDriver.makePlayer(recording: recording, speed: speed)
+        let recording = try #require(RecordingIndex.matching("bonjour"))
+        let player = try NativeRecordingDriver.makePlayer(recording: recording, speed: speed, in: RecordingIndex.sourceDirectory)
         #expect(player.enableRate)
         #expect(player.rate == Float(speed.rawValue))
         #expect(player.duration > 0)
-        let next = try NativeRecordingDriver.makePlayer(recording: recording, speed: .normal)
+        let next = try NativeRecordingDriver.makePlayer(recording: recording, speed: .normal, in: RecordingIndex.sourceDirectory)
         #expect(next !== player)
         #expect(next.rate == 1)
         #expect(player.rate == Float(speed.rawValue))
     }
 
-    @Test func nativeMutedPlayerCanStartAndStopLocally() throws {
-        let recording = try #require(Recording.matching("bonjour"))
-        let player = try NativeRecordingDriver.makePlayer(recording: recording, speed: .normal)
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["ATELIER_RECORDING_AUDIO_QA"] == "1"))
+    func nativeMutedPlayerCanStartAndStopLocally() throws {
+        let recording = try #require(RecordingIndex.matching("bonjour"))
+        let player = try NativeRecordingDriver.makePlayer(recording: recording, speed: .normal, in: RecordingIndex.sourceDirectory)
         player.volume = 0
         #expect(player.prepareToPlay())
         #expect(player.play())
@@ -252,7 +254,8 @@ struct HybridPronunciationTests {
     }
 
     @Test func inventoryAndAttributionMatchOnlyVerifiedRecordedWordEntries() throws {
-        let url = try #require(Bundle.module.url(forResource: "provenance", withExtension: "json", subdirectory: "Recordings"))
+        let directory = RecordingIndex.sourceDirectory
+        let url = directory.appendingPathComponent("provenance.json")
         let manifest = try JSONDecoder().decode(Manifest.self, from: Data(contentsOf: url))
         #expect(manifest.packs.map { $0.clips.count } == [38, 9])
         let clips = manifest.packs.flatMap(\.clips)
@@ -270,10 +273,9 @@ struct HybridPronunciationTests {
             #expect(!source.edits.isEmpty && !source.url.isEmpty)
             for clip in pack.clips {
                 #expect(clip.kind == "recording" && clip.use == "word")
-                let entry = try #require(Recording.matching(clip.utterance))
+                let entry = try #require(RecordingIndex.matching(clip.utterance))
                 #expect(entry.file == clip.file && entry.bytes == clip.bytes && entry.sha256 == clip.sha256)
-                let data = try entry.verifiedData()
-                _ = try NativeRecordingDriver.makePlayer(recording: entry, speed: .normal)
+                let data = try entry.verifiedData(in: directory)
                 #expect(!entry.validates(data + Data([0])))
                 var corrupted = data
                 corrupted[0] ^= 1
@@ -282,16 +284,64 @@ struct HybridPronunciationTests {
         }
         let missing = Recording(prompt: "missing", file: "missing.mp3", bytes: 1, sha256: "")
         #expect(throws: PronunciationError.recordingUnavailable(prompt: "missing")) {
-            try missing.verifiedData()
+            try missing.verifiedData(in: directory)
         }
-        let known = try #require(Recording.matching("bonjour"))
+        let known = try #require(RecordingIndex.matching("bonjour"))
+        let nonFileDirectory = try #require(URL(string: "recording:fixture"))
+        #expect(throws: PronunciationError.recordingUnavailable(prompt: known.prompt)) {
+            try known.verifiedData(in: nonFileDirectory)
+        }
         let mismatchedHash = Recording(prompt: known.prompt, file: known.file, bytes: known.bytes, sha256: String(repeating: "0", count: 64))
         #expect(throws: PronunciationError.recordingUnavailable(prompt: known.prompt)) {
-            try NativeRecordingDriver.makePlayer(recording: mismatchedHash, speed: .normal)
+            try mismatchedHash.verifiedData(in: directory)
         }
-        #expect(FrenchPronunciation.recordingCredits.contains("Nicolas Vion"))
-        #expect(FrenchPronunciation.recordingCredits.contains("CC BY 2.0 FR"))
-        #expect(FrenchPronunciation.recordingCredits.contains("trimmed"))
+    }
+}
+
+@MainActor
+private func historicalPlayback(_ driver: any RecordingDriver) -> RecordingPlayback {
+    RecordingPlayback(catalog: RecordingIndex.entries, driver: driver,
+                      credits: (english: "Historical test catalog", simplifiedChinese: "历史录音测试目录"))
+}
+
+@Suite @MainActor
+struct DefaultPronunciationTests {
+    @Test func historicalPromptsAndTheirVariantsUseOnlyDeviceVoice() throws {
+        let historical = RecordingIndex.entries.map(\.prompt)
+        #expect(Set(historical).count == 47)
+        let variants = historical.flatMap {
+            [$0.decomposedStringWithCanonicalMapping, $0.replacingOccurrences(of: "’", with: "'"),
+             $0.uppercased(), " \($0)\n", "\($0) !"]
+        } + ["Une phrase d’exemple.", "Bonjour !\nVoici un passage.", "Bonjour ! Je suis prêt à apprendre le français."]
+        // Keep canonically equivalent forms as separate inputs to exercise the exact source text.
+        let prompts = historical + variants
+        let driver = HybridSpeechDriver(withFrenchVoice: true)
+        let noVoice = HybridSpeechDriver()
+        let speech = FrenchPronunciation(driver: driver)
+        let unavailable = FrenchPronunciation(driver: noVoice)
+        #expect(speech.recordingCredits == nil)
+
+        for (index, text) in prompts.enumerated() {
+            #expect(speech.source(for: text) == .deviceVoice)
+            #expect(speech.canPronounce(text))
+            speech.pronounce(text, speedChoice: .requested(.fast))
+            #expect(speech.playbackSource == .deviceVoice)
+            #expect(!speech.canChangePlaybackSpeed)
+            let request = try #require(driver.requests.last)
+            #expect(driver.requests.count == index + 1)
+            #expect(request.text == text.trimmingCharacters(in: .whitespacesAndNewlines) && request.speed == .fast)
+            driver.emit(.willSpeak(NSRange(location: 0, length: 1)), id: request.id)
+            let start = (text as NSString).rangeOfCharacter(from: .whitespacesAndNewlines.inverted).location
+            #expect(speech.spokenRange == NSRange(location: start, length: 1))
+            driver.emit(.finished, id: request.id)
+            #expect(speech.canChangePlaybackSpeed)
+
+            #expect(!unavailable.canPronounce(text))
+            unavailable.pronounce(text)
+            #expect(unavailable.playbackSource == .deviceVoice)
+            #expect(unavailable.playbackState == .failed(.missingFrenchVoices))
+            #expect(noVoice.requests.isEmpty)
+        }
     }
 }
 
@@ -309,7 +359,7 @@ struct QueuedRecordingTests {
         var event = events.makeAsyncIterator()
         var call = fixture.calls.makeAsyncIterator()
         let first = UUID(), next = UUID()
-        let recording = try #require(Recording.matching("bonjour"))
+        let recording = try #require(RecordingIndex.matching("bonjour"))
         driver.play(recording, speedChoice: .requested(.normal), requestID: first)
         #expect(await call.next() == .create(1))
         #expect(await call.next() == .prepare(1))
@@ -335,7 +385,7 @@ struct QueuedRecordingTests {
     func rateChangesAcknowledgeBothDirectionsOnOnePlayer() async throws {
         let fixture = RecordingFixture()
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(driver))
         var events = observe(driver).makeAsyncIterator()
 
         speech.pronounce("bonjour")
@@ -361,7 +411,7 @@ struct QueuedRecordingTests {
     func heldPreparationUsesLatestRequestedRateButNotForSlower(oneShot: Bool) async throws {
         let fixture = RecordingFixture(block: .prepare(1))
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(driver))
         var calls = fixture.calls.makeAsyncIterator()
         var events = observe(driver).makeAsyncIterator()
         let target = PronunciationTarget(scope: UUID(), excerpt: 1)
@@ -393,7 +443,7 @@ struct QueuedRecordingTests {
     func heldPlayDoesNotRetroactivelyApplyPendingChoices() async {
         let fixture = RecordingFixture(block: .play(1))
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(driver))
         var calls = fixture.calls.makeAsyncIterator()
         var events = observe(driver).makeAsyncIterator()
 
@@ -421,7 +471,7 @@ struct QueuedRecordingTests {
     func stopWhileReadingLiveRateDiscardsThePendingSetter() async {
         let fixture = RecordingFixture(block: .readRate(1))
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
-        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: HybridSpeechDriver(), recordingPlayback: historicalPlayback(driver))
         var calls = fixture.calls.makeAsyncIterator()
         var events = observe(driver).makeAsyncIterator()
 
@@ -448,7 +498,7 @@ struct QueuedRecordingTests {
         let fixture = RecordingFixture(block: .readIsPlaying(1))
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
         let device = HybridSpeechDriver(withFrenchVoice: true)
-        let speech = FrenchPronunciation(driver: device, recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(driver))
         var calls = fixture.calls.makeAsyncIterator()
         let (events, recordingSink) = AsyncStream.makeStream(of: SpeechEvent.self)
         let downstream = driver.onEvent
@@ -499,7 +549,7 @@ struct QueuedRecordingTests {
         let fixture = RecordingFixture(block: .stop(1))
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
         let device = HybridSpeechDriver(withFrenchVoice: true)
-        let speech = FrenchPronunciation(driver: device, recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(driver))
         var events = observe(driver).makeAsyncIterator()
         let (texts, sink) = AsyncStream.makeStream(of: String.self)
         device.didSpeak = { sink.yield($0) }
@@ -537,7 +587,7 @@ struct QueuedRecordingTests {
         let fixture = RecordingFixture(prepareSucceeds: false)
         let driver = NativeRecordingDriver(makePlayer: fixture.make)
         let device = HybridSpeechDriver(withFrenchVoice: true)
-        let speech = FrenchPronunciation(driver: device, recordingDriver: driver)
+        let speech = FrenchPronunciation(driver: device, recordingPlayback: historicalPlayback(driver))
         var events = observe(driver).makeAsyncIterator()
 
         speech.pronounce("bonjour")

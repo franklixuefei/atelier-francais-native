@@ -1,12 +1,12 @@
 import Foundation
 
-struct DailyReadingTranslations {
+struct DailyReadingTranslations: Sendable {
     enum ValidationError: Error {
         case unalignedCatalog
         case invalidScene(String)
     }
 
-    private struct Entry: Decodable {
+    private struct Entry: Decodable, Sendable {
         let sentences: [Example]
         let phrases: [String: [String: Translation]]
 

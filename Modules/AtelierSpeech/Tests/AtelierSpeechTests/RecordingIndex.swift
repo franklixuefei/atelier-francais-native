@@ -1,6 +1,18 @@
-// Generated from the recording/word entries of the bundled provenance manifests.
+import Foundation
+@testable import AtelierSpeech
+
+// Generated from the recording/word entries of the source-only provenance manifests.
 // Keep exact prompts, byte counts, and SHA-256 values aligned with Resources/Recordings.
 enum RecordingIndex {
+    static var sourceDirectory: URL {
+        URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/AtelierSpeech/Resources/Recordings", isDirectory: true)
+    }
+
+    static func matching(_ text: String) -> Recording? {
+        entries.first { Recording.key($0.prompt) == Recording.key(text) }
+    }
+
     static let entries: [Recording] = [
         Recording(prompt: "bonjour", file: "dbb84a9645cb72b9.mp3", bytes: 8985, sha256: "dbb84a9645cb72b985399e4a3bcd41c326bccd9782ade8704e6342405d4d0860"),
         Recording(prompt: "le prénom", file: "f636648ea22b1030.mp3", bytes: 13164, sha256: "f636648ea22b1030e37a63c90fb9f9573672d86f4bda2b439bb9e075fd8d2197"),

@@ -170,8 +170,8 @@ struct DrillView: View {
                         if canPlay {
                             SpeechButtons(text: word.prompt, concealsSource: checked == nil, showsVoiceRecovery: false)
                         } else {
-                            Text(store.t("No audio for this word. Use the meaning for text recall.",
-                                         "此词没有可用音频。请根据释义回忆单词。"))
+                            Text(store.t("Device Voice is unavailable. Use the meaning to recall the word.",
+                                         "设备语音不可用。请根据释义回忆单词。"))
                                 .font(.footnote).foregroundStyle(.secondary)
                             Text(word.meaning.text(store.language)).font(.title2)
                         }

@@ -13,6 +13,15 @@ final class SpeechPlaybackPreparation {
         let scope: UUID?
     }
 
+    struct Command {
+        enum Action { case listen, replay }
+        let action: Action
+        let text: String
+        let target: PronunciationTarget?
+        let control: UUID
+        let profile: UUID
+    }
+
     private struct Request {
         let id = UUID()
         let owner: Owner
@@ -35,6 +44,39 @@ final class SpeechPlaybackPreparation {
         return false
     }
 
+    func matchesLast(_ command: Command, in store: StudyStore, using speech: FrenchPronunciation) -> Bool {
+        command.profile == store.generation &&
+            speech.lastTarget == command.target && speech.lastText == command.text &&
+            speech.playbackSource == speech.source(for: command.text)
+    }
+
+    @discardableResult
+    func play(_ command: Command, speed: PronunciationSpeedChoice, in store: StudyStore, using speech: FrenchPronunciation,
+              afterActivationIf foreground: (@MainActor () -> Bool)? = nil) -> Task<Void, Never>? {
+        guard command.profile == store.generation else { return nil }
+        if command.action == .replay, !matchesLast(command, in: store, using: speech) { return nil }
+        let play: @MainActor (PronunciationSpeedChoice) -> Void = { [weak self, weak store] choice in
+            guard let self, let store, command.profile == store.generation else { return }
+            switch command.action {
+            case .listen: speech.pronounce(command.text, speedChoice: choice, target: command.target)
+            case .replay:
+                guard matchesLast(command, in: store, using: speech) else { return }
+                speech.replay(speedChoice: choice)
+            }
+        }
+        guard let foreground else {
+            play(speed)
+            return nil
+        }
+        return submit(owner: .init(control: command.control, scope: command.target?.scope), speed: speed) { speed in
+            guard foreground() else { return }
+            play(speed)
+        } failed: { [weak store] error in
+            guard foreground(), let store, command.profile == store.generation else { return }
+            store.error = store.t("Audio output could not start. ", "音频输出无法启动。") + error.localizedDescription
+        }
+    }
+
     @discardableResult
     func submit(owner: Owner, speed: PronunciationSpeedChoice, ready: @escaping @MainActor (PronunciationSpeedChoice) -> Void,
                 failed: @escaping @MainActor (Error) -> Void) -> Task<Void, Never> {
@@ -50,6 +92,18 @@ final class SpeechPlaybackPreparation {
         pending?.speed = .requested(speed)
     }
 
+    @discardableResult
+    func selectRequestedSpeed(_ speed: PronunciationSpeed, in store: StudyStore, speech: FrenchPronunciation) -> Bool {
+        guard speech.canChangePlaybackSpeed, store.setRequestedSpeed(speed) else { return false }
+        if pendingOwner != nil {
+            updatePendingRequestedSpeed(speed)
+            speech.updateRecordingSpeed(speed)
+        } else {
+            speech.updateRequestedPlaybackSpeed(speed)
+        }
+        return true
+    }
+
     func cancel() { pending = nil }
 
     func cancel(control: UUID) {
@@ -63,6 +117,11 @@ final class SpeechPlaybackPreparation {
     func stop(_ speech: FrenchPronunciation) {
         cancel()
         speech.stop()
+    }
+
+    func profileChanged(_ speech: FrenchPronunciation) {
+        cancel()
+        speech.stopAndClearHistory()
     }
 
     private func drain() async {

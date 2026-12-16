@@ -1,5 +1,5 @@
 import XCTest
-import AtelierSpeech
+@testable import AtelierSpeech
 @testable import AtelierCore
 
 final class SpeedTests: XCTestCase {
@@ -88,8 +88,8 @@ final class SpeedTests: XCTestCase {
         XCTAssertEqual(reloaded.localVoiceID, "installed-fr-voice")
         reloaded.setVoicePreference("")
         XCTAssertEqual(StudyStore(directory: directory, defaults: defaults).localVoiceID, "")
-        let speech = FrenchPronunciation()
+        let speech = FrenchPronunciation(driver: PickerDevice())
         XCTAssertEqual(speech.source(for: StudyStore.deviceVoicePreview), .deviceVoice)
-        XCTAssertEqual(speech.source(for: "bonjour"), .humanRecording)
+        XCTAssertEqual(speech.source(for: "bonjour"), .deviceVoice)
     }
 }
