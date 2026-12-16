@@ -3,6 +3,8 @@ import AtelierSpeech
 import AVFAudio
 #if os(iOS)
 import UIKit
+#elseif os(macOS)
+import AppKit
 #endif
 
 // Native continuation of Atelier: system navigation, quiet study surfaces,
@@ -34,7 +36,7 @@ struct AtelierApp: App {
         studyWindow
         #if os(macOS)
         Settings {
-            studyEnvironment(NavigationStack { SettingsView() }.modifier(StudyErrorAlert(store: store)))
+            studyEnvironment(MacSettingsPresentation().modifier(StudyErrorAlert(store: store)))
                 .frame(minWidth: 460, minHeight: 540)
                 .environment(\.usesStudySidebar, true)
                 .task { await account.attach(store) }
@@ -71,6 +73,50 @@ struct AtelierApp: App {
             }
     }
 }
+
+#if os(macOS)
+private struct MacSettingsPresentation: View {
+    @EnvironmentObject private var account: AccountController
+    @StateObject private var reviewLifetime = MacSettingsReviewLifetime()
+
+    var body: some View {
+        NavigationStack { SettingsView(reviewOwner: reviewLifetime.owner) }
+            .background {
+                SettingsWindowAttachment { [weak reviewLifetime, weak account] window in
+                    reviewLifetime?.attach(to: window) { [weak account] owner in
+                        account?.settingsReviewDidClose(owner)
+                    }
+                }
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+            }
+    }
+}
+
+private struct SettingsWindowAttachment: NSViewRepresentable {
+    let attach: @MainActor (NSWindow) -> Void
+
+    func makeNSView(context: Context) -> AttachmentView { AttachmentView(frame: .zero) }
+
+    func updateNSView(_ view: AttachmentView, context: Context) {
+        view.attach = attach
+        if let window = view.window { attach(window) }
+    }
+
+    static func dismantleNSView(_ view: AttachmentView, coordinator: ()) {
+        view.attach = nil
+    }
+
+    final class AttachmentView: NSView {
+        var attach: (@MainActor (NSWindow) -> Void)?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let window { attach?(window) }
+        }
+    }
+}
+#endif
 
 #if os(iOS)
 private struct WindowAppearance: UIViewRepresentable {

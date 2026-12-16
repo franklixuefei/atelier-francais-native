@@ -65,17 +65,10 @@ struct SettingsView: View {
     @State private var goalInputErrors: [DailyGoal: DailyGoal.InputError] = [:]
     @State private var savedTiming: StudyStore.GoalTiming?
     @State private var syncSetupID: UUID?
-    #if os(macOS)
-    @State private var settingsReviewOwner = UUID()
-    #endif
     @FocusState private var focusedGoal: DailyGoal?
+    var reviewOwner: UUID? = nil
 
     var body: some View {
-        #if os(macOS)
-        let reviewOwner: UUID? = settingsReviewOwner
-        #else
-        let reviewOwner: UUID? = nil
-        #endif
         Form {
             Section(store.t("Help", "帮助")) {
                 NavigationLink(store.t("How to use Atelier", "如何使用 Atelier")) { QuickStartView() }
@@ -192,15 +185,7 @@ struct SettingsView: View {
         }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
-        .onDisappear {
-            speechPreparation.stop(speech)
-            #if os(macOS)
-            if let reviewOwner {
-                account.settingsReviewDidClose(reviewOwner)
-                if settingsReviewOwner == reviewOwner { settingsReviewOwner = UUID() }
-            }
-            #endif
-        }
+        .onDisappear { speechPreparation.stop(speech) }
         .fileExporter(isPresented: $exporting, document: backup, contentType: .json,
                       defaultFilename: archivedBackup == nil ? "atelier-study-backup" : "atelier-archived-local-study") { result in
             if case .failure(let error) = result { store.error = error.localizedDescription }

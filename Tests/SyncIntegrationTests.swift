@@ -750,6 +750,49 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(after - before, count, file: file, line: line)
     }
 
+    @MainActor func testMacSettingsWindowCloseTracksReplacementAndReuse() {
+        let notifications = NotificationCenter()
+        let lifetime = MacSettingsReviewLifetime(notifications: notifications)
+        let previous = NSObject(), current = NSObject()
+        let first = lifetime.owner
+        var closed: [UUID] = []
+        lifetime.attach(to: previous) { closed.append($0) }
+        lifetime.attach(to: current) { closed.append($0) }
+        lifetime.attach(to: current) { closed.append($0) }
+
+        notifications.post(name: NSWindow.willCloseNotification, object: previous)
+        notifications.post(name: NSWindow.willCloseNotification, object: nil)
+        notifications.post(name: NSWindow.didResignKeyNotification, object: current)
+        XCTAssertTrue(closed.isEmpty)
+        XCTAssertEqual(lifetime.owner, first)
+
+        notifications.post(name: NSWindow.willCloseNotification, object: current)
+        XCTAssertEqual(closed, [first], "Repeated view updates must not add observers.")
+        let reopened = lifetime.owner
+        XCTAssertNotEqual(reopened, first)
+        notifications.post(name: NSWindow.willCloseNotification, object: previous)
+        XCTAssertEqual(lifetime.owner, reopened)
+        notifications.post(name: NSWindow.willCloseNotification, object: current)
+        XCTAssertEqual(closed, [first, reopened], "A cached Settings window can close again without a new attachment.")
+    }
+
+    @MainActor func testMacSettingsWindowCloseDoesNotRetainWindowOrLifetime() throws {
+        let notifications = NotificationCenter()
+        var lifetime: MacSettingsReviewLifetime? = MacSettingsReviewLifetime(notifications: notifications)
+        var window: NSObject? = NSObject()
+        weak var attachedWindow = window
+        weak var attachedLifetime = lifetime
+        lifetime?.attach(to: try XCTUnwrap(window)) { _ in XCTFail("No close was expected.") }
+        window = nil
+        XCTAssertNil(attachedWindow)
+
+        let replacement = NSObject()
+        lifetime?.attach(to: replacement) { _ in XCTFail("A released presenter cannot receive closes.") }
+        lifetime = nil
+        XCTAssertNil(attachedLifetime)
+        notifications.post(name: NSWindow.willCloseNotification, object: replacement)
+    }
+
     @MainActor func testMacClosedSettingsReleasesOnlyItsRemovalReview() async throws {
         let mac = try ICloudFixture()
         defer { mac.cleanup() }
@@ -762,13 +805,19 @@ final class SyncIntegrationTests: XCTestCase {
         let sender = peer.makeAccount()
         await sender.attach(peer.store)
         await discoverAndJoin(sender)
-        let first = UUID(), replacement = UUID()
+        let notifications = NotificationCenter()
+        let originalWindow = NSObject(), otherWindow = NSObject()
+        let originalPresentation = MacSettingsReviewLifetime(notifications: notifications)
+        let otherPresentation = MacSettingsReviewLifetime(notifications: notifications)
+        originalPresentation.attach(to: originalWindow, onClose: account.settingsReviewDidClose)
+        otherPresentation.attach(to: otherWindow, onClose: account.settingsReviewDidClose)
+        let first = originalPresentation.owner
         await account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: first)?.value
         let original = try XCTUnwrap(account.learnerAction)
         XCTAssertEqual(original.action, .remove)
         XCTAssertTrue(account.presentsLearnerReview(in: first))
-        XCTAssertFalse(account.presentsLearnerReview(in: replacement))
-        account.settingsReviewDidClose(replacement)
+        XCTAssertFalse(account.presentsLearnerReview(in: otherPresentation.owner))
+        notifications.post(name: NSWindow.willCloseNotification, object: otherWindow)
         XCTAssertEqual(account.learnerAction, original)
         XCTAssertTrue(peer.store.setRequestedSpeed(.moderatelyFast))
         await sender.sync()
@@ -776,18 +825,18 @@ final class SyncIntegrationTests: XCTestCase {
         await assertMacActivationReads(0, on: mac)
         XCTAssertEqual(mac.store.requestedSpeed, .normal)
 
-        account.settingsReviewDidClose(first)
+        notifications.post(name: NSWindow.willCloseNotification, object: originalWindow)
         XCTAssertNil(account.learnerAction)
         await assertMacActivationReads(1, on: mac)
         XCTAssertEqual(mac.store.requestedSpeed, .moderatelyFast)
 
-        await account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: replacement)?.value
+        await account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: otherPresentation.owner)?.value
         let current = try XCTUnwrap(account.learnerAction)
         XCTAssertNotEqual(current, original)
-        account.settingsReviewDidClose(first)
+        notifications.post(name: NSWindow.willCloseNotification, object: originalWindow)
         XCTAssertEqual(account.learnerAction, current)
         XCTAssertNil(account.confirmLearnerAction(original))
-        account.settingsReviewDidClose(replacement)
+        notifications.post(name: NSWindow.willCloseNotification, object: otherWindow)
         XCTAssertNil(account.learnerAction)
         XCTAssertTrue(account.enabled)
         let unchanged = await mac.transport.record

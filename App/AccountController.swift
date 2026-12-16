@@ -4,6 +4,38 @@ import Network
 import SwiftUI
 #if os(macOS)
 import AppKit
+
+@MainActor
+final class MacSettingsReviewLifetime: ObservableObject {
+    @Published private(set) var owner = UUID()
+    private let notifications: NotificationCenter
+    private weak var window: NSObject?
+    private var onClose: (@MainActor (UUID) -> Void)?
+    private var observation: AnyCancellable?
+
+    init(notifications: NotificationCenter = .default) {
+        self.notifications = notifications
+    }
+
+    func attach(to window: NSObject, onClose: @escaping @MainActor (UUID) -> Void) {
+        self.window = window
+        self.onClose = onClose
+        guard observation == nil else { return }
+        // Filter by the attached window without letting the subscription retain it.
+        let token = notifications.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] notice in
+            guard let closingWindow = notice.object as? NSObject else { return }
+            let identity = ObjectIdentifier(closingWindow)
+            MainActor.assumeIsolated {
+                guard let self, let window = self.window, ObjectIdentifier(window) == identity else { return }
+                let retired = self.owner
+                let dismiss = self.onClose
+                self.owner = UUID()
+                dismiss?(retired)
+            }
+        }
+        observation = AnyCancellable { [notifications] in notifications.removeObserver(token) }
+    }
+}
 #endif
 
 @MainActor

@@ -30,7 +30,7 @@ A local-only Reset never enables sync or changes iCloud. If you later return to 
 
 **Review iCloud record removal** is separate from Turn Off, local Reset and purging offline files. Removal is conditional on the exact record reviewed and leaves one private record containing a fresh random version, format, and Apple metadata (including the record identifier, creator/modifier, timestamps and change tag). It retains no study data, settings or bookmarks. Offline copies remain. If the result is unknown, the app checks only an exact saved receipt on request; it never repeats the write, treats absence as proof, or enables sync from a receipt.
 
-On Mac, leaving the Settings view that opened a removal, synced Reset, or earlier-work Share review abandons that review if it has not been confirmed. This does not cancel a confirmed action or discard evidence from an unconfirmed result.
+Closing the Mac Settings window abandons its pending removal, synced Reset, or earlier-work Share review if the action has not been confirmed. Visiting Help or changing focus leaves the review open. Closing Settings does not cancel a confirmed action or discard evidence from an unconfirmed result.
 
 ## Before an App Store build
 
