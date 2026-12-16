@@ -325,11 +325,16 @@ private struct MacStudyStack<Content: View>: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            content().navigationDestination(for: MacStudyPage.self) { $0.view() }
+            content()
+                .environment(\.macStudyPush, push)
+                .navigationDestination(for: MacStudyPage.self) { page in
+                    page.view().environment(\.macStudyPush, push)
+                }
         }
-        .environment(\.macStudyPush, { path.append($0) })
         .onChange(of: selection) { _, _ in path.removeAll() }
     }
+
+    private func push(_ page: MacStudyPage) { path.append(page) }
 }
 
 private extension EnvironmentValues {
