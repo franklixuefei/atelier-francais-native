@@ -8,14 +8,14 @@ import os
 from pathlib import Path
 import plistlib
 import re
-import shutil
 import stat
 import subprocess
 import sys
 from datetime import datetime, timezone
 
-APP_NAME = "Atelier français.app"
-VOLUME_NAME = "Atelier français"
+EXECUTABLE_NAME = "AtelierFrancais-Direct"
+APP_NAME = EXECUTABLE_NAME + ".app"
+VOLUME_NAME = "Atelier Francais Direct"
 ARCHITECTURES = {"arm64", "x86_64"}
 PROVENANCE = (Path(__file__).resolve().parents[1] /
               "Modules/AtelierSpeech/Sources/AtelierSpeech/Resources/Recordings/provenance.json")
@@ -31,6 +31,7 @@ CLOUD_SERVICES = "com.apple.developer.icloud-services"
 CLOUD_ENV = "com.apple.developer.icloud-container-environment"
 APP_ID = "com.apple.application-identifier"
 TEAM_ID = "com.apple.developer.team-identifier"
+KEYCHAIN_GROUPS = "keychain-access-groups"
 SANDBOX_GRANTS = ("com.apple.security.app-sandbox", "com.apple.security.network.client",
                   "com.apple.security.files.user-selected.read-write")
 DISABLED_GRANTS = ("get-task-allow", "com.apple.security.get-task-allow")
@@ -90,9 +91,9 @@ def verify_bundle(app, files, args):
     require((cloud_enabled is True or cloud_enabled == "YES") and info.get("AtelierCloudContainer") == args.container,
             "Export is cloud-off or uses the wrong container; there is no guest-only fallback.")
     executable = info.get("CFBundleExecutable")
-    require(executable == "AtelierFrancais", "Unexpected main executable.")
+    require(executable == EXECUTABLE_NAME, f"Expected the direct-distribution executable {EXECUTABLE_NAME}.")
     executable = contents / "MacOS" / executable
-    executable_mode = files.get("Contents/MacOS/AtelierFrancais", (None, 0))[1]
+    executable_mode = files.get(f"Contents/MacOS/{EXECUTABLE_NAME}", (None, 0))[1]
     require(executable.is_file() and executable_mode & 0o001, "Main executable is missing or not executable by other users.")
 
     provenance = json.loads(PROVENANCE.read_text(encoding="utf-8"))
@@ -158,6 +159,9 @@ def verify_bundle(app, files, args):
         for grant in DISABLED_GRANTS:
             if grant in entitlements:
                 require(entitlements.pop(grant) is False, f"The {arch} signature authorizes debugging.")
+        if KEYCHAIN_GROUPS in entitlements:
+            require(entitlements.pop(KEYCHAIN_GROUPS) == [app_id],
+                    f"The {arch} signature authorizes a keychain group other than its own App ID.")
         require(entitlements == expected, f"The {arch} signature does not have the expected standalone entitlements.")
     return executable
 
@@ -166,12 +170,14 @@ def verify_image(image, mount, expected):
     run("/usr/bin/hdiutil", "verify", image)
     image_info = plistlib.loads(run("/usr/bin/hdiutil", "imageinfo", "-plist", image).stdout)
     require(image_info.get("Format") == "UDZO", "Expected a compressed read-only UDZO image.")
-    mount.mkdir()
+    mount.mkdir(mode=0o700)
     try:
         attached = plistlib.loads(run("/usr/bin/hdiutil", "attach", "-readonly", "-nobrowse", "-noautoopen",
                                       "-mountpoint", mount, "-plist", image).stdout)
         mounts = [item["mount-point"] for item in attached["system-entities"] if "mount-point" in item]
         require(mounts == [str(mount)] and os.path.ismount(mount), "Image did not mount solely at the private mountpoint.")
+        require(mount.stat().st_mode & 0o005 == 0o005 and os.statvfs(mount).f_flag & os.ST_RDONLY,
+                "The mounted volume must be readable and traversable by other users and read-only.")
         link = mount / "Applications"
         # macOS can add an empty Spotlight-suppression marker even to a plain HFS+ image.
         entries = set(p.name for p in mount.iterdir())
@@ -187,11 +193,12 @@ def verify_image(image, mount, expected):
         if os.path.ismount(mount):
             run("/usr/bin/hdiutil", "detach", mount)
             require(not os.path.ismount(mount), "The private disk image did not detach.")
+    mount.rmdir()
 
 
 def package(args):
     app = args.app.absolute()
-    require(app.suffix == ".app" and app.is_dir() and not app.is_symlink(), "Supply a real exported .app directory.")
+    require(app.name == APP_NAME and app.is_dir() and not app.is_symlink(), f"Supply the exported {APP_NAME} directory.")
     app = app.resolve(strict=True)
     out = args.output.parent.resolve(strict=True) / args.output.name
     require(not out.is_relative_to(app), "The output directory must be outside the app.")
@@ -202,20 +209,23 @@ def package(args):
     scratch = out / ".staging"
     scratch.mkdir(mode=0o700)
     payload = scratch / "payload"
-    payload.mkdir()
-    copied = payload / APP_NAME
+    payload.mkdir(mode=0o755)
+    # The enclosing staging directory is private; the future volume root must not inherit umask 077.
+    payload.chmod(0o755)
+    copied = payload / app.name
     run("/usr/bin/ditto", app, copied)
     require(manifest(copied) == files, "Staging did not preserve the app files and permissions.")
     (payload / "Applications").symlink_to("/Applications")
     image = scratch / "staged.dmg"
-    run("/usr/bin/hdiutil", "create", "-srcfolder", payload, "-format", "UDZO",
+    run("/usr/bin/hdiutil", "create", "-srcfolder", payload, "-fs", "HFS+", "-format", "UDZO",
         "-volname", VOLUME_NAME, "-nospotlight", image)
     verify_image(image, scratch / "mount", files)
     require(manifest(app) == files, "The input application changed during packaging.")
-    name = f"AtelierFrancais-{args.version}-{args.build}-UNNOTARIZED.dmg"
+    name = f"{EXECUTABLE_NAME}-{args.version}-{args.build}-UNNOTARIZED.dmg"
     receipt = {
         "status": "Local packaging verified; disk image itself is unsigned, unnotarized and unstapled",
         "bundleIdentifier": args.bundle_id,
+        "installedAppName": APP_NAME,
         "version": args.version,
         "build": args.build,
         "architectures": sorted(ARCHITECTURES),
@@ -229,13 +239,24 @@ def package(args):
         file.write("\n")
     os.link(image, out / name)
     os.link(staged_receipt, out / staged_receipt.name)
-    shutil.rmtree(scratch)
+    # Remove only the known copied files/directories, never a recursive tree containing the mountpoint.
+    image.unlink()
+    staged_receipt.unlink()
+    (payload / "Applications").unlink()
+    for relative, (kind, _) in sorted(files.items(), key=lambda row: len(Path(row[0]).parts), reverse=True):
+        path = copied / relative
+        if kind == "directory":
+            path.rmdir()
+        else:
+            path.unlink()
+    payload.rmdir()
+    scratch.rmdir()
     return out / name
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("app", type=Path, help="Developer ID Application export; never modified")
+    parser.add_argument("app", type=Path, help=f"exported {APP_NAME} signed with Developer ID Application; never modified")
     parser.add_argument("output", type=Path, help="new private output directory under an existing directory")
     parser.add_argument("--team-id", required=True)
     parser.add_argument("--bundle-id", required=True)

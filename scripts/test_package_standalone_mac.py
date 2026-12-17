@@ -19,7 +19,7 @@ class StandalonePackagingTests(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         self.addCleanup(temporary.cleanup)
         self.root = Path(temporary.name).resolve()
-        self.app = self.root / "Synthetic Export.app"
+        self.app = self.root / "Private Export" / "AtelierFrancais-Direct.app"
         self.output = self.root / "Private Output"
         self.args = SimpleNamespace(app=self.app, output=self.output, team_id="TEST123456",
                                     bundle_id="org.example.atelier", container="iCloud.org.example.atelier",
@@ -27,7 +27,7 @@ class StandalonePackagingTests(unittest.TestCase):
         self.info = {
             "CFBundlePackageType": "APPL", "CFBundleSupportedPlatforms": ["MacOSX"],
             "CFBundleIdentifier": self.args.bundle_id, "CFBundleShortVersionString": self.args.version,
-            "CFBundleVersion": self.args.build, "CFBundleExecutable": "AtelierFrancais",
+            "CFBundleVersion": self.args.build, "CFBundleExecutable": "AtelierFrancais-Direct",
             "AtelierCloudEnabled": "YES", "AtelierCloudContainer": self.args.container,
         }
         self.entitlements = {
@@ -47,7 +47,7 @@ class StandalonePackagingTests(unittest.TestCase):
         self.detached = False
         self.requirement_rejected = False
         (self.app / "Contents/MacOS").mkdir(parents=True)
-        executable = self.app / "Contents/MacOS/AtelierFrancais"
+        executable = self.app / "Contents/MacOS/AtelierFrancais-Direct"
         executable.write_bytes(b"Not an executable, only test data")
         executable.chmod(0o755)
         (self.app / "Contents/embedded.provisionprofile").write_bytes(b"Not a profile, only test data")
@@ -86,17 +86,23 @@ class StandalonePackagingTests(unittest.TestCase):
 
     def test_real_image_round_trip_preserves_export_and_requires_fresh_output(self):
         before = dmg.manifest(self.app)
-        with patch.object(dmg, "run", side_effect=self.tools):
-            image = dmg.package(self.args)
-            with self.assertRaisesRegex(dmg.PackagingError, "already exists"):
-                dmg.package(self.args)
+        self.entitlements[dmg.KEYCHAIN_GROUPS] = [self.entitlements[dmg.APP_ID]]
+        original_mask = os.umask(0o077)
+        try:
+            with patch.object(dmg, "run", side_effect=self.tools):
+                image = dmg.package(self.args)
+                with self.assertRaisesRegex(dmg.PackagingError, "already exists"):
+                    dmg.package(self.args)
+        finally:
+            os.umask(original_mask)
         self.assertEqual(dmg.manifest(self.app), before)
         self.assertTrue(self.detached)
-        self.assertEqual(image.name, "AtelierFrancais-1.2.3-7-UNNOTARIZED.dmg")
+        self.assertEqual(image.name, "AtelierFrancais-Direct-1.2.3-7-UNNOTARIZED.dmg")
         self.assertEqual(self.output.stat().st_mode & 0o777, 0o700)
         self.assertEqual({p.name for p in self.output.iterdir()}, {image.name, "packaging-receipt.json"})
         receipt = json.loads((self.output / "packaging-receipt.json").read_text())
         self.assertEqual(receipt["imageSHA256"], dmg.sha256(image))
+        self.assertEqual(receipt["installedAppName"], "AtelierFrancais-Direct.app")
         self.assertEqual(len(self.asserted_requirements), 1)
         self.assertIn("1.2.840.113635.100.6.1.13", self.asserted_requirements[0])
         self.assertIn('subject.OU] = "TEST123456"', self.asserted_requirements[0])
@@ -107,6 +113,7 @@ class StandalonePackagingTests(unittest.TestCase):
         cases = [
             ("CFBundleIdentifier", "org.example.other", "bundle ID"),
             ("CFBundleVersion", "8", "version/build"),
+            ("CFBundleExecutable", "AtelierFrancais", "direct-distribution executable"),
             ("AtelierCloudEnabled", "NO", "guest-only fallback"),
             ("CFBundleSupportedPlatforms", ["iPhoneOS"], "native macOS"),
             ("profile", {"ProvisionsAllDevices": False}, "all-device"),
@@ -114,6 +121,9 @@ class StandalonePackagingTests(unittest.TestCase):
             ("profile", {"Entitlements": {**self.entitlements, dmg.CLOUD_IDS: "iCloud.org.example.atelier.other"}},
              "explicit App ID and Production CloudKit"),
             ("grants", {dmg.CLOUD_ENV: "Development"}, "standalone entitlements"),
+            ("grants", {dmg.KEYCHAIN_GROUPS: ["TEST123456.org.example.other"]}, "other than its own App ID"),
+            ("grants", {dmg.KEYCHAIN_GROUPS: [self.entitlements[dmg.APP_ID], "TEST123456.org.example.other"]},
+             "other than its own App ID"),
             ("grants", {dmg.DISABLED_GRANTS[0]: True}, "debugging"),
             ("signature", "CodeDirectory flags=0x10000(runtime)\n", "secure timestamp"),
             ("signature", "CodeDirectory flags=0x0(none)\nTimestamp=Jan 1, 2026\n", "hardened runtime"),
@@ -138,6 +148,10 @@ class StandalonePackagingTests(unittest.TestCase):
                     with self.assertRaisesRegex(dmg.PackagingError, expected):
                         dmg.package(self.args)
                     self.assertFalse(self.output.exists())
+            self.args.app = self.app.with_name("AtelierFrancais.app")
+            self.app.rename(self.args.app)
+            with self.assertRaisesRegex(dmg.PackagingError, "exported AtelierFrancais-Direct.app"):
+                dmg.package(self.args)
 
     def test_unapproved_recording_and_private_modes_are_rejected(self):
         with patch.object(dmg, "run", side_effect=self.tools):
@@ -169,6 +183,26 @@ class StandalonePackagingTests(unittest.TestCase):
                 dmg.verify_image(image, mount, dmg.manifest(self.app))
         self.assertTrue(self.detached)
         self.assertFalse(os.path.ismount(mount))
+
+    def test_detach_failure_keeps_mountpoint_and_preserves_diagnostics(self):
+        mount = self.output / ".staging" / "mount"
+
+        def fail_to_detach(*argv):
+            if argv[1] == "detach":
+                raise dmg.PackagingError("Synthetic detach failure")
+            return self.tools(*argv)
+
+        def eject_fixture():
+            if os.path.ismount(mount):
+                self.real_run("/usr/bin/hdiutil", "detach", mount)
+
+        self.addCleanup(eject_fixture)
+        with patch.object(dmg, "run", side_effect=fail_to_detach):
+            with self.assertRaisesRegex(dmg.PackagingError, "Synthetic detach failure"):
+                dmg.package(self.args)
+        self.assertTrue(os.path.ismount(mount))
+        self.assertTrue((mount / "AtelierFrancais-Direct.app").is_dir())
+        self.assertEqual({path.name for path in self.output.iterdir()}, {".staging"})
 
 
 if __name__ == "__main__":
