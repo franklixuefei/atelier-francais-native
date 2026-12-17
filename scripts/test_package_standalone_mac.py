@@ -41,6 +41,7 @@ class StandalonePackagingTests(unittest.TestCase):
             "Entitlements": {**self.entitlements, dmg.CLOUD_ENV: ["Development", "Production"]},
         }
         self.architectures = "arm64 x86_64"
+        self.slice_entitlement_overrides = {}
         self.platform = "MACOS"
         self.signature = "CodeDirectory flags=0x10000(runtime)\nTimestamp=Jan 1, 2026 at 12:00:00 PM\n"
         self.asserted_requirements = []
@@ -74,7 +75,8 @@ class StandalonePackagingTests(unittest.TestCase):
                 if self.requirement_rejected:
                     raise dmg.PackagingError("Developer ID requirement rejected by fixture.")
             if "--entitlements" in argv:
-                stdout = plistlib.dumps(self.entitlements)
+                arch = argv[argv.index("--architecture") + 1]
+                stdout = plistlib.dumps({**self.entitlements, **self.slice_entitlement_overrides.get(arch, {})})
             elif "--display" in argv:
                 stderr = self.signature.encode()
         else:
@@ -152,6 +154,37 @@ class StandalonePackagingTests(unittest.TestCase):
             self.app.rename(self.args.app)
             with self.assertRaisesRegex(dmg.PackagingError, "exported AtelierFrancais-Direct.app"):
                 dmg.package(self.args)
+
+    def test_profile_service_allowance_accepts_only_cloudkit_list_or_exact_scalar_wildcard(self):
+        manifest = dmg.manifest(self.app)
+        allowed = self.profile["Entitlements"]
+        with patch.object(dmg, "run", side_effect=self.tools):
+            for value in (["CloudKit"], ["CloudDocuments", "CloudKit"], "*"):
+                with self.subTest(value=value):
+                    allowed[dmg.CLOUD_SERVICES] = value
+                    self.assertEqual(dmg.verify_bundle(self.app, manifest, self.args),
+                                     self.app / "Contents/MacOS/AtelierFrancais-Direct")
+            for value in ("CloudKit", " *", "* ", "Cloud*", "**", ["*"], ["CloudDocuments"], True):
+                with self.subTest(invalid=value):
+                    allowed[dmg.CLOUD_SERVICES] = value
+                    with self.assertRaisesRegex(dmg.PackagingError, "explicit App ID and Production CloudKit"):
+                        dmg.verify_bundle(self.app, manifest, self.args)
+
+    def test_profile_wildcard_does_not_relax_either_signed_slice(self):
+        self.profile["Entitlements"][dmg.CLOUD_SERVICES] = "*"
+        manifest = dmg.manifest(self.app)
+        for arch in ("arm64", "x86_64"):
+            for grant, value in ((dmg.CLOUD_SERVICES, "*"), (dmg.CLOUD_SERVICES, ["*"]),
+                                 (dmg.CLOUD_SERVICES, ["CloudKit", "CloudDocuments"]),
+                                 (dmg.CLOUD_ENV, "Development"),
+                                 (dmg.CLOUD_IDS, [self.args.container, "iCloud.org.example.other"]),
+                                 (dmg.APP_ID, "TEST123456.org.example.other"),
+                                 (dmg.TEAM_ID, "OTHER12345")):
+                with self.subTest(arch=arch, grant=grant, value=value):
+                    self.slice_entitlement_overrides = {arch: {grant: value}}
+                    with patch.object(dmg, "run", side_effect=self.tools):
+                        with self.assertRaisesRegex(dmg.PackagingError, f"The {arch} signature"):
+                            dmg.verify_bundle(self.app, manifest, self.args)
 
     def test_unapproved_recording_and_private_modes_are_rejected(self):
         with patch.object(dmg, "run", side_effect=self.tools):

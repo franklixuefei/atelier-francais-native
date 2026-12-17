@@ -131,9 +131,11 @@ def verify_bundle(app, files, args):
     containers = allowed.get(CLOUD_IDS)
     services = allowed.get(CLOUD_SERVICES)
     environments = allowed.get(CLOUD_ENV)
+    # Apple can use a scalar wildcard in the profile allowlist, not in the signed app's grants.
+    allows_cloudkit = services == "*" or (isinstance(services, list) and "CloudKit" in services)
     require(isinstance(app_id, str) and re.fullmatch(r"[A-Z0-9]{10}\." + re.escape(args.bundle_id), app_id) and
             allowed.get(TEAM_ID) == args.team_id and isinstance(containers, list) and args.container in containers and
-            isinstance(services, list) and "CloudKit" in services and
+            allows_cloudkit and
             (environments == "Production" or isinstance(environments, list) and "Production" in environments),
             "Profile does not authorize this explicit App ID and Production CloudKit container.")
 
