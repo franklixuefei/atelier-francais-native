@@ -124,7 +124,7 @@ struct QuickStartView: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(store.t("Word card · Sample", "单词卡 · 示例"))
                 .font(.footnote).foregroundStyle(.secondary)
-            Text(verbatim: sample.prompt)
+            SpokenText(text: sample.prompt, target: sampleTarget)
                 .font(.title.weight(.semibold))
                 .id(sample)
                 .transition(.opacity)

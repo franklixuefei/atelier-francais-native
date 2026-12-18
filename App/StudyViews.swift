@@ -149,6 +149,7 @@ struct DrillView: View {
     @Environment(FrenchPronunciation.self) private var speech
     @State private var given = ""
     @State private var restart = false
+    @State private var dictationScope = UUID()
     private var key: String { sessionKey ?? "\(store.prefix)/drill/\(store.plan?.id ?? "none")/\(mode)" }
     private var deck: [Word] { store.read(key + "/deck", fallback: store.plan?.words ?? []) }
     private var index: Int { store.read(key + "/index", fallback: 0) }
@@ -160,6 +161,7 @@ struct DrillView: View {
         let drillKey = key
         let cardIndex = index
         let draftKey = drillKey + "/draft/\(cardIndex)"
+        let dictationTarget = PronunciationTarget(scope: dictationScope, excerpt: cardIndex)
         List {
             if cardIndex < deck.count {
                 let word = deck[cardIndex]
@@ -168,7 +170,8 @@ struct DrillView: View {
                     if mode == "dictation" {
                         let canPlay = speech.canPronounce(word.prompt)
                         if canPlay {
-                            SpeechButtons(text: word.prompt, concealsSource: checked == nil, showsVoiceRecovery: false)
+                            SpeechButtons(text: word.prompt, concealsSource: checked == nil, showsVoiceRecovery: false,
+                                          target: dictationTarget)
                         } else {
                             Text(store.t("Device Voice is unavailable. Use the meaning to recall the word.",
                                          "设备语音不可用。请根据释义回忆单词。"))
@@ -192,7 +195,11 @@ struct DrillView: View {
                         .disabled(checked != nil)
                     if let checked {
                         Text(French.feedback(expected: checked.expected, given: checked.given, language: store.language))
-                        Text(checked.expected).font(.title3)
+                        if mode == "dictation" {
+                            SpokenText(text: checked.expected, target: dictationTarget).font(.title3)
+                        } else {
+                            Text(checked.expected).font(.title3)
+                        }
                         Text(word.example.plain)
                         Button(store.t("Next", "下一个")) {
                             guard store.advanceCheckedDrill(sessionKey: drillKey, index: cardIndex,
@@ -222,6 +229,7 @@ struct DrillView: View {
         }
         .navigationTitle(mode == "dictation" ? store.t("Dictation", "听写") : mode == "sprint" ? store.t("Word sprint", "单词冲刺") : store.t("Text recall", "文字回忆"))
         .pronunciationToolbar()
+        .onChange(of: drillKey) { _, _ in dictationScope = UUID() }
         .task(id: drillKey) {
             guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
             if store.replica.entries[drillKey + "/deck"] == nil {
@@ -247,6 +255,7 @@ struct DrillView: View {
                 try replica.set(key + "/deck", words, device: deviceID)
                 try replica.set(key + "/index", 0, device: deviceID)
             }
+            dictationScope = UUID()
             given = ""
         } catch { store.error = error.localizedDescription }
     }
@@ -571,8 +580,8 @@ struct ReaderView: View {
                     store.set(positionKey, new)
                 }
             }
-            .onChange(of: passage) { _, _ in stopReaderPlayback() }
-            .onChange(of: positionKey) { _, _ in stopReaderPlayback() }
+            .onChange(of: passage) { _, _ in resetReaderPlayback() }
+            .onChange(of: positionKey) { _, _ in resetReaderPlayback() }
             .task { position = store.read(positionKey, fallback: Optional<Int>.none); restored = true }
             .environment(\.openURL, OpenURLAction { url in
                 if url.scheme == "atelierword", let id = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first?.value {
@@ -588,9 +597,10 @@ struct ReaderView: View {
             }
             .navigationTitle(daily ? store.t("Daily reading", "每日阅读") : store.t("Lesson text", "课程文本"))
             .toolbar {
-                if speech.hasActivePlayback || speechPreparation.pendingOwner?.scope == playbackScope {
+                if (speech.hasActivePlayback && speech.lastTarget?.scope == playbackScope) ||
+                    speechPreparation.pendingOwner?.scope == playbackScope {
                     ToolbarItem {
-                        Button { speechPreparation.stop(speech) } label: {
+                        Button(action: stopReaderPlayback) {
                             Label(store.t("Stop audio", "停止播放"), systemImage: "stop.fill")
                         }
                     }
@@ -681,6 +691,11 @@ struct ReaderView: View {
         if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
     }
 
+    private func resetReaderPlayback() {
+        stopReaderPlayback()
+        playbackScope = UUID()
+    }
+
     private func linkedText(_ excerpt: ReadingText, words: [Word]) -> AttributedString {
             var rendered = AttributedString(excerpt.plain)
             for link in excerpt.links {
@@ -721,27 +736,22 @@ private struct ReadingExcerptView: View {
 
     var body: some View {
         let excerpt = passage.excerpts[index]
-        let active = activeRange
+        let active = speech.speechHighlight?.range(in: passage, excerpt: index, scope: scope)
+        let wholePassage = PronunciationTarget(scope: scope)
+        let passageTarget = active != nil && speech.lastTarget == wholePassage && speech.playbackSource == .deviceVoice &&
+            speech.spokenRange.flatMap { passage.highlight(for: $0, excerpt: nil)?.excerpt } == index ? wholePassage : nil
         let rendered = active.map { linkedText.highlightingSpeech($0) } ?? linkedText
         VStack(alignment: .leading, spacing: 8) {
             Text(rendered).font(.title3).lineSpacing(7).textSelection(.enabled)
             if let translation { Text(translation) }
             SpeechButtons(text: excerpt.plain, showsVoiceRecovery: false, style: .excerpt(listenTitle: listenTitle),
-                          target: PronunciationTarget(scope: scope, excerpt: index),
-                          isNarratingExcerpt: active != nil && speech.lastTarget?.excerpt == nil)
+                          target: PronunciationTarget(scope: scope, excerpt: index), narratingPassage: passageTarget)
                 #if os(macOS)
                 .tint(.primary)
                 #endif
         }
     }
 
-    private var activeRange: NSRange? {
-        guard let target = speech.lastTarget, target.scope == scope, let spoken = speech.spokenRange,
-              let highlight = passage.highlight(for: spoken, excerpt: target.excerpt),
-              highlight.excerpt == index,
-              speech.lastText == (target.excerpt == nil ? passage.plain : passage.excerpts[index].plain) else { return nil }
-        return highlight.range
-    }
 }
 
 extension AttributedString {
@@ -759,7 +769,7 @@ struct SelfCheckView: View {
     let assignment: StudyAssignment?
     @EnvironmentObject private var store: StudyStore
     @State private var answer = ""
-    @State private var show = false
+    @State private var revealedKey: String?
     var body: some View {
         let generation = store.generation
         let key = namespace + "/self/\(check.id)"
@@ -771,12 +781,14 @@ struct SelfCheckView: View {
                     let persisted: String? = store.read(key, fallback: nil)
                     if (persisted ?? "") != new { store.set(key, new) }
                 }
-            Button(store.t("Compare with model answer", "与参考答案比较")) { show.toggle() }
-            if show {
-                Text(check.model.plain)
-                Text(check.model.translation(store.language)).foregroundStyle(.secondary)
-                SpeechButtons(text: check.model.plain, showsVoiceRecovery: false)
+            Button(store.t("Compare with model answer", "与参考答案比较")) { revealedKey = revealedKey == key ? nil : key }
+            if revealedKey == key {
+                SpokenPhrase(text: check.model.plain, translation: check.model.translation(store.language), showsVoiceRecovery: false)
+                    .id(key)
             }
-        }.task(id: key) { answer = store.read(key, fallback: "") }
+        }.task(id: key) {
+            if revealedKey != key { revealedKey = nil }
+            answer = store.read(key, fallback: "")
+        }
     }
 }

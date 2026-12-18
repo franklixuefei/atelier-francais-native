@@ -9,33 +9,39 @@ final class WelcomeCatRevealTests: XCTestCase {
         XCTAssertTrue(LaunchIntroClaim().claim(), "A fresh process gets its own intro")
     }
 
-    func testAnimationStartsOnlyAfterAnActiveFrameAndDoesNotRestartOnResume() {
+    func testDelayedFirstActiveFrameDoesNotConsumeAnyAnimation() throws {
         var presentation = LaunchIntroPresentation()
-        let now = ContinuousClock.now
-        XCTAssertFalse(presentation.displayTick(at: now, active: false, animated: true))
-        XCTAssertFalse(presentation.displayTick(at: now, active: true, animated: true))
-        XCTAssertFalse(presentation.started)
-        let start = now.advanced(by: .milliseconds(16))
-        XCTAssertFalse(presentation.displayTick(at: start, active: true, animated: true))
-        XCTAssertTrue(presentation.started)
+        let appearance = ContinuousClock.now
+        let start = appearance.advanced(by: .seconds(5))
+        XCTAssertTrue(presentation.isWaitingForFrame)
+        XCTAssertNil(presentation.deadline)
+        XCTAssertFalse(presentation.complete(at: start))
+        XCTAssertEqual(presentation.frame(at: start, animated: true).pose(for: .f).opacity, 0)
+        XCTAssertFalse(presentation.activeFramePassed(at: start, animated: true))
+        let deadline = try XCTUnwrap(presentation.deadline)
         XCTAssertEqual(presentation.frame(at: start, animated: true).pose(for: .f).opacity, 0)
         let middle = start.advanced(by: .milliseconds(160))
-        XCTAssertFalse(presentation.displayTick(at: middle, active: true, animated: true))
+        XCTAssertFalse(presentation.activeFramePassed(at: middle, animated: true))
+        XCTAssertEqual(presentation.deadline, deadline)
         let opacity = presentation.frame(at: middle, animated: true).pose(for: .f).opacity
         XCTAssertGreaterThan(opacity, 0)
         XCTAssertLessThan(opacity, 1)
-        XCTAssertTrue(presentation.displayTick(at: start.advanced(by: .milliseconds(2630)), active: true, animated: true))
-        XCTAssertFalse(presentation.displayTick(at: start.advanced(by: .seconds(5)), active: true, animated: true))
+        XCTAssertEqual(deadline, start.advanced(by: .milliseconds(2630)))
+        XCTAssertFalse(presentation.complete(at: deadline.advanced(by: .nanoseconds(-1))))
+        XCTAssertTrue(presentation.complete(at: deadline))
+        XCTAssertFalse(presentation.complete(at: deadline))
+        XCTAssertFalse(presentation.activeFramePassed(at: deadline, animated: true))
     }
 
-    func testStaticIntroHandsOffOnTheFirstFrameBoundaryWithoutStartingMotion() {
+    func testStaticIntroWaitsForTheFrameRatherThanAClockDelay() {
         var presentation = LaunchIntroPresentation()
-        let now = ContinuousClock.now
-        XCTAssertEqual(presentation.frame(at: now, animated: false).pose(for: .ears), .init(opacity: 1))
-        XCTAssertFalse(presentation.displayTick(at: now, active: true, animated: false))
-        XCTAssertTrue(presentation.displayTick(at: now.advanced(by: .milliseconds(16)), active: true, animated: false))
-        XCTAssertFalse(presentation.started)
-        XCTAssertFalse(presentation.displayTick(at: now.advanced(by: .seconds(1)), active: true, animated: true))
+        let frame = ContinuousClock.now.advanced(by: .seconds(5))
+        XCTAssertEqual(presentation.frame(at: frame, animated: false).pose(for: .ears), .init(opacity: 1))
+        XCTAssertTrue(presentation.isWaitingForFrame)
+        XCTAssertFalse(presentation.complete(at: frame))
+        XCTAssertTrue(presentation.activeFramePassed(at: frame, animated: false))
+        XCTAssertFalse(presentation.activeFramePassed(at: frame, animated: false))
+        XCTAssertNil(presentation.deadline)
     }
 
     func testEachNonEarLetterHasVisibleIntermediateFramesInOrder() {
@@ -76,19 +82,30 @@ final class WelcomeCatRevealTests: XCTestCase {
         XCTAssertEqual(frame(2630).artworkOpacity, 0)
     }
 
-    func testSkipDuringPopHoldOrFadeCannotEmitAnotherHandoff() {
+    func testSkipDuringPopHoldOrFadeCannotEmitAnotherHandoff() throws {
         let start = ContinuousClock.now
-        for elapsed in [1650, 2110, 2555] {
+        for elapsed in [0, 1650, 2110, 2555] {
             var presentation = LaunchIntroPresentation()
-            XCTAssertFalse(presentation.displayTick(at: start, active: true, animated: true))
-            XCTAssertFalse(presentation.displayTick(at: start, active: true, animated: true))
+            XCTAssertFalse(presentation.activeFramePassed(at: start, animated: true))
+            let deadline = try XCTUnwrap(presentation.deadline)
             let now = start.advanced(by: .milliseconds(elapsed))
-            XCTAssertFalse(presentation.displayTick(at: now, active: true, animated: true))
+            XCTAssertFalse(presentation.complete(at: now))
             XCTAssertTrue(presentation.finish())
             XCTAssertEqual(presentation.frame(at: now, animated: true).artworkOpacity, 0)
             XCTAssertFalse(presentation.finish())
-            XCTAssertFalse(presentation.displayTick(at: start.advanced(by: .seconds(3)), active: true, animated: true))
+            XCTAssertFalse(presentation.complete(at: deadline))
+            XCTAssertFalse(presentation.activeFramePassed(at: deadline, animated: true))
         }
+    }
+
+    func testFinishingBeforeActivationCannotStartOrDismissAgain() {
+        var presentation = LaunchIntroPresentation()
+        let now = ContinuousClock.now
+        XCTAssertTrue(presentation.finish())
+        XCTAssertFalse(presentation.activeFramePassed(at: now, animated: true))
+        XCTAssertNil(presentation.deadline)
+        XCTAssertFalse(presentation.complete(at: now.advanced(by: .seconds(3))))
+        XCTAssertFalse(presentation.finish())
     }
 
     private func frame(_ milliseconds: Int) -> WelcomeCatReveal.Frame {

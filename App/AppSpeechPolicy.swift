@@ -2,6 +2,42 @@ import AtelierSpeech
 import Foundation
 import OSLog
 
+struct SpokenContent: Equatable {
+    let target: PronunciationTarget
+    let text: String
+
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.target == rhs.target && lhs.text.utf8.elementsEqual(rhs.text.utf8)
+    }
+}
+
+struct SpeechHighlight {
+    private let content: SpokenContent
+    private let callback: NSRange?
+
+    init?(state: PronunciationState, target: PronunciationTarget?, text: String?, range: NSRange?) {
+        guard state == .speaking, let target, let text, !text.isEmpty else { return nil }
+        content = SpokenContent(target: target, text: text)
+        callback = range.flatMap { ReadingPassage.composedRange($0, in: text) }
+    }
+
+    func range(for owner: SpokenContent) -> NSRange? {
+        guard content == owner else { return nil }
+        return callback ?? NSRange(location: 0, length: owner.text.utf16.count)
+    }
+
+    func range(in passage: ReadingPassage, excerpt index: Int, scope: UUID) -> NSRange? {
+        guard passage.excerpts.indices.contains(index) else { return nil }
+        let excerpt = passage.excerpts[index]
+        if content == SpokenContent(target: PronunciationTarget(scope: scope), text: passage.plain) {
+            guard let callback else { return NSRange(location: 0, length: excerpt.plain.utf16.count) }
+            guard let highlight = passage.highlight(for: callback, excerpt: nil), highlight.excerpt == index else { return nil }
+            return highlight.range
+        }
+        return range(for: SpokenContent(target: PronunciationTarget(scope: scope, excerpt: index), text: excerpt.plain))
+    }
+}
+
 enum AppSpeechPolicy {
     private struct Configuration: Decodable {
         let version: Int

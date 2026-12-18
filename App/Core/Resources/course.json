@@ -2425,6 +2425,32 @@
         "parlez",
         "parlent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I speak",
+          "zh": "我说话"
+        },
+        {
+          "en": "You speak",
+          "zh": "你说话"
+        },
+        {
+          "en": "He speaks",
+          "zh": "他说话"
+        },
+        {
+          "en": "We speak",
+          "zh": "我们说话"
+        },
+        {
+          "en": "You speak",
+          "zh": "您说话／你们说话"
+        },
+        {
+          "en": "They speak",
+          "zh": "他们说话"
+        }
+      ],
       "meaning": {
         "en": "to speak",
         "zh": "说（语言）"
@@ -2441,6 +2467,32 @@
         "habitons",
         "habitez",
         "habitent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I live (somewhere)",
+          "zh": "我居住"
+        },
+        {
+          "en": "You live (somewhere)",
+          "zh": "你居住"
+        },
+        {
+          "en": "He lives (somewhere)",
+          "zh": "他居住"
+        },
+        {
+          "en": "We live (somewhere)",
+          "zh": "我们居住"
+        },
+        {
+          "en": "You live (somewhere)",
+          "zh": "您居住／你们居住"
+        },
+        {
+          "en": "They live (somewhere)",
+          "zh": "他们居住"
+        }
       ],
       "meaning": {
         "en": "to live (somewhere)",
@@ -2463,6 +2515,32 @@
         "aimez",
         "aiment"
       ],
+      "presentTranslations": [
+        {
+          "en": "I like / I love",
+          "zh": "我喜欢／我爱"
+        },
+        {
+          "en": "You like / You love",
+          "zh": "你喜欢／你爱"
+        },
+        {
+          "en": "He likes / He loves",
+          "zh": "他喜欢／他爱"
+        },
+        {
+          "en": "We like / We love",
+          "zh": "我们喜欢／我们爱"
+        },
+        {
+          "en": "You like / You love",
+          "zh": "您喜欢／您爱；你们喜欢／你们爱"
+        },
+        {
+          "en": "They like / They love",
+          "zh": "他们喜欢／他们爱"
+        }
+      ],
       "meaning": {
         "en": "to like, to love",
         "zh": "喜欢；爱"
@@ -2483,6 +2561,32 @@
         "achetons",
         "achetez",
         "achètent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I buy",
+          "zh": "我买"
+        },
+        {
+          "en": "You buy",
+          "zh": "你买"
+        },
+        {
+          "en": "He buys",
+          "zh": "他买"
+        },
+        {
+          "en": "We buy",
+          "zh": "我们买"
+        },
+        {
+          "en": "You buy",
+          "zh": "您买／你们买"
+        },
+        {
+          "en": "They buy",
+          "zh": "他们买"
+        }
       ],
       "meaning": {
         "en": "to buy",
@@ -2505,6 +2609,32 @@
         "entrez",
         "entrent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I go in",
+          "zh": "我进去"
+        },
+        {
+          "en": "You go in",
+          "zh": "你进去"
+        },
+        {
+          "en": "He goes in",
+          "zh": "他进去"
+        },
+        {
+          "en": "We go in",
+          "zh": "我们进去"
+        },
+        {
+          "en": "You go in",
+          "zh": "您进去／你们进去"
+        },
+        {
+          "en": "They go in",
+          "zh": "他们进去"
+        }
+      ],
       "meaning": {
         "en": "to enter, to go in",
         "zh": "进入"
@@ -2521,6 +2651,32 @@
         "mangeons",
         "mangez",
         "mangent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I eat",
+          "zh": "我吃"
+        },
+        {
+          "en": "You eat",
+          "zh": "你吃"
+        },
+        {
+          "en": "He eats",
+          "zh": "他吃"
+        },
+        {
+          "en": "We eat",
+          "zh": "我们吃"
+        },
+        {
+          "en": "You eat",
+          "zh": "您吃／你们吃"
+        },
+        {
+          "en": "They eat",
+          "zh": "他们吃"
+        }
       ],
       "meaning": {
         "en": "to eat",
@@ -2543,6 +2699,32 @@
         "visitez",
         "visitent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I visit (a place)",
+          "zh": "我参观"
+        },
+        {
+          "en": "You visit (a place)",
+          "zh": "你参观"
+        },
+        {
+          "en": "He visits (a place)",
+          "zh": "他参观"
+        },
+        {
+          "en": "We visit (a place)",
+          "zh": "我们参观"
+        },
+        {
+          "en": "You visit (a place)",
+          "zh": "您参观／你们参观"
+        },
+        {
+          "en": "They visit (a place)",
+          "zh": "他们参观"
+        }
+      ],
       "meaning": {
         "en": "to visit (a place)",
         "zh": "参观"
@@ -2559,6 +2741,32 @@
         "arrivons",
         "arrivez",
         "arrivent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I arrive",
+          "zh": "我到达"
+        },
+        {
+          "en": "You arrive",
+          "zh": "你到达"
+        },
+        {
+          "en": "He arrives",
+          "zh": "他到达"
+        },
+        {
+          "en": "We arrive",
+          "zh": "我们到达"
+        },
+        {
+          "en": "You arrive",
+          "zh": "您到达／你们到达"
+        },
+        {
+          "en": "They arrive",
+          "zh": "他们到达"
+        }
       ],
       "meaning": {
         "en": "to arrive",
@@ -2577,6 +2785,32 @@
         "marchez",
         "marchent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I walk",
+          "zh": "我走路"
+        },
+        {
+          "en": "You walk",
+          "zh": "你走路"
+        },
+        {
+          "en": "He walks",
+          "zh": "他走路"
+        },
+        {
+          "en": "We walk",
+          "zh": "我们走路"
+        },
+        {
+          "en": "You walk",
+          "zh": "您走路／你们走路"
+        },
+        {
+          "en": "They walk",
+          "zh": "他们走路"
+        }
+      ],
       "meaning": {
         "en": "to walk",
         "zh": "走路"
@@ -2593,6 +2827,32 @@
         "cherchons",
         "cherchez",
         "cherchent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I search",
+          "zh": "我寻找"
+        },
+        {
+          "en": "You search",
+          "zh": "你寻找"
+        },
+        {
+          "en": "He searches",
+          "zh": "他寻找"
+        },
+        {
+          "en": "We search",
+          "zh": "我们寻找"
+        },
+        {
+          "en": "You search",
+          "zh": "您寻找／你们寻找"
+        },
+        {
+          "en": "They search",
+          "zh": "他们寻找"
+        }
       ],
       "meaning": {
         "en": "to look for",
@@ -2611,6 +2871,32 @@
         "louez",
         "louent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I rent",
+          "zh": "我租"
+        },
+        {
+          "en": "You rent",
+          "zh": "你租"
+        },
+        {
+          "en": "He rents",
+          "zh": "他租"
+        },
+        {
+          "en": "We rent",
+          "zh": "我们租"
+        },
+        {
+          "en": "You rent",
+          "zh": "您租／你们租"
+        },
+        {
+          "en": "They rent",
+          "zh": "他们租"
+        }
+      ],
       "meaning": {
         "en": "to rent",
         "zh": "租"
@@ -2627,6 +2913,32 @@
         "jouons",
         "jouez",
         "jouent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I play",
+          "zh": "我玩／我演奏"
+        },
+        {
+          "en": "You play",
+          "zh": "你玩／你演奏"
+        },
+        {
+          "en": "He plays",
+          "zh": "他玩／他演奏"
+        },
+        {
+          "en": "We play",
+          "zh": "我们玩／我们演奏"
+        },
+        {
+          "en": "You play",
+          "zh": "您玩／您演奏；你们玩／你们演奏"
+        },
+        {
+          "en": "They play",
+          "zh": "他们玩／他们演奏"
+        }
       ],
       "meaning": {
         "en": "to play",
@@ -2645,6 +2957,32 @@
         "regardez",
         "regardent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I watch",
+          "zh": "我看"
+        },
+        {
+          "en": "You watch",
+          "zh": "你看"
+        },
+        {
+          "en": "He watches",
+          "zh": "他看"
+        },
+        {
+          "en": "We watch",
+          "zh": "我们看"
+        },
+        {
+          "en": "You watch",
+          "zh": "您看／你们看"
+        },
+        {
+          "en": "They watch",
+          "zh": "他们看"
+        }
+      ],
       "meaning": {
         "en": "to watch, to look at",
         "zh": "看"
@@ -2661,6 +2999,32 @@
         "écoutons",
         "écoutez",
         "écoutent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I listen",
+          "zh": "我听"
+        },
+        {
+          "en": "You listen",
+          "zh": "你听"
+        },
+        {
+          "en": "He listens",
+          "zh": "他听"
+        },
+        {
+          "en": "We listen",
+          "zh": "我们听"
+        },
+        {
+          "en": "You listen",
+          "zh": "您听／你们听"
+        },
+        {
+          "en": "They listen",
+          "zh": "他们听"
+        }
       ],
       "meaning": {
         "en": "to listen to",
@@ -2683,6 +3047,32 @@
         "commencez",
         "commencent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I begin",
+          "zh": "我开始"
+        },
+        {
+          "en": "You begin",
+          "zh": "你开始"
+        },
+        {
+          "en": "He begins",
+          "zh": "他开始"
+        },
+        {
+          "en": "We begin",
+          "zh": "我们开始"
+        },
+        {
+          "en": "You begin",
+          "zh": "您开始／你们开始"
+        },
+        {
+          "en": "They begin",
+          "zh": "他们开始"
+        }
+      ],
       "meaning": {
         "en": "to begin",
         "zh": "开始"
@@ -2704,6 +3094,32 @@
         "finissez",
         "finissent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I finish",
+          "zh": "我完成"
+        },
+        {
+          "en": "You finish",
+          "zh": "你完成"
+        },
+        {
+          "en": "He finishes",
+          "zh": "他完成"
+        },
+        {
+          "en": "We finish",
+          "zh": "我们完成"
+        },
+        {
+          "en": "You finish",
+          "zh": "您完成／你们完成"
+        },
+        {
+          "en": "They finish",
+          "zh": "他们完成"
+        }
+      ],
       "meaning": {
         "en": "to finish",
         "zh": "完成；结束"
@@ -2720,6 +3136,32 @@
         "choisissons",
         "choisissez",
         "choisissent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I choose",
+          "zh": "我选择"
+        },
+        {
+          "en": "You choose",
+          "zh": "你选择"
+        },
+        {
+          "en": "He chooses",
+          "zh": "他选择"
+        },
+        {
+          "en": "We choose",
+          "zh": "我们选择"
+        },
+        {
+          "en": "You choose",
+          "zh": "您选择／你们选择"
+        },
+        {
+          "en": "They choose",
+          "zh": "他们选择"
+        }
       ],
       "meaning": {
         "en": "to choose",
@@ -2738,6 +3180,32 @@
         "réfléchissez",
         "réfléchissent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I reflect",
+          "zh": "我思考"
+        },
+        {
+          "en": "You reflect",
+          "zh": "你思考"
+        },
+        {
+          "en": "He reflects",
+          "zh": "他思考"
+        },
+        {
+          "en": "We reflect",
+          "zh": "我们思考"
+        },
+        {
+          "en": "You reflect",
+          "zh": "您思考／你们思考"
+        },
+        {
+          "en": "They reflect",
+          "zh": "他们思考"
+        }
+      ],
       "meaning": {
         "en": "to think (it over)",
         "zh": "思考"
@@ -2754,6 +3222,32 @@
         "réussissons",
         "réussissez",
         "réussissent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I succeed",
+          "zh": "我成功"
+        },
+        {
+          "en": "You succeed",
+          "zh": "你成功"
+        },
+        {
+          "en": "He succeeds",
+          "zh": "他成功"
+        },
+        {
+          "en": "We succeed",
+          "zh": "我们成功"
+        },
+        {
+          "en": "You succeed",
+          "zh": "您成功／你们成功"
+        },
+        {
+          "en": "They succeed",
+          "zh": "他们成功"
+        }
       ],
       "meaning": {
         "en": "to succeed",
@@ -2772,6 +3266,32 @@
         "remplissez",
         "remplissent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I fill in / I fill up",
+          "zh": "我填写／我装满"
+        },
+        {
+          "en": "You fill in / You fill up",
+          "zh": "你填写／你装满"
+        },
+        {
+          "en": "He fills in / He fills up",
+          "zh": "他填写／他装满"
+        },
+        {
+          "en": "We fill in / We fill up",
+          "zh": "我们填写／我们装满"
+        },
+        {
+          "en": "You fill in / You fill up",
+          "zh": "您填写／您装满；你们填写／你们装满"
+        },
+        {
+          "en": "They fill in / They fill up",
+          "zh": "他们填写／他们装满"
+        }
+      ],
       "meaning": {
         "en": "to fill (in)",
         "zh": "填写；装满"
@@ -2789,6 +3309,32 @@
         "grandissez",
         "grandissent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I grow up",
+          "zh": "我长大"
+        },
+        {
+          "en": "You grow up",
+          "zh": "你长大"
+        },
+        {
+          "en": "He grows up",
+          "zh": "他长大"
+        },
+        {
+          "en": "We grow up",
+          "zh": "我们长大"
+        },
+        {
+          "en": "You grow up",
+          "zh": "您长大／你们长大"
+        },
+        {
+          "en": "They grow up",
+          "zh": "他们长大"
+        }
+      ],
       "meaning": {
         "en": "to grow up",
         "zh": "长大"
@@ -2805,6 +3351,32 @@
         "sommes",
         "êtes",
         "sont"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I am",
+          "zh": "我是／我在"
+        },
+        {
+          "en": "You are",
+          "zh": "你是／你在"
+        },
+        {
+          "en": "He is",
+          "zh": "他是／他在"
+        },
+        {
+          "en": "We are",
+          "zh": "我们是／我们在"
+        },
+        {
+          "en": "You are",
+          "zh": "您是／您在；你们是／你们在"
+        },
+        {
+          "en": "They are",
+          "zh": "他们是／他们在"
+        }
       ],
       "meaning": {
         "en": "to be",
@@ -2827,6 +3399,32 @@
         "avez",
         "ont"
       ],
+      "presentTranslations": [
+        {
+          "en": "I have",
+          "zh": "我有"
+        },
+        {
+          "en": "You have",
+          "zh": "你有"
+        },
+        {
+          "en": "He has",
+          "zh": "他有"
+        },
+        {
+          "en": "We have",
+          "zh": "我们有"
+        },
+        {
+          "en": "You have",
+          "zh": "您有／你们有"
+        },
+        {
+          "en": "They have",
+          "zh": "他们有"
+        }
+      ],
       "meaning": {
         "en": "to have",
         "zh": "有"
@@ -2847,6 +3445,32 @@
         "allons",
         "allez",
         "vont"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I go",
+          "zh": "我去"
+        },
+        {
+          "en": "You go",
+          "zh": "你去"
+        },
+        {
+          "en": "He goes",
+          "zh": "他去"
+        },
+        {
+          "en": "We go",
+          "zh": "我们去"
+        },
+        {
+          "en": "You go",
+          "zh": "您去／你们去"
+        },
+        {
+          "en": "They go",
+          "zh": "他们去"
+        }
       ],
       "meaning": {
         "en": "to go",
@@ -2869,6 +3493,32 @@
         "faites",
         "font"
       ],
+      "presentTranslations": [
+        {
+          "en": "I do / I make",
+          "zh": "我做／我制作"
+        },
+        {
+          "en": "You do / You make",
+          "zh": "你做／你制作"
+        },
+        {
+          "en": "He does / He makes",
+          "zh": "他做／他制作"
+        },
+        {
+          "en": "We do / We make",
+          "zh": "我们做／我们制作"
+        },
+        {
+          "en": "You do / You make",
+          "zh": "您做／您制作；你们做／你们制作"
+        },
+        {
+          "en": "They do / They make",
+          "zh": "他们做／他们制作"
+        }
+      ],
       "meaning": {
         "en": "to do, to make",
         "zh": "做"
@@ -2889,6 +3539,32 @@
         "prenons",
         "prenez",
         "prennent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I take / I have (food or drink)",
+          "zh": "我拿／我点（吃的或喝的）"
+        },
+        {
+          "en": "You take / You have (food or drink)",
+          "zh": "你拿／你点（吃的或喝的）"
+        },
+        {
+          "en": "He takes / He has (food or drink)",
+          "zh": "他拿／他点（吃的或喝的）"
+        },
+        {
+          "en": "We take / We have (food or drink)",
+          "zh": "我们拿／我们点（吃的或喝的）"
+        },
+        {
+          "en": "You take / You have (food or drink)",
+          "zh": "您拿／您点（吃的或喝的）；你们拿／你们点（吃的或喝的）"
+        },
+        {
+          "en": "They take / They have (food or drink)",
+          "zh": "他们拿／他们点（吃的或喝的）"
+        }
       ],
       "meaning": {
         "en": "to take; to have (food or drink)",
@@ -2911,6 +3587,32 @@
         "voulez",
         "veulent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I want",
+          "zh": "我想要"
+        },
+        {
+          "en": "You want",
+          "zh": "你想要"
+        },
+        {
+          "en": "He wants",
+          "zh": "他想要"
+        },
+        {
+          "en": "We want",
+          "zh": "我们想要"
+        },
+        {
+          "en": "You want",
+          "zh": "您想要／你们想要"
+        },
+        {
+          "en": "They want",
+          "zh": "他们想要"
+        }
+      ],
       "meaning": {
         "en": "to want",
         "zh": "想要"
@@ -2927,6 +3629,32 @@
         "pouvons",
         "pouvez",
         "peuvent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I can",
+          "zh": "我能"
+        },
+        {
+          "en": "You can",
+          "zh": "你能"
+        },
+        {
+          "en": "He can",
+          "zh": "他能"
+        },
+        {
+          "en": "We can",
+          "zh": "我们能"
+        },
+        {
+          "en": "You can",
+          "zh": "您能／你们能"
+        },
+        {
+          "en": "They can",
+          "zh": "他们能"
+        }
       ],
       "meaning": {
         "en": "can, to be able to",
@@ -2945,6 +3673,32 @@
         "devez",
         "doivent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I must",
+          "zh": "我必须"
+        },
+        {
+          "en": "You must",
+          "zh": "你必须"
+        },
+        {
+          "en": "He must",
+          "zh": "他必须"
+        },
+        {
+          "en": "We must",
+          "zh": "我们必须"
+        },
+        {
+          "en": "You must",
+          "zh": "您必须／你们必须"
+        },
+        {
+          "en": "They must",
+          "zh": "他们必须"
+        }
+      ],
       "meaning": {
         "en": "must, to have to",
         "zh": "必须"
@@ -2961,6 +3715,32 @@
         "venons",
         "venez",
         "viennent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I come",
+          "zh": "我来"
+        },
+        {
+          "en": "You come",
+          "zh": "你来"
+        },
+        {
+          "en": "He comes",
+          "zh": "他来"
+        },
+        {
+          "en": "We come",
+          "zh": "我们来"
+        },
+        {
+          "en": "You come",
+          "zh": "您来／你们来"
+        },
+        {
+          "en": "They come",
+          "zh": "他们来"
+        }
       ],
       "meaning": {
         "en": "to come",
@@ -2983,6 +3763,32 @@
         "partez",
         "partent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I leave",
+          "zh": "我离开"
+        },
+        {
+          "en": "You leave",
+          "zh": "你离开"
+        },
+        {
+          "en": "He leaves",
+          "zh": "他离开"
+        },
+        {
+          "en": "We leave",
+          "zh": "我们离开"
+        },
+        {
+          "en": "You leave",
+          "zh": "您离开／你们离开"
+        },
+        {
+          "en": "They leave",
+          "zh": "他们离开"
+        }
+      ],
       "meaning": {
         "en": "to leave",
         "zh": "出发；离开"
@@ -3003,6 +3809,32 @@
         "dormons",
         "dormez",
         "dorment"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I sleep",
+          "zh": "我睡觉"
+        },
+        {
+          "en": "You sleep",
+          "zh": "你睡觉"
+        },
+        {
+          "en": "He sleeps",
+          "zh": "他睡觉"
+        },
+        {
+          "en": "We sleep",
+          "zh": "我们睡觉"
+        },
+        {
+          "en": "You sleep",
+          "zh": "您睡觉／你们睡觉"
+        },
+        {
+          "en": "They sleep",
+          "zh": "他们睡觉"
+        }
       ],
       "meaning": {
         "en": "to sleep",
@@ -3025,6 +3857,32 @@
         "lisez",
         "lisent"
       ],
+      "presentTranslations": [
+        {
+          "en": "I read",
+          "zh": "我阅读"
+        },
+        {
+          "en": "You read",
+          "zh": "你阅读"
+        },
+        {
+          "en": "He reads",
+          "zh": "他阅读"
+        },
+        {
+          "en": "We read",
+          "zh": "我们阅读"
+        },
+        {
+          "en": "You read",
+          "zh": "您阅读／你们阅读"
+        },
+        {
+          "en": "They read",
+          "zh": "他们阅读"
+        }
+      ],
       "meaning": {
         "en": "to read",
         "zh": "阅读"
@@ -3041,6 +3899,32 @@
         "mettons",
         "mettez",
         "mettent"
+      ],
+      "presentTranslations": [
+        {
+          "en": "I put",
+          "zh": "我放"
+        },
+        {
+          "en": "You put",
+          "zh": "你放"
+        },
+        {
+          "en": "He puts",
+          "zh": "他放"
+        },
+        {
+          "en": "We put",
+          "zh": "我们放"
+        },
+        {
+          "en": "You put",
+          "zh": "您放／你们放"
+        },
+        {
+          "en": "They put",
+          "zh": "他们放"
+        }
       ],
       "meaning": {
         "en": "to put",

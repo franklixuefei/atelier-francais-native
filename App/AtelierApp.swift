@@ -957,6 +957,7 @@ private struct TodayView: View {
     #endif
     #if os(iOS)
     @State private var lessonDestination: LessonDestination?
+    @State private var resumeDestination: Activity?
 
     private enum LessonDestination: Hashable {
         case nextLesson, studyPath, switchToday
@@ -1050,6 +1051,9 @@ private struct TodayView: View {
         .navigationDestination(item: $lessonDestination) { destination in
             lessonPage(destination).pushedStudyToolbar()
         }
+        .navigationDestination(item: $resumeDestination) { activity in
+            todayActivityDestination(activity, services: legacyActivityServices)
+        }
         #endif
     }
 
@@ -1134,6 +1138,16 @@ private struct TodayView: View {
         return studyNavigationLink(.button, destination: { todayActivityDestination(activity, services: services) }, label: label)
     }
 
+    @ViewBuilder private func todayResumeLink(_ activity: Activity, plan: DayPlan) -> some View {
+        let label = StudyResumeLabel(title: resumeLabel(activity, plan))
+        #if os(iOS)
+        // Completing an activity changes Today's resume suggestion, not the page already open.
+        Button { resumeDestination = activity } label: { label }
+        #else
+        todayActivityLink(activity) { label }
+        #endif
+    }
+
     private func resumeCue(_ plan: DayPlan) -> some View {
         VStack(alignment: .leading, spacing: 20) {
             Divider().overlay(Color.primary)
@@ -1146,9 +1160,7 @@ private struct TodayView: View {
                         .tint(.primary)
                     Text(activity.progressLabel(in: plan, store: store)).font(.subheadline).foregroundStyle(.secondary)
                 }
-                todayActivityLink(activity) {
-                    StudyResumeLabel(title: resumeLabel(activity, plan))
-                }
+                todayResumeLink(activity, plan: plan)
                 #if os(macOS)
                 .buttonStyle(.bordered)
                 .controlSize(.large)
@@ -1168,11 +1180,7 @@ private struct TodayView: View {
             }
             #if os(iOS)
             if let assignment = store.assignment {
-                if !plan.remainingWords.isEmpty {
-                    LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
-                } else {
-                    LaterWordPracticeEntry(plan: plan, assignment: assignment)
-                }
+                TodayWordPracticeEntry(plan: plan, assignment: assignment).id(assignment)
             }
             #endif
         }
@@ -1421,54 +1429,107 @@ private struct LearnMoreTodayButton: View {
     let assignment: StudyAssignment
     let remaining: Int
 
+    static func title(_ store: StudyStore) -> String { store.t("Learn more today", "今天多学一点") }
+
+    static func explanation(_ store: StudyStore, remaining: Int) -> String {
+        store.t("Add the remaining \(remaining) words from this lesson. Your daily goal won’t change.",
+                "添加本课剩余 \(remaining) 个单词，不更改每日目标。")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Button { store.learnMoreToday(in: assignment) } label: {
-                Label(store.t("Learn more today", "今天多学一点"), systemImage: "plus")
+                Label(Self.title(store), systemImage: "plus")
             }
             .buttonStyle(.bordered)
             #if os(iOS)
             .accessibilityIdentifier("today.learn-more")
             #endif
-            Text(store.t("Add the remaining \(remaining) words from this lesson. Your daily goal won’t change.",
-                         "添加本课剩余 \(remaining) 个单词，不更改每日目标。"))
+            Text(Self.explanation(store, remaining: remaining))
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
 
 #if os(iOS)
-private struct LaterWordPracticeEntry: View {
+private struct TodayWordPracticeEntry: View {
     @EnvironmentObject private var store: StudyStore
+    @State private var added: Int?
     let plan: DayPlan
     let assignment: StudyAssignment
+    private var learnTitle: String { LearnMoreTodayButton.title(store) }
+    private var startTitle: String { store.t("Start extra practice", "开始额外练习") }
+    private var resumeTitle: String { store.t("Resume extra practice", "继续额外练习") }
 
     var body: some View {
-        let practice = store.laterWordPractice(in: assignment)
         VStack(alignment: .leading, spacing: 6) {
-            if let message = store.laterPracticeUnavailable {
-                Text(message).foregroundStyle(.secondary)
-            } else if let practice, practice.next != nil {
-                let title = practice.reviewedCount == 0 ? store.t("Learn more today", "今天多学一点")
-                    : store.t("Resume extra practice", "继续额外练习")
-                studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
-                    Label(title, systemImage: "plus")
-                }
+            let remaining = plan.remainingWords.count
+            if remaining > 0 {
+                Button {
+                    guard let count = store.learnMoreToday(in: assignment) else { return }
+                    added = count
+                    AccessibilityNotification.Announcement(confirmation(count)).post()
+                } label: { actionLabel(learnTitle, icon: "plus") }
                 .buttonStyle(.bordered)
                 .accessibilityIdentifier("today.learn-more")
-                Text(store.t("All \(plan.words.count) lesson words are assigned. Practice words from later lessons separately.",
-                             "本课 \(plan.words.count) 个单词已全部分配。可单独练习后续课程的单词。"))
-                    .foregroundStyle(.secondary)
-            } else if let practice, practice.reviewedCount > 0 {
-                Text(store.t("Extra practice complete · \(practice.reviewedCount) words reviewed",
-                             "额外练习已完成 · 已复习 \(practice.reviewedCount) 个单词"))
+                Text(LearnMoreTodayButton.explanation(store, remaining: remaining))
+                    .font(.footnote).foregroundStyle(.secondary)
             } else {
-                Text(store.t("All \(plan.words.count) lesson words are assigned. There are no new words in later lessons.",
-                             "本课 \(plan.words.count) 个单词已全部分配。后续课程没有新单词可练习。"))
-                    .foregroundStyle(.secondary)
+                laterPractice
             }
         }
-        .font(.subheadline)
+    }
+
+    @ViewBuilder private var laterPractice: some View {
+        let practice = store.laterWordPractice(in: assignment)
+        let unavailable = store.laterPracticeUnavailable
+        let canPractice = practice?.next != nil && unavailable == nil
+        if canPractice, let practice {
+            let title = practice.reviewedCount == 0 ? startTitle : resumeTitle
+            studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
+                actionLabel(title, icon: "arrow.right")
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("today.extra-practice")
+        }
+        if let added {
+            Text(confirmation(added)).font(.footnote)
+                .accessibilityIdentifier("today.words-added")
+        }
+        if let message = unavailable {
+            Text(message).font(.subheadline).foregroundStyle(.secondary)
+        } else if canPractice {
+            Text(store.t("All \(plan.words.count) lesson words are assigned. Practice words from later lessons separately.",
+                         "本课 \(plan.words.count) 个单词已全部分配。可单独练习后续课程的单词。"))
+                .font(.subheadline).foregroundStyle(.secondary)
+        } else if let practice, practice.reviewedCount > 0 {
+            Text(store.t("Extra practice complete · \(practice.reviewedCount) words reviewed",
+                         "额外练习已完成 · 已复习 \(practice.reviewedCount) 个单词"))
+                .font(.subheadline)
+        } else {
+            Text(store.t("All \(plan.words.count) lesson words are assigned. There are no new words in later lessons.",
+                         "本课 \(plan.words.count) 个单词已全部分配。后续课程没有新单词可练习。"))
+                .font(.subheadline).foregroundStyle(.secondary)
+        }
+    }
+
+    private func actionLabel(_ title: String, icon: String) -> some View {
+        // Measure the translated labels at the active text size so the button doesn't jump after saving.
+        ZStack(alignment: .leading) {
+            Label(learnTitle, systemImage: "plus").hidden().accessibilityHidden(true)
+            Label(startTitle, systemImage: "arrow.right").hidden().accessibilityHidden(true)
+            Label(resumeTitle, systemImage: "arrow.right").hidden().accessibilityHidden(true)
+            Label(title, systemImage: icon)
+        }
+        .font(.body)
+        .fixedSize(horizontal: false, vertical: true)
+        .frame(minWidth: 44, minHeight: 44, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func confirmation(_ count: Int) -> String {
+        store.t(count == 1 ? "Added 1 word to today’s lesson." : "Added \(count) words to today’s lesson.",
+                "今日课程已添加 \(count) 个单词。")
     }
 }
 
@@ -1537,18 +1598,23 @@ struct SpeechButtons: View {
     var concealsSource = false
     var showsVoiceRecovery = true
     var style: Style = .prompt
-    var target: PronunciationTarget?
-    var isNarratingExcerpt = false
+    let target: PronunciationTarget
+    var narratingPassage: PronunciationTarget? = nil
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
     @State private var playbackControl = UUID()
+    private var content: SpokenContent { SpokenContent(target: target, text: text) }
     private var source: PronunciationSource { speech.source(for: text) }
     private var matchesLast: Bool {
         speechPreparation.matchesLast(command(.replay), in: store, using: speech)
     }
     private var canPlay: Bool { speech.canPronounce(text) }
-    private var isPlaying: Bool { isNarratingExcerpt || (matchesLast && speech.hasActivePlayback) }
+    private var isPlaying: Bool { (matchesLast || activePassage != nil) && speech.hasActivePlayback }
+    private var activePassage: PronunciationTarget? {
+        guard let narratingPassage, speech.lastTarget == narratingPassage else { return nil }
+        return narratingPassage
+    }
     private var canStop: Bool { isPlaying || speechPreparation.pendingOwner?.control == playbackControl }
     private var needsVoiceRetry: Bool {
         guard !concealsSource, canPlay, matchesLast, case .failed(.voiceUnavailable) = speech.playbackState else { return false }
@@ -1586,12 +1652,14 @@ struct SpeechButtons: View {
                                              showsRetry: showsVoiceRecovery && needsVoiceRetry)
         }
         .accessibilityElement(children: .contain)
-        .onChange(of: text) { old, _ in
-            speechPreparation.cancel(control: playbackControl)
-            if speech.lastTarget == target && speech.lastText == old { speech.stop() }
+        .onChange(of: content) { previous, _ in stopOwnedPlayback(previous) }
+        .onDisappear {
+            if case .prompt = style {
+                stopOwnedPlayback(content)
+            } else {
+                speechPreparation.cancel(control: playbackControl)
+            }
         }
-        .onChange(of: target) { _, _ in speechPreparation.cancel(control: playbackControl) }
-        .onDisappear { speechPreparation.cancel(control: playbackControl) }
     }
     private var playbackCaption: String {
         if concealsSource { return isPlaying ? store.t("Playing audio", "正在播放音频") : store.t("Dictation audio", "听写音频") }
@@ -1707,11 +1775,22 @@ struct SpeechButtons: View {
     private func togglePlayback(_ command: SpeechPlaybackPreparation.Command) {
         guard command.profile == store.generation else { return }
         if canStop {
-            speechPreparation.stop(speech)
+            if activePassage != nil {
+                speechPreparation.cancel(control: playbackControl)
+                speech.stop()
+            } else {
+                stopOwnedPlayback(content)
+            }
         } else {
             play(command, speed: .requested(store.requestedSpeed))
         }
     }
+    private func stopOwnedPlayback(_ owner: SpokenContent) {
+        speechPreparation.cancel(control: playbackControl)
+        if speech.hasActivePlayback, speech.lastTarget == owner.target,
+           speech.lastText?.utf8.elementsEqual(owner.text.utf8) == true { speech.stop() }
+    }
+
     private func command(_ action: SpeechPlaybackPreparation.Command.Action) -> SpeechPlaybackPreparation.Command {
         .init(action: action, text: text, target: target, control: playbackControl, profile: store.generation)
     }
@@ -1727,6 +1806,38 @@ struct SpeechButtons: View {
 }
 extension FrenchPronunciation {
     var hasActivePlayback: Bool { playbackState == .preparing || playbackState == .speaking }
+    var speechHighlight: SpeechHighlight? {
+        SpeechHighlight(state: playbackState, target: lastTarget, text: lastText,
+                        range: playbackSource == .deviceVoice ? spokenRange : nil)
+    }
+}
+
+struct SpokenText: View {
+    let text: String
+    let target: PronunciationTarget
+    @Environment(FrenchPronunciation.self) private var speech
+
+    var body: some View {
+        let rendered = AttributedString(text)
+        let range = speech.speechHighlight?.range(for: SpokenContent(target: target, text: text))
+        Text(range.map { rendered.highlightingSpeech($0) } ?? rendered)
+    }
+}
+
+struct SpokenPhrase: View {
+    let text: String
+    var translation: String? = nil
+    var showsVoiceRecovery = true
+    @State private var scope = UUID()
+
+    var body: some View {
+        let target = PronunciationTarget(scope: scope)
+        VStack(alignment: .leading, spacing: 8) {
+            SpokenText(text: text, target: target).font(.title3)
+            if let translation { Text(verbatim: translation).foregroundStyle(.secondary) }
+            SpeechButtons(text: text, showsVoiceRecovery: showsVoiceRecovery, target: target)
+        }
+    }
 }
 
 private extension View {
@@ -1829,6 +1940,7 @@ struct WordDetail: View {
         .onChange(of: word) { _, _ in
             speechPreparation.cancel(scope: playbackScope)
             if speech.lastTarget?.scope == playbackScope && speech.hasActivePlayback { speech.stop() }
+            playbackScope = UUID()
         }
     }
 
@@ -1938,7 +2050,7 @@ struct WordDetail: View {
         Text([word.pos, word.gender].compactMap { $0 }.joined(separator: " · ")).foregroundStyle(.secondary)
     }
     private func exampleText(target: PronunciationTarget) -> some View {
-        Text(highlighted(word.example.plain, target: target)).font(.title3).textSelection(.enabled)
+        SpokenText(text: word.example.plain, target: target).font(.title3).textSelection(.enabled)
     }
     private var exampleTranslation: some View { Text(word.example.translation(store.language)).foregroundStyle(.secondary) }
 
@@ -1966,7 +2078,7 @@ struct WordDetail: View {
 
     private func wordHeading(target: PronunciationTarget) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(highlighted(word.prompt, target: target)).font(.largeTitle.weight(.semibold))
+            SpokenText(text: word.prompt, target: target).font(.largeTitle.weight(.semibold))
             if let ipa = store.curriculum?.ipa(for: word) {
                 Text(verbatim: ipa)
                     .font(.callout)
@@ -1976,15 +2088,6 @@ struct WordDetail: View {
             }
         }
         .textSelection(.enabled)
-    }
-
-    private func highlighted(_ text: String, target: PronunciationTarget) -> AttributedString {
-        let rendered = AttributedString(text)
-        if speech.lastTarget == target, speech.lastText == text,
-           let spoken = speech.spokenRange, let range = ReadingPassage.composedRange(spoken, in: text) {
-            return rendered.highlightingSpeech(range)
-        }
-        return rendered
     }
 }
 
