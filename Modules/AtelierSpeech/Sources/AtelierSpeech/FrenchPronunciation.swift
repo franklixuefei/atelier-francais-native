@@ -99,10 +99,19 @@ public final class FrenchPronunciation {
 
     /// Re-read the installed catalog after returning from device voice settings.
     /// An explicit selection is never silently replaced by another voice.
-    public func refreshVoices() {
-        availableVoices = FrenchVoiceSelection.installed(
+    public enum VoiceRefreshResult: Equatable {
+        case noneInstalled, unchanged, updated(count: Int)
+    }
+
+    @discardableResult
+    public func refreshVoices() -> VoiceRefreshResult {
+        let updated = FrenchVoiceSelection.installed(
             driver.installedVoices(), preferredLocale: preferredLocale
         )
+        let changed = availableVoices != updated
+        if changed { availableVoices = updated }
+        if updated.isEmpty { return .noneInstalled }
+        return changed ? .updated(count: updated.count) : .unchanged
     }
 
     /// Defaults to Device Voice. Only an explicitly supplied recording catalog can match a prompt.

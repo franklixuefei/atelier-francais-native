@@ -217,6 +217,77 @@ private extension View {
     }
 }
 
+#if os(iOS)
+struct ChooseNextLessonLink: View {
+    @EnvironmentObject private var store: StudyStore
+
+    var body: some View {
+        studyLink(store.t("Choose next lesson", "选择下节课"), presentation: .inline) {
+            NextLessonPicker()
+        }
+        .accessibilityIdentifier("study.choose-next-lesson")
+    }
+}
+
+private struct NextLessonPicker: View {
+    @EnvironmentObject private var store: StudyStore
+
+    var body: some View {
+        List {
+            AppleNextLessonSection()
+            if let path = store.availablePaths.first(where: { $0.id == store.pathID }) {
+                Section {
+                    PathLessonRows(path: path, choosingNext: true)
+                } header: {
+                    Text(store.pathLabel(path))
+                } footer: {
+                    Text(store.t("Open a lesson to preview it or choose it for your next study day. Today’s lesson stays the same.",
+                                 "打开课程可预览，也可设为下个学习日的课程。今日课程不变。"))
+                }
+            } else {
+                Text(store.t("Choose a study path in Settings first.", "请先在设置中选择学习路径。"))
+            }
+        }
+        .navigationTitle(store.t("Choose next lesson", "选择下节课"))
+    }
+}
+#endif
+
+private struct PathLessonRows: View {
+    @EnvironmentObject private var store: StudyStore
+    let path: LearningPath
+    var choosingNext = false
+
+    var body: some View {
+        ForEach(path.lessons, id: \.self) { id in
+            if let lesson = store.availableLessons.first(where: { $0.id == id }) {
+                studyLink { LessonPreview(lesson: lesson, path: path) } label: {
+                    if choosingNext {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(lesson.title)
+                            if (try? store.isNextLessonScheduled(path: path, lesson: lesson)) == true {
+                                Label(store.t("Selected for the next study day", "已选为下个学习日的课程"),
+                                      systemImage: "checkmark.circle")
+                                    .font(.footnote).foregroundStyle(.secondary)
+                            } else {
+                                Text(lesson.level).foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        HStack {
+                            VStack(alignment: .leading) { Text(lesson.title); Text(lesson.level).foregroundStyle(.secondary) }
+                            Spacer()
+                            if store.dayPlans.contains(where: { $0.pathID == path.id && $0.lesson.id == id }) {
+                                Text(store.t("Assigned", "已分配")).font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 struct PathView: View {
     let path: LearningPath
     @EnvironmentObject private var store: StudyStore
@@ -229,6 +300,20 @@ struct PathView: View {
                 if BundledCourseCatalog.owns(path.id) {
                     Text(availabilityLabel).foregroundStyle(.secondary)
                 }
+                #if os(iOS)
+                let context = store.nextLessonContext
+                let previous = store.pathID
+                MobilePathPreference(path: path, useTitle: store.t("Use this path from my next study day", "从下个学习日使用此路径"))
+                if store.plan?.pathID != path.id {
+                    Button(store.t("Start this path today", "今天开始此路径")) {
+                        guard store.changeStudyPath(path.id, timing: .today, from: context,
+                                                    expectedPath: previous) != nil else { return }
+                        AccessibilityNotification.Announcement(store.t("This path is active today.", "今日正在使用此路径。")).post()
+                    }
+                    .buttonStyle(.bordered)
+                    .accessibilityIdentifier("path.start-today")
+                }
+                #else
                 Button(store.usesAppleCourseRecord ? store.t("Use as my usual study path", "设为常用学习路径")
                        : store.t("Use this path from my next study day", "从下个学习日使用此路径")) {
                     store.selectPath(path.id)
@@ -240,21 +325,10 @@ struct PathView: View {
                 if store.plan == nil || !store.hasWork && store.dayPlans.allSatisfy({ $0.date == StudyPlanner.dateKey() }) {
                     Button(store.t("Start this path today", "今天开始此路径")) { store.start(path: path, today: true) }
                 }
+                #endif
             }
             Section(store.t("Lessons", "课程")) {
-                ForEach(path.lessons, id: \.self) { id in
-                    if let lesson = store.availableLessons.first(where: { $0.id == id }) {
-                        studyLink { LessonPreview(lesson: lesson, path: path) } label: {
-                            HStack {
-                                VStack(alignment: .leading) { Text(lesson.title); Text(lesson.level).foregroundStyle(.secondary) }
-                                Spacer()
-                                if store.dayPlans.contains(where: { $0.pathID == path.id && $0.lesson.id == id }) {
-                                    Text(store.t("Assigned", "已分配")).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                        }
-                    }
-                }
+                PathLessonRows(path: path)
             }
         }.navigationTitle(store.pathLabel(path))
     }
@@ -269,6 +343,53 @@ struct PathView: View {
         return store.t("Available offline. iCloud sync is not active.", "可离线学习。iCloud 同步当前未启用。")
     }
 }
+
+#if os(iOS)
+private struct MobilePathPreference: View {
+    @EnvironmentObject private var store: StudyStore
+    let path: LearningPath
+    let useTitle: String
+
+    var body: some View {
+        let context = store.nextLessonContext
+        let previous = store.pathID
+        let isToday = store.plan?.pathID == path.id
+        let isShared = store.usesAppleCourseRecord && store.isBundledPath(path.id)
+        let name = store.pathLabel(path)
+        if previous == path.id {
+            VStack(alignment: .leading, spacing: 6) {
+                Label(isToday ? store.t("\(name) is active today", "今日正在学习「\(name)」")
+                              : store.t("\(name) is your study path", "「\(name)」是你的学习路径"),
+                      systemImage: "checkmark.circle")
+                    .accessibilityIdentifier("path.saved")
+                if isShared {
+                    Text(isToday ? store.t("Shared next lessons still take priority.", "已选的共享课程仍优先。")
+                                 : store.t("Applies next study day unless a shared lesson takes priority. Today stays the same.",
+                                           "从下个学习日生效，已选的共享课程优先。今日课程不变。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } else if !isToday {
+                    Text(store.t("Applies from the next study day on this device. Today stays the same.",
+                                 "从下个学习日起在此设备生效。今日课程不变。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+            }
+        } else {
+            if isToday {
+                Label(store.t("Active today", "今日正在使用"), systemImage: "checkmark.circle")
+            }
+            Button(useTitle) {
+                guard store.changeStudyPath(path.id, timing: .nextStudyDay, from: context,
+                                            expectedPath: previous) != nil else { return }
+                AccessibilityNotification.Announcement(store.t("\(name) saved. Today’s lesson is unchanged.",
+                                                               "已保存「\(name)」。今日课程不变。")).post()
+            }
+            .buttonStyle(.bordered)
+            .accessibilityIdentifier("path.use-next")
+        }
+    }
+}
+#endif
+
 struct LessonPreview: View {
     let lesson: Lesson
     let path: LearningPath
@@ -404,44 +525,68 @@ private struct VerbGroupView: View {
 }
 struct DailyVerbView: View {
     @EnvironmentObject private var store: StudyStore
-    @State private var index: Int?
-    @State private var given = ""
+    @State private var draft: Draft?
+
+    private struct Draft {
+        let assignment: StudyAssignment
+        let prompt: VerbPrompt
+        let given: String
+    }
+
     var body: some View {
-        if let plan = store.plan, let assignment = store.assignment, !plan.prompts.isEmpty {
-            let current = min(index ?? store.nextVerbIndex(in: plan), plan.prompts.count - 1)
-            let prompt = plan.prompts[current]
-            if let verb = store.curriculum?.verbs.first(where: { $0.id == prompt.verbID }) {
-                List {
-                    Section {
-                        Text("\(current + 1) / \(plan.prompts.count)").foregroundStyle(.secondary)
-                        Text(verb.infinitive).font(.largeTitle)
-                        Text(verb.meaning.text(store.language))
-                        Text(verb.subject(prompt.person) + " …").font(.title2)
-                        TextField(store.t("Present tense, with or without subject", "现在时，可带或不带主语"), text: $given)
-                            .autocorrectionDisabled().onSubmit { store.answer(prompt, given: given, verb: verb, in: assignment) }
-                            .onChange(of: given) { _, new in store.draftVerbAnswer(new, for: prompt, in: assignment) }
-                            .disabled(store.verbAnswer(prompt) != nil)
-                        if let answer = store.verbAnswer(prompt) {
-                            Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
-                            Text(answer.expected).font(.title3)
-                            SpeechButtons(text: answer.expected)
+        if let plan = store.plan, let assignment = store.assignment, let prompt = store.verbPracticePrompt(in: assignment),
+           let current = plan.prompts.firstIndex(of: prompt),
+           let verb = store.curriculum?.verbs.first(where: { $0.id == prompt.verbID }) {
+            let answer = store.verbAnswer(prompt)
+            let given = Binding(get: {
+                if let answer { return answer.given }
+                if let draft, draft.assignment == assignment, draft.prompt == prompt { return draft.given }
+                return store.read(assignment.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "")
+            }, set: { value in
+                guard store.verbPracticePrompt(in: assignment) == prompt, store.verbAnswer(prompt) == nil else { return }
+                draft = Draft(assignment: assignment, prompt: prompt, given: value)
+                store.draftVerbAnswer(value, for: prompt, in: assignment)
+            })
+            List {
+                Section {
+                    Text("\(current + 1) / \(plan.prompts.count)").foregroundStyle(.secondary)
+                    Text(verb.infinitive).font(.largeTitle)
+                    Text(verb.meaning.text(store.language))
+                    Text(verb.subject(prompt.person) + " …").font(.title2)
+                    TextField(store.t("Present tense, with or without subject", "现在时，可带或不带主语"), text: given)
+                        .autocorrectionDisabled().onSubmit { check(prompt, verb: verb, given: given.wrappedValue, in: assignment) }
+                        .disabled(answer != nil)
+                        .accessibilityIdentifier("verbs.daily-answer")
+                    if let answer {
+                        Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
+                        Text(answer.expected).font(.title3)
+                        SpeechButtons(text: answer.expected)
+                        if store.nextVerbPracticePrompt(after: prompt, in: assignment) != nil {
                             Button(store.t("Next form", "下一个变位")) {
-                                index = min(current + 1, plan.prompts.count - 1)
-                                given = store.read(assignment.workKey(.verbs, item: "draft/\(plan.prompts[index!].id)"), fallback: "")
+                                store.continueVerbPractice(after: prompt, in: assignment)
                             }
-                        } else {
-                            Button(store.t("Check", "检查")) { store.answer(prompt, given: given, verb: verb, in: assignment) }
-                                .buttonStyle(.borderedProminent).disabled(given.isEmpty)
+                            .accessibilityIdentifier("verbs.next-form")
                         }
-                        if store.completed(.verbs) { Label(store.t("Today's conjugation complete", "今日动词练习已完成"), systemImage: "checkmark.circle") }
+                    } else {
+                        Button(store.t("Check", "检查")) { check(prompt, verb: verb, given: given.wrappedValue, in: assignment) }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(given.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     }
-                }.navigationTitle(store.t("Present tense", "现在时"))
-                    .pronunciationToolbar()
-                    .task(id: assignment.workKey(.verbs, item: "draft/\(prompt.id)")) {
-                        given = store.read(assignment.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "")
-                    }
-            }
+                    if store.completed(.verbs) { Label(store.t("Today's conjugation complete", "今日动词练习已完成"), systemImage: "checkmark.circle") }
+                }
+            }.navigationTitle(store.t("Present tense", "现在时"))
+                .pronunciationToolbar()
         } else { NoDayView() }
+    }
+
+    private func check(_ prompt: VerbPrompt, verb: Verb, given: String, in assignment: StudyAssignment) {
+        guard store.verbPracticePrompt(in: assignment) == prompt,
+              store.answer(prompt, given: given, verb: verb, in: assignment) else { return }
+        draft = nil
+        if let answer = store.verbAnswer(prompt) {
+            AccessibilityNotification.Announcement(answer.correct ? store.t("Correct", "正确")
+                : store.t("Model: \(answer.expected)", "参考：\(answer.expected)")).post()
+        }
     }
 }
 struct VerbPractice: View {
@@ -449,19 +594,27 @@ struct VerbPractice: View {
     @EnvironmentObject private var store: StudyStore
     @State private var person = 0
     @State private var given = ""
-    @State private var checked = false
+    @State private var checkedAnswer: String?
     var body: some View {
         List {
             Section {
                 Text(verb.meaning.text(store.language))
                 if let note = verb.note { Text(note.text(store.language)) }
                 Text(verb.subject(person) + " …").font(.largeTitle)
-                TextField(store.t("Your answer", "你的答案"), text: $given).autocorrectionDisabled()
-                Button(store.t("Check", "检查")) { checked = true }.disabled(given.isEmpty)
-                if checked {
-                    Text(verb.accepts(given, person: person) ? store.t("Correct", "正确") : store.t("Model: ", "参考：") + verb.spoken(person))
+                TextField(store.t("Your answer", "你的答案"), text: Binding(get: { given }, set: {
+                    guard $0 != given else { return }
+                    given = $0
+                    checkedAnswer = nil
+                }))
+                .autocorrectionDisabled()
+                .onSubmit(check)
+                if let checkedAnswer {
+                    Text(feedback(for: checkedAnswer))
                     SpeechButtons(text: verb.spoken(person))
-                    Button(store.t("Next person", "下一个人称")) { person = (person + 1) % 6; given = ""; checked = false }
+                    Button(store.t("Next person", "下一个人称")) { person = (person + 1) % 6; given = ""; self.checkedAnswer = nil }
+                } else {
+                    Button(store.t("Check", "检查"), action: check)
+                        .disabled(given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             Section(store.t("Present indicative", "直陈式现在时")) {
@@ -472,6 +625,18 @@ struct VerbPractice: View {
             Text(store.t("Independent practice does not change today's progress.", "独立练习不会改变今日进度。")).font(.footnote).foregroundStyle(.secondary)
         }.navigationTitle(verb.infinitive)
             .pronunciationToolbar()
+    }
+
+    private func feedback(for checked: String) -> String {
+        let model = verb.spoken(person)
+        return verb.accepts(checked, person: person) ? store.t("Correct", "正确")
+            : store.t("Model: \(model)", "参考：\(model)")
+    }
+
+    private func check() {
+        guard checkedAnswer == nil, !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        checkedAnswer = given
+        AccessibilityNotification.Announcement(feedback(for: given)).post()
     }
 }
 struct GrammarView: View {
@@ -565,8 +730,12 @@ struct CompanionView: View {
             ForEach(store.companionRecords) { record in
                 studyLink(record.title) { CompanionEditor(record: record) }
             }
-            if store.availablePaths.contains(where: { $0.id == "companion" }) {
-                Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.selectPath("companion") }
+            if let companion = store.availablePaths.first(where: { $0.id == "companion" }) {
+                #if os(iOS)
+                MobilePathPreference(path: companion, useTitle: store.t("Use companion from next study day", "下个学习日使用伴学路径"))
+                #else
+                Button(store.t("Use companion from next study day", "下个学习日使用伴学路径")) { store.selectPath(companion.id) }
+                #endif
             }
         }.navigationTitle(usesCompactTitle ? Destination.companion.compactTitle(store) : Destination.companion.title(store))
             .sheet(isPresented: $newRecord) {
@@ -611,6 +780,7 @@ struct CompanionEditor: View {
     @State private var word = ""
     @State private var meaning = ""
     @State private var remove = false
+    @State private var openedGeneration: UUID?
     @EnvironmentObject private var store: StudyStore
     @Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -639,9 +809,12 @@ struct CompanionEditor: View {
             }
             Section {
                 Button(store.t("Save record", "保存记录")) {
-                    guard record.audioURL.isEmpty || URL(string: record.audioURL)?.scheme == "https" else { store.error = "Audio links must use https."; return }
-                    store.set("companion/\(record.id)", record)
-                    if store.error == nil { dismiss() }
+                    guard isCurrent else { return }
+                    guard record.audioURL.isEmpty || URL(string: record.audioURL)?.scheme == "https" else {
+                        store.error = store.t("Audio links must use HTTPS.", "音频链接必须使用 HTTPS。")
+                        return
+                    }
+                    if store.set("companion/\(record.id)", record) { dismiss() }
                 }.disabled(record.title.isEmpty || record.lesson.isEmpty)
                 if isNew {
                     Button(store.t("Cancel", "取消"), role: .cancel) { dismiss() }
@@ -651,10 +824,22 @@ struct CompanionEditor: View {
                 }
             }
         }.navigationTitle(store.t("Lesson record", "课程记录"))
+            .onAppear { if openedGeneration == nil { openedGeneration = store.generation } }
             .confirmationDialog(store.t("Delete this record? Existing daily snapshots stay available.", "删除此记录？已有每日快照会保留。"), isPresented: $remove, titleVisibility: .visible) {
-                Button(store.t("Delete", "删除"), role: .destructive) { store.delete("companion/\(record.id)"); dismiss() }
+                Button(store.t("Delete", "删除"), role: .destructive) {
+                    if isCurrent, store.delete("companion/\(record.id)") { dismiss() }
+                }
                 Button(store.t("Cancel", "取消"), role: .cancel) { remove = false }
             }
+    }
+
+    private var isCurrent: Bool {
+        guard openedGeneration == store.generation else {
+            store.error = store.t("The study profile changed. Open the record again before editing it.",
+                                 "学习档案已变更。请重新打开记录后再编辑。")
+            return false
+        }
+        return true
     }
 }
 struct JSONDocument<Value: Codable>: FileDocument {
