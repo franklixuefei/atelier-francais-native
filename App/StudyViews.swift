@@ -47,19 +47,6 @@ struct VocabularyView: View {
                         }
                     }
 
-                    private func drillLink(_ mode: String) -> some View {
-                        studyLink { DrillView(mode: mode) } label: {
-                            StudyLinkLabel(title: DrillWording.title(mode, store: store),
-                                           detail: DrillWording.instruction(mode, store: store))
-                        }
-                    }
-
-                    private var typedSprints: [String] {
-                        store.replica.entries.values.filter {
-                            $0.key.hasPrefix("\(store.prefix)/drill/") && $0.key.hasSuffix("/sprint/deck") && $0.value != nil
-                        }.sorted { $0.stamp > $1.stamp }.map { String($0.key.dropLast(5)) }
-                    }
-
                 }
             }
             Section(store.t("Browse and review", "浏览与复习")) {
@@ -77,6 +64,20 @@ struct VocabularyView: View {
         #endif
         .navigationTitle(Destination.vocabulary.title(store))
     }
+
+    private func drillLink(_ mode: String) -> some View {
+        studyLink { DrillView(mode: mode) } label: {
+            StudyLinkLabel(title: DrillWording.title(mode, store: store),
+                           detail: DrillWording.instruction(mode, store: store))
+        }
+    }
+
+    private var typedSprints: [String] {
+        store.replica.entries.values.filter {
+            $0.key.hasPrefix("\(store.prefix)/drill/") && $0.key.hasSuffix("/sprint/deck") && $0.value != nil
+        }.sorted { $0.stamp > $1.stamp }.map { String($0.key.dropLast(5)) }
+    }
+
     private var previousDrills: [String] {
         let prefix = "\(store.prefix)/drill/"
         return store.replica.entries.keys.filter { $0.hasPrefix(prefix) && $0.hasSuffix("/deck") }
