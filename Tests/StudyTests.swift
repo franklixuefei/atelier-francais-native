@@ -371,4 +371,23 @@ final class StudyTests: XCTestCase {
         newVerb.presentEnglishAddress = nil
         XCTAssertEqual(course.presentTranslation(for: newVerb, person: informal, language: "en"), prendre.presentTranslation(informal)?.en)
     }
+
+    func testEnglishGrammarGenderLabelsFollowOnlyExplicitGlossaryAnnotations() throws {
+        var course = try Curriculum.load()
+        let index = try XCTUnwrap(course.grammar.firstIndex { $0.id == "gender" })
+        let note = course.grammar[index]
+        XCTAssertEqual(note.examples[0].plain, "le marché, la gare")
+        XCTAssertEqual(course.grammarExampleTranslation(in: note, index: 0, language: "en"), "the market (m), the station (f)")
+        XCTAssertEqual(course.grammarExampleTranslation(in: note, index: 0, language: "zh"), "市场（阳），火车站（阴）")
+        XCTAssertEqual(course.grammarExampleTranslation(in: note, index: 1, language: "en"), "a friend (m), a friend (f)")
+
+        course.grammar[index].englishGenderExamples = [
+            EnglishGenderExample(example: 0, terms: [.init(wordID: "original/a2-01:gare", meaning: "the train station")])
+        ]
+        XCTAssertEqual(course.grammarExampleTranslation(in: course.grammar[index], index: 0, language: "en"), "the train station (f)")
+        course.grammar[index].englishGenderExamples = [
+            EnglishGenderExample(example: 0, terms: [.init(wordID: "missing-reference", meaning: "unknown")])
+        ]
+        XCTAssertThrowsError(try course.validate())
+    }
 }

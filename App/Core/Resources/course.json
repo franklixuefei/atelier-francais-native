@@ -4336,6 +4336,15 @@
           "zh": "一个朋友（男），一个朋友（女）"
         }
       ],
+      "englishGenderExamples": [
+        {
+          "example": 0,
+          "terms": [
+            {"wordID": "original/a1-02:marche", "meaning": "the market"},
+            {"wordID": "original/a2-01:gare", "meaning": "the station"}
+          ]
+        }
+      ],
       "related": [
         "definite",
         "indefinite",

@@ -135,8 +135,26 @@ struct GrammarNote: Codable, Identifiable, Sendable {
     var summary: Translation
     var body: [Translation]
     var examples: [Example]
+    var englishGenderExamples: [EnglishGenderExample]? = nil
     var related: [String]
     var lessons: [String]
+}
+struct EnglishGenderExample: Codable, Sendable {
+    struct Term: Codable, Sendable {
+        let wordID: String
+        let meaning: String
+    }
+
+    let example: Int
+    let terms: [Term]
+
+    func render(genders: [String: String]) -> String? {
+        let annotated = terms.compactMap { term -> String? in
+            guard let gender = genders[term.wordID], ["m", "f"].contains(gender) else { return nil }
+            return "\(term.meaning) (\(gender))"
+        }
+        return !annotated.isEmpty && annotated.count == terms.count ? annotated.joined(separator: ", ") : nil
+    }
 }
 struct GrammarGroup: Codable, Identifiable, Sendable {
     var id: String
@@ -244,6 +262,19 @@ struct Curriculum: Codable, Sendable {
         return verb.presentTranslation(person)?.text(language)
     }
 
+    func grammarExampleTranslation(in note: GrammarNote, index: Int, language: String) -> String {
+        if language != "zh", let annotation = note.englishGenderExamples?.first(where: { $0.example == index }),
+           let translation = annotation.render(genders: nounGenders) {
+            return translation
+        }
+        return note.examples[index].translation(language)
+    }
+
+    private var nounGenders: [String: String] {
+        Dictionary(words.filter { $0.pos == "noun" }.compactMap { word in word.gender.map { (word.id, $0) } },
+                   uniquingKeysWith: { first, _ in first })
+    }
+
     func validate(requirePresentTranslations: Bool = false) throws {
         let ids = Set(lessons.map(\.id))
         func hasText(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -268,6 +299,16 @@ struct Curriculum: Codable, Sendable {
                   }
               }) else {
             throw ContentError.invalid
+        }
+        let genders = nounGenders
+        for note in grammar {
+            guard let annotations = note.englishGenderExamples else { continue }
+            guard Set(annotations.map(\.example)).count == annotations.count,
+                  annotations.allSatisfy({ annotation in
+                      note.examples.indices.contains(annotation.example)
+                          && annotation.terms.allSatisfy { hasText($0.meaning) }
+                          && annotation.render(genders: genders) != nil
+                  }) else { throw ContentError.invalid }
         }
     }
     var words: [Word] { lessons.flatMap(\.words) }

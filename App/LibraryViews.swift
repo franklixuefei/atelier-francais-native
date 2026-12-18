@@ -761,8 +761,9 @@ struct GrammarDetail: View {
                 ForEach(Array(note.body.enumerated()), id: \.offset) { _, paragraph in Text(paragraph.text(store.language)) }
             }
             Section(store.t("Examples", "例句")) {
-                ForEach(Array(note.examples.enumerated()), id: \.offset) { _, example in
-                    SpokenPhrase(text: example.plain, translation: example.translation(store.language))
+                ForEach(Array(note.examples.enumerated()), id: \.offset) { index, example in
+                    SpokenPhrase(text: example.plain, translation: store.curriculum?.grammarExampleTranslation(
+                        in: note, index: index, language: store.language) ?? example.translation(store.language))
                 }
             }
             Section(store.t("Your 你好法语 reference", "你的你好法语参考")) {
