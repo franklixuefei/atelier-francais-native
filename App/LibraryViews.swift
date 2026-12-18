@@ -367,10 +367,22 @@ private struct MobilePathPreference: View {
                                  : store.t("Applies next study day unless a shared lesson takes priority. Today stays the same.",
                                            "从下个学习日生效，已选的共享课程优先。今日课程不变。"))
                         .font(.footnote).foregroundStyle(.secondary)
-                } else if !isToday {
-                    Text(store.t("Applies from the next study day on this device. Today stays the same.",
-                                 "从下个学习日起在此设备生效。今日课程不变。"))
-                        .font(.footnote).foregroundStyle(.secondary)
+                } else {
+                    switch Result(catching: { try store.scheduledLocalLesson() }) {
+                    case .success(let lesson?):
+                        Text(store.t("Selected for the next study day: \(lesson.title)",
+                                     "已选为下个学习日的课程：\(lesson.title)"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    case .success(nil):
+                        if !isToday {
+                            Text(store.t("Applies from the next study day on this device. Today stays the same.",
+                                         "从下个学习日起在此设备生效。今日课程不变。"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    case .failure:
+                        Text(store.t("The next lesson couldn’t be verified.", "无法验证已选的下节课。"))
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
             }
         } else {

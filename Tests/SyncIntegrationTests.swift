@@ -3218,6 +3218,11 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(attempts.last, 0)
 
         await f.transport.setRecord(seed)
+        let openReview = try XCTUnwrap(sender.syncSetupPresentation)
+        XCTAssertNil(sender.setEnabled(true, from: sender.syncPreferenceControl),
+                     "A new setup cannot replace the still-open Prepare review")
+        XCTAssertEqual(sender.syncSetupPresentation, openReview)
+        sender.cancelSyncSetup(openReview)
         await discoverAndJoin(sender)
         XCTAssertTrue(sender.enabled)
         source.set("pref/rate", 1.25)
@@ -5406,12 +5411,15 @@ final class SyncIntegrationTests: XCTestCase {
 
             if let oldCancel { account.cancelSyncOptIn(oldCancel) }
             XCTAssertEqual(account.syncSettingsPresentation,
-                           .preference(isOn: false, isAvailable: true, control: account.syncPreferenceControl))
+                           .preference(isOn: false, isAvailable: fail, control: account.syncPreferenceControl))
             XCTAssertEqual(account.learnerAction?.action, fail ? nil : .join)
             if fail {
                 XCTAssertNil(account.syncSetupPresentation)
             } else {
                 let join = try XCTUnwrap(account.learnerAction)
+                XCTAssertTrue(account.canConfirmLearnerAction(join), "The current Join stays available")
+                XCTAssertNil(account.setEnabled(true, from: account.syncPreferenceControl),
+                             "Only a competing setup attempt is unavailable")
                 let reviewing = try XCTUnwrap(account.syncSetupPresentation)
                 XCTAssertEqual(reviewing.id, setup.id)
                 XCTAssertEqual(reviewing.step, .confirmation(join))
