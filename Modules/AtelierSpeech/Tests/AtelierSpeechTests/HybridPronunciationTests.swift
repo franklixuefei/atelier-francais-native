@@ -262,8 +262,11 @@ struct HybridPronunciationTests {
         #expect(clips.count == RecordingIndex.entries.count)
         #expect(Set(clips.map(\.file)).count == 47)
         #expect(Set(clips.map(\.utterance)).count == 47)
+        let isSourceArchive = try isGitSourceArchive()
         let files = try FileManager.default.contentsOfDirectory(at: url.deletingLastPathComponent(), includingPropertiesForKeys: nil)
-        #expect(Set(files.map(\.lastPathComponent)) == Set(clips.map(\.file) + ["provenance.json"]))
+        let expected = Set((isSourceArchive ? [] : clips.map(\.file)) + ["provenance.json"])
+        try #require(Set(files.map(\.lastPathComponent)) == expected,
+                     "A source archive must omit every MP3; a checkout must contain the complete recording inventory.")
         for pack in manifest.packs {
             #expect(Set(pack.sources.keys) == ["recording"])
             let source = try #require(pack.sources["recording"])
@@ -275,11 +278,13 @@ struct HybridPronunciationTests {
                 #expect(clip.kind == "recording" && clip.use == "word")
                 let entry = try #require(RecordingIndex.matching(clip.utterance))
                 #expect(entry.file == clip.file && entry.bytes == clip.bytes && entry.sha256 == clip.sha256)
-                let data = try entry.verifiedData(in: directory)
-                #expect(!entry.validates(data + Data([0])))
-                var corrupted = data
-                corrupted[0] ^= 1
-                #expect(!entry.validates(corrupted))
+                if !isSourceArchive {
+                    let data = try entry.verifiedData(in: directory)
+                    #expect(!entry.validates(data + Data([0])))
+                    var corrupted = data
+                    corrupted[0] ^= 1
+                    #expect(!entry.validates(corrupted))
+                }
             }
         }
         let missing = Recording(prompt: "missing", file: "missing.mp3", bytes: 1, sha256: "")
@@ -291,10 +296,24 @@ struct HybridPronunciationTests {
         #expect(throws: PronunciationError.recordingUnavailable(prompt: known.prompt)) {
             try known.verifiedData(in: nonFileDirectory)
         }
-        let mismatchedHash = Recording(prompt: known.prompt, file: known.file, bytes: known.bytes, sha256: String(repeating: "0", count: 64))
-        #expect(throws: PronunciationError.recordingUnavailable(prompt: known.prompt)) {
-            try mismatchedHash.verifiedData(in: directory)
+        if !isSourceArchive {
+            let mismatchedHash = Recording(prompt: known.prompt, file: known.file, bytes: known.bytes, sha256: String(repeating: "0", count: 64))
+            #expect(throws: PronunciationError.recordingUnavailable(prompt: known.prompt)) {
+                try mismatchedHash.verifiedData(in: directory)
+            }
         }
+    }
+
+    private func isGitSourceArchive() throws -> Bool {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+            .appendingPathComponent("../../../..", isDirectory: true).standardizedFileURL
+        let files = FileManager.default
+        let attributes = root.appendingPathComponent(".gitattributes")
+        guard !files.fileExists(atPath: root.appendingPathComponent(".git").path),
+              files.fileExists(atPath: attributes.path) else { return false }
+        let text = try String(contentsOf: attributes, encoding: .utf8)
+        // Git expands the commit placeholder only when exporting a commit or tag.
+        return text.range(of: #"(?m)^# Atelier source archive commit: [0-9a-f]{40}$"#, options: .regularExpression) != nil
     }
 }
 

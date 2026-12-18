@@ -1,0 +1,3 @@
+# Atelier source archive commit: $Format:%H$
+/.gitattributes export-subst
+/Modules/AtelierSpeech/Sources/AtelierSpeech/Resources/Recordings/*.mp3 export-ignore
