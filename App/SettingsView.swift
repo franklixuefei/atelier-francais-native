@@ -304,8 +304,8 @@ struct SettingsView: View {
                      store.t("Prepare Record", "准备记录"))
                 case .activate:
                     (store.t("Start sync with an empty record?", "从空白记录开始同步？"),
-                     store.t("Start Sync opens a separate iCloud study profile. Cancel leaves the prepared empty record in iCloud.",
-                             "开始同步会打开独立的 iCloud 学习档案。取消不会删除 iCloud 中已准备好的空白记录。"),
+                     store.emptySyncStartMessage + " " + store.t("Cancel leaves the prepared empty record in iCloud.",
+                                                                 "取消会保留 iCloud 中已准备好的空白记录。"),
                      store.t("Start Sync", "开始同步"))
                 case .join:
                     (store.t("Join this iCloud study profile?", "加入此 iCloud 学习档案？"),

@@ -2358,6 +2358,92 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(source.theme, "dark")
     }
 
+    @MainActor func testReviewedRemovalCancelOrStaleWindowCannotSendAndFinalConfirmSendsOnce() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let (source, sender) = try f.install()
+        await f.optIn(source, sender)
+        let owner = UUID(), otherWindow = UUID()
+        let original = await f.transport.learnerSnapshot
+        await sender.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: owner)?.value
+        let reviewed = try XCTUnwrap(sender.learnerAction)
+        let counts = await f.transport.lifecycleCounts()
+        var prompt = AccountController.DestructiveConfirmation()
+        XCTAssertFalse(prompt.begin(.remove(reviewed), owner: otherWindow, in: sender))
+        XCTAssertTrue(prompt.begin(.remove(reviewed), owner: owner, in: sender))
+        let cancelled = try XCTUnwrap(prompt.request)
+        prompt.cancel()
+        XCTAssertNil(prompt.confirm(cancelled, owner: owner, in: sender))
+        let afterCancel = await f.transport.learnerSnapshot
+        let countsAfterCancel = await f.transport.lifecycleCounts()
+        XCTAssertEqual(afterCancel, original)
+        XCTAssertEqual(countsAfterCancel, counts)
+        XCTAssertTrue(sender.enabled)
+
+        XCTAssertTrue(prompt.begin(.remove(reviewed), owner: owner, in: sender))
+        let stale = try XCTUnwrap(prompt.request)
+        sender.settingsReviewDidClose(owner)
+        XCTAssertNil(prompt.confirm(stale, owner: owner, in: sender))
+        XCTAssertTrue(sender.enabled)
+        await sender.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: otherWindow)?.value
+        XCTAssertTrue(prompt.begin(.remove(try XCTUnwrap(sender.learnerAction)), owner: otherWindow, in: sender))
+        let confirmed = try XCTUnwrap(prompt.request)
+        XCTAssertNil(prompt.confirm(confirmed, owner: owner, in: sender))
+        let task = try XCTUnwrap(prompt.confirm(confirmed, owner: otherWindow, in: sender))
+        XCTAssertNil(prompt.confirm(confirmed, owner: otherWindow, in: sender))
+        await task.value
+        XCTAssertFalse(sender.enabled)
+        let afterRemove = await f.transport.learnerSnapshot
+        guard case .blank = LearnerRecordLifecycle.classify(try XCTUnwrap(afterRemove)) else {
+            return XCTFail("Confirmed removal should leave a blank version")
+        }
+    }
+
+    @MainActor func testReviewedSyncedResetCancelAndStaleProfileCannotSend() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let (source, sender) = try f.install()
+        await f.optIn(source, sender)
+        let word = try XCTUnwrap(source.plan?.words.first)
+        source.review(word)
+        source.save(word)
+        await sender.sync()
+        let original = await f.transport.record
+        let count = await f.transport.saveAttempts
+        let owner = UUID()
+        await sender.reviewSharedReset(settingsReviewOwner: owner)?.value
+        let reset = try XCTUnwrap(sender.progressResetControl)
+        var prompt = AccountController.DestructiveConfirmation()
+        XCTAssertTrue(prompt.begin(.reset(reset), owner: owner, in: sender))
+        let cancelled = try XCTUnwrap(prompt.request)
+        prompt.cancel()
+        XCTAssertNil(prompt.confirm(cancelled, owner: owner, in: sender))
+        XCTAssertTrue(source.isReviewed(word))
+        let countAfterCancel = await f.transport.saveAttempts
+        XCTAssertEqual(countAfterCancel, count)
+
+        XCTAssertTrue(prompt.begin(.reset(reset), owner: owner, in: sender))
+        let confirmed = try XCTUnwrap(prompt.request)
+        let task = try XCTUnwrap(prompt.confirm(confirmed, owner: owner, in: sender))
+        XCTAssertNil(prompt.confirm(confirmed, owner: owner, in: sender))
+        await task.value
+        let resetRecord = await f.transport.record
+        XCTAssertNotEqual(resetRecord, original)
+        let countAfterReset = await f.transport.saveAttempts
+        XCTAssertEqual(countAfterReset, count + 1)
+        XCTAssertTrue(source.isSaved(word))
+        XCTAssertFalse(source.isReviewed(word))
+        await sender.reviewSharedReset(settingsReviewOwner: owner)?.value
+        XCTAssertTrue(prompt.begin(.reset(try XCTUnwrap(sender.progressResetControl)), owner: owner, in: sender))
+        let stale = try XCTUnwrap(prompt.request)
+        _ = try source.activate("other-offline-profile")
+        XCTAssertNil(prompt.confirm(stale, owner: owner, in: sender))
+        let afterStale = await f.transport.saveAttempts
+        XCTAssertEqual(afterStale, countAfterReset)
+    }
+
     @MainActor func testLifecycleLostRepliesResolveOnlyByReceiptAfterReopenAndNeverRestoreConsent() async throws {
         let f = AppleCourseFixture()
         defer { f.cleanup() }

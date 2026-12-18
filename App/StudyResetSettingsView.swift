@@ -20,13 +20,10 @@ struct StudyResetSettingsView: View {
                 case .publish where !account.presentsResetReview(in: reviewOwner):
                     EmptyView()
                 case .publish:
-                    Text(store.t("Reset progress for this iCloud study profile? Saved words and preferences remain. This does not remove the iCloud record.",
-                                 "要重置此 iCloud 学习档案的进度吗？收藏词汇和偏好将保留，不会删除 iCloud 记录。"))
+                    Text(store.t("Resetting starts this shared study profile’s progress over. Saved words and preferences remain.",
+                                 "重置会让此共享学习档案的进度重新开始。收藏词汇和偏好将保留。"))
                         .font(.footnote)
-                    Button(store.t("Reset synced progress", "重置同步进度"), role: .destructive) {
-                        account.confirmProgressReset(control)
-                    }
-                    .disabled(!account.canConfirmProgressReset(control))
+                    ReviewedDestructiveButton(action: .reset(control), reviewOwner: reviewOwner)
                     Button(store.t("Cancel", "取消")) { account.dismissProgressReset(control) }
                 case .continueLocally:
                     Text(store.t("This profile was reset in iCloud. Continuing starts from iCloud’s new progress. Earlier work stays on this device and will not be uploaded.",
@@ -83,25 +80,25 @@ struct StudyResetSettingsView: View {
                     confirmLocalReset = true
                 }
                 .disabled(!account.canResetStudyLocally)
+                .confirmationDialog(store.t("Reset this device’s study progress?", "要重置此设备的学习进度吗？"),
+                                    isPresented: $confirmLocalReset, titleVisibility: .visible, presenting: localReset) { choice in
+                    Button(store.t("Reset progress", "重置进度"), role: .destructive) {
+                        account.resetStudyLocally(generation: choice.profile, epoch: choice.epoch, from: choice.consent)
+                    }
+                    .disabled(!account.canConfirmLocalReset(generation: choice.profile, epoch: choice.epoch, from: choice.consent))
+                    Button(store.t("Cancel", "取消"), role: .cancel) {}
+                } message: { choice in
+                    Text(account.canConfirmLocalReset(generation: choice.profile, epoch: choice.epoch, from: choice.consent)
+                         ? store.t("Saved words, imports, lookups, companion records and preferences will remain.",
+                                   "收藏词汇、导入课程、查词记录、伴学资料和偏好将保留。")
+                         : store.t("This reset no longer applies to the current study profile. Cancel and check the profile before trying again.",
+                                   "此次重置不再适用于当前学习档案。请先取消，并在重试前检查档案。"))
+                }
                 if !account.canResetStudyLocally, let reason = account.iCloudActionFeedback { status(reason) }
                 Text(store.t("A local reset does not enable iCloud sync or change progress on another device.",
                              "本地重置不会开启 iCloud 同步，也不会更改其他设备的进度。"))
                     .font(.footnote).foregroundStyle(.secondary)
             }
-        }
-        .confirmationDialog(store.t("Reset this device’s study progress?", "要重置此设备的学习进度吗？"),
-                            isPresented: $confirmLocalReset, titleVisibility: .visible, presenting: localReset) { choice in
-            Button(store.t("Reset progress", "重置进度"), role: .destructive) {
-                account.resetStudyLocally(generation: choice.profile, epoch: choice.epoch, from: choice.consent)
-            }
-            .disabled(!account.canConfirmLocalReset(generation: choice.profile, epoch: choice.epoch, from: choice.consent))
-            Button(store.t("Cancel", "取消"), role: .cancel) {}
-        } message: { choice in
-            Text(account.canConfirmLocalReset(generation: choice.profile, epoch: choice.epoch, from: choice.consent)
-                 ? store.t("Saved words, imports, lookups, companion records and preferences will remain.",
-                           "收藏词汇、导入课程、查词记录、伴学资料和偏好将保留。")
-                 : store.t("This reset no longer applies to the current study profile. Cancel and check the profile before trying again.",
-                           "此次重置不再适用于当前学习档案。请先取消，并在重试前检查档案。"))
         }
     }
 
@@ -112,5 +109,68 @@ struct StudyResetSettingsView: View {
 
     private func status(_ message: String) -> some View {
         Text(message).font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+struct ReviewedDestructiveButton: View {
+    @EnvironmentObject private var store: StudyStore
+    @EnvironmentObject private var account: AccountController
+    @State private var confirmation = AccountController.DestructiveConfirmation()
+    @State private var showsAlert = false
+    let action: AccountController.ReviewedDestructiveAction
+    let reviewOwner: UUID?
+
+    var body: some View {
+        let current = account.canConfirmDestructive(action, owner: reviewOwner)
+        Button(presentation.action, role: .destructive) {
+            if confirmation.begin(action, owner: reviewOwner, in: account) { showsAlert = true }
+        }
+        .disabled(!current)
+        .accessibilityIdentifier(presentation.identifier)
+        .alert(presentation.title, isPresented: $showsAlert, presenting: confirmation.request) { request in
+            Button(store.t("Cancel", "取消"), role: .cancel) { confirmation.cancel() }
+            Button(presentation.action, role: .destructive) {
+                guard request.action == action else { return }
+                confirmation.confirm(request, owner: reviewOwner, in: account)
+            }
+            .disabled(!current)
+        } message: { _ in
+            Text(presentation.message)
+        }
+        .onChange(of: showsAlert) { _, visible in if !visible { confirmation.cancel() } }
+        .onChange(of: action) { _, _ in dismiss() }
+        .onChange(of: reviewOwner) { _, _ in dismiss() }
+        .onChange(of: current) { _, available in if !available { dismiss() } }
+        .onDisappear { dismiss() }
+    }
+
+    private func dismiss() {
+        confirmation.cancel()
+        showsAlert = false
+    }
+
+    private var presentation: (title: String, action: String, message: String, identifier: String) {
+        switch action {
+        case .reset:
+            (store.t("Reset synced progress?", "重置同步进度？"),
+             store.t("Reset synced progress", "重置同步进度"),
+             store.t("Learning progress for this shared profile will restart across synced devices. Saved words and preferences remain. The iCloud record is not removed.",
+                     "此共享学习档案的进度将在同步设备上重新开始。收藏词汇和偏好将保留，不会移除 iCloud 记录。"),
+             "sync.reset.confirm-review")
+        case .remove:
+            (store.t("Remove learning data from iCloud?", "从 iCloud 移除学习数据？"),
+             store.t("Remove learning data from iCloud", "从 iCloud 移除学习数据"),
+             store.t("Sync turns off here. iCloud keeps only a new random version, format information and Apple metadata, not learning data, synced settings or bookmarks. Offline copies remain. To pause, use Turn off sync instead.",
+                     "本设备将关闭同步。iCloud 仅保留新的随机版本、格式信息和 Apple 元数据，不保留学习数据、同步设置或收藏。离线副本会保留。若只想暂停，请改用「关闭同步」。")
+                 + "\n\n" + store.emptySyncStartMessage,
+             "sync.remove.confirm-review")
+        }
+    }
+}
+
+extension StudyStore {
+    var emptySyncStartMessage: String {
+        t("Starting sync with an empty record opens a new, empty study profile. Earlier progress won’t appear in it or upload automatically.",
+          "从空白记录开启同步会打开一个全新的空白学习档案。旧进度不会出现在其中，也不会自动上传。")
     }
 }

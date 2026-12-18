@@ -1720,6 +1720,49 @@ final class AccountController: ObservableObject {
 }
 
 extension AccountController {
+    enum ReviewedDestructiveAction: Equatable {
+        case reset(ProgressResetControl)
+        case remove(LearnerActionControl)
+    }
+
+    struct DestructiveConfirmation {
+        struct Request: Equatable {
+            fileprivate let id = UUID()
+            let action: ReviewedDestructiveAction
+            fileprivate let owner: UUID?
+        }
+
+        private(set) var request: Request?
+
+        @MainActor mutating func begin(_ action: ReviewedDestructiveAction, owner: UUID?, in account: AccountController) -> Bool {
+            guard request == nil, account.canConfirmDestructive(action, owner: owner) else { return false }
+            request = Request(action: action, owner: owner)
+            return true
+        }
+
+        mutating func cancel() { request = nil }
+
+        @MainActor @discardableResult
+        mutating func confirm(_ shown: Request, owner: UUID?, in account: AccountController) -> Task<Void, Never>? {
+            guard request == shown, shown.owner == owner else { return nil }
+            request = nil
+            guard account.canConfirmDestructive(shown.action, owner: owner) else { return nil }
+            switch shown.action {
+            case .reset(let control): return account.confirmProgressReset(control)
+            case .remove(let control): return account.confirmLearnerAction(control)
+            }
+        }
+    }
+
+    func canConfirmDestructive(_ action: ReviewedDestructiveAction, owner: UUID?) -> Bool {
+        switch action {
+        case .reset(let control):
+            return control.kind == .publish && resetOffer?.reviewOwner == owner && canConfirmProgressReset(control)
+        case .remove(let control):
+            return control.action == .remove && learnerOffer?.reviewOwner == owner && canConfirmLearnerAction(control)
+        }
+    }
+
     struct ProgressResetControl: Equatable {
         enum Kind: Equatable { case publish, continueLocally, returnToCloud, stopChecking }
         fileprivate let id: UUID
@@ -2349,16 +2392,15 @@ struct AccountSettingsView: View {
                      "iCloud 未返回记录。准备空白记录只会写入格式信息和随机版本，不会上传学习数据。"))
         case .activate:
             (store.t("Start sync with an empty record", "从空白记录开始同步"),
-             store.t("This starts a separate iCloud study profile. Guest study, offline copies and earlier profiles are not moved.",
-                     "这会创建独立的 iCloud 学习档案。访客学习、离线副本和旧档案不会迁移。"))
+             store.emptySyncStartMessage)
         case .join:
             (store.t("Join this iCloud study profile", "加入此 iCloud 学习档案"),
              store.t("Use the checked iCloud study profile on this device. Earlier changes on this device are not uploaded automatically.",
                      "在此设备上使用已检查的 iCloud 学习档案。本设备的旧更改不会自动上传。"))
         case .remove:
             (store.t("Remove learning data from iCloud", "从 iCloud 移除学习数据"),
-             store.t("This turns off sync and removes learning data, settings and bookmarks from the iCloud record. One record with a fresh random version, format and Apple metadata remains. Offline copies are not erased.",
-                     "此操作会关闭同步，并从 iCloud 记录移除学习数据、设置和收藏。仍会保留一条仅含新随机版本、格式和 Apple 元数据的记录。离线副本不会删除。"))
+             store.t("This removes learning data, synced settings and bookmarks from iCloud. Offline copies remain. To pause sync, use Turn off sync instead.",
+                     "此操作会从 iCloud 移除学习数据、同步设置和收藏。离线副本会保留。如果只是暂停同步，请改用「关闭同步」。"))
         case .recover:
             (store.t("Check the previous action", "检查上一次操作"),
              store.t("Check whether the exact previous action completed. This does not repeat it or turn on sync.",
@@ -2369,10 +2411,12 @@ struct AccountSettingsView: View {
                      "没有可用于核对的确切回执。关闭提示不会确认结果或重复执行操作。"))
         }
         Text(content.detail).font(.footnote)
-        Button(content.title, role: control.action == .remove ? .destructive : nil) {
-            account.confirmLearnerAction(control)
+        if control.action == .remove {
+            ReviewedDestructiveButton(action: .remove(control), reviewOwner: reviewOwner)
+        } else {
+            Button(content.title) { account.confirmLearnerAction(control) }
+                .disabled(!account.canConfirmLearnerAction(control))
         }
-        .disabled(!account.canConfirmLearnerAction(control))
         if control.action == .recover {
             Button(store.t("Dismiss unconfirmed result", "关闭未确认的结果")) {
                 account.forgetUnconfirmedResult(control)
