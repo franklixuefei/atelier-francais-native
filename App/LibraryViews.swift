@@ -566,6 +566,8 @@ private struct VerbGroupView: View {
 struct DailyVerbView: View {
     @EnvironmentObject private var store: StudyStore
     @State private var draft: Draft?
+    @State private var review: Review?
+    @FocusState private var answerFocused: Bool
 
     private struct Draft {
         let assignment: StudyAssignment
@@ -573,17 +575,25 @@ struct DailyVerbView: View {
         let given: String
     }
 
+    private struct Review {
+        let assignment: StudyAssignment
+        let anchor: VerbPrompt
+        let inspected: VerbPrompt
+    }
+
     var body: some View {
-        if let plan = store.plan, let assignment = store.assignment, let prompt = store.verbPracticePrompt(in: assignment),
-           let current = plan.prompts.firstIndex(of: prompt),
-           let verb = store.curriculum?.verbs.first(where: { $0.id == prompt.verbID }) {
+        if let plan = store.plan, let assignment = store.assignment, let position = position(in: assignment),
+           let current = plan.prompts.firstIndex(of: position.prompt),
+           let verb = store.curriculum?.verbs.first(where: { $0.id == position.prompt.verbID }) {
+            let prompt = position.prompt
             let answer = store.verbAnswer(prompt)
             let given = Binding(get: {
                 if let answer { return answer.given }
                 if let draft, draft.assignment == assignment, draft.prompt == prompt { return draft.given }
                 return store.read(assignment.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: "")
             }, set: { value in
-                guard store.verbPracticePrompt(in: assignment) == prompt, store.verbAnswer(prompt) == nil else { return }
+                guard self.position(in: assignment)?.prompt == prompt,
+                      store.verbPracticePrompt(in: assignment) == prompt, store.verbAnswer(prompt) == nil else { return }
                 draft = Draft(assignment: assignment, prompt: prompt, given: value)
                 store.draftVerbAnswer(value, for: prompt, in: assignment)
             })
@@ -595,18 +605,14 @@ struct DailyVerbView: View {
                     Text(verb.subject(prompt.person) + " …").font(.title2)
                     TextField(store.t("Present tense, with or without subject", "现在时，可带或不带主语"), text: given)
                         .autocorrectionDisabled().onSubmit { check(prompt, verb: verb, given: given.wrappedValue, in: assignment) }
+                        .focused($answerFocused)
                         .disabled(answer != nil)
                         .accessibilityIdentifier("verbs.daily-answer")
                     if let answer {
                         Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
-                        Text(answer.expected).font(.title3)
-                        SpeechButtons(text: answer.expected)
-                        if store.nextVerbPracticePrompt(after: prompt, in: assignment) != nil {
-                            Button(store.t("Next form", "下一个变位")) {
-                                store.continueVerbPractice(after: prompt, in: assignment)
-                            }
-                            .accessibilityIdentifier("verbs.next-form")
-                        }
+                        let translation = answer.expected == verb.spoken(prompt.person)
+                            ? verb.presentTranslation(prompt.person)?.text(store.language) : nil
+                        SpokenPhrase(text: answer.expected, translation: translation).id(prompt)
                     } else {
                         Button(store.t("Check", "检查")) { check(prompt, verb: verb, given: given.wrappedValue, in: assignment) }
                             .buttonStyle(.borderedProminent)
@@ -614,13 +620,52 @@ struct DailyVerbView: View {
                     }
                     if store.completed(.verbs) { Label(store.t("Today's conjugation complete", "今日动词练习已完成"), systemImage: "checkmark.circle") }
                 }
+                if position.previous != nil || position.next != nil ||
+                    (prompt == position.anchor && answer != nil && store.nextVerbPracticePrompt(after: prompt, in: assignment) != nil) {
+                    Section {
+                        if let previous = position.previous {
+                            Button {
+                                inspect(previous, from: prompt, in: assignment)
+                            } label: { Label(store.t("Previous form", "上一个变位"), systemImage: "chevron.backward") }
+                            .accessibilityIdentifier("verbs.previous-form")
+                        }
+                        if let next = position.next {
+                            Button {
+                                inspect(next, from: prompt, in: assignment)
+                            } label: { Label(store.t("Next form", "下一个变位"), systemImage: "chevron.forward") }
+                            .accessibilityIdentifier("verbs.next-form")
+                        } else if prompt == position.anchor, answer != nil,
+                                  store.nextVerbPracticePrompt(after: prompt, in: assignment) != nil {
+                            Button {
+                                guard self.position(in: assignment)?.prompt == prompt else { return }
+                                store.continueVerbPractice(after: prompt, in: assignment)
+                            } label: { Label(store.t("Next form", "下一个变位"), systemImage: "chevron.forward") }
+                            .accessibilityIdentifier("verbs.next-form")
+                        }
+                    }
+                }
             }.navigationTitle(store.t("Present tense", "现在时"))
                 .pronunciationToolbar()
+                .onChange(of: assignment) { _, _ in review = nil }
+                .onChange(of: position.anchor) { _, _ in review = nil }
+                .onDisappear { review = nil }
         } else { NoDayView() }
     }
 
+    private func position(in assignment: StudyAssignment) -> StudyStore.VerbReview? {
+        guard let review, review.assignment == assignment else { return store.verbReview(in: assignment) }
+        return store.verbReview(in: assignment, anchor: review.anchor, inspecting: review.inspected)
+    }
+
+    private func inspect(_ target: VerbPrompt, from prompt: VerbPrompt, in assignment: StudyAssignment) {
+        guard let current = position(in: assignment), current.prompt == prompt,
+              target == current.previous || target == current.next else { return }
+        answerFocused = false
+        review = target == current.anchor ? nil : Review(assignment: assignment, anchor: current.anchor, inspected: target)
+    }
+
     private func check(_ prompt: VerbPrompt, verb: Verb, given: String, in assignment: StudyAssignment) {
-        guard store.verbPracticePrompt(in: assignment) == prompt,
+        guard position(in: assignment)?.prompt == prompt, store.verbPracticePrompt(in: assignment) == prompt,
               store.answer(prompt, given: given, verb: verb, in: assignment) else { return }
         draft = nil
         if let answer = store.verbAnswer(prompt) {
@@ -649,8 +694,10 @@ struct VerbPractice: View {
                 .autocorrectionDisabled()
                 .onSubmit(check)
                 if let checkedAnswer {
-                    Text(feedback(for: checkedAnswer))
-                    SpeechButtons(text: verb.spoken(person))
+                    Text(verb.accepts(checkedAnswer, person: person) ? store.t("Correct", "正确")
+                         : store.t("Compare your answer:", "比较你的答案："))
+                    SpokenPhrase(text: verb.spoken(person), translation: verb.presentTranslation(person)?.text(store.language))
+                        .id(person)
                     Button(store.t("Next person", "下一个人称")) { person = (person + 1) % 6; given = ""; self.checkedAnswer = nil }
                 } else {
                     Button(store.t("Check", "检查"), action: check)
@@ -659,7 +706,7 @@ struct VerbPractice: View {
             }
             Section(store.t("Present indicative", "直陈式现在时")) {
                 ForEach(0..<6, id: \.self) { person in
-                    VStack(alignment: .leading) { Text(verb.spoken(person)); SpeechButtons(text: verb.spoken(person)) }
+                    SpokenPhrase(text: verb.spoken(person), translation: verb.presentTranslation(person)?.text(store.language))
                 }
             }
             Text(store.t("Independent practice does not change today's progress.", "独立练习不会改变今日进度。")).font(.footnote).foregroundStyle(.secondary)
@@ -711,11 +758,7 @@ struct GrammarDetail: View {
             }
             Section(store.t("Examples", "例句")) {
                 ForEach(Array(note.examples.enumerated()), id: \.offset) { _, example in
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text(example.plain).font(.title3)
-                        Text(example.translation(store.language)).foregroundStyle(.secondary)
-                        SpeechButtons(text: example.plain)
-                    }
+                    SpokenPhrase(text: example.plain, translation: example.translation(store.language))
                 }
             }
             Section(store.t("Your 你好法语 reference", "你的你好法语参考")) {

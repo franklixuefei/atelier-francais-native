@@ -124,7 +124,7 @@ struct SettingsView: View {
                 VoiceSelectionControls()
                 VStack(alignment: .leading, spacing: 8) {
                     Text(store.t("Device voice preview", "设备语音试听")).font(.headline)
-                    SpeechButtons(text: StudyStore.deviceVoicePreview, showsVoiceRecovery: false)
+                    SpokenPhrase(text: StudyStore.deviceVoicePreview, showsVoiceRecovery: false)
                 }
                 #if os(macOS)
                 .padding(.vertical, 6)

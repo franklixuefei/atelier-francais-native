@@ -75,37 +75,39 @@ final class LaunchIntroClaim {
 
 struct LaunchIntroPresentation {
     private enum State {
-        case waitingForFrame, ready, running(ContinuousClock.Instant), finished
+        case waitingForFrame, running(ContinuousClock.Instant), finished
     }
     private var state = State.waitingForFrame
 
-    var started: Bool {
-        if case .running = state { return true }
+    var isWaitingForFrame: Bool {
+        if case .waitingForFrame = state { return true }
         return false
+    }
+
+    var deadline: ContinuousClock.Instant? {
+        guard case .running(let start) = state else { return nil }
+        return start.advanced(by: WelcomeCatReveal.duration)
     }
 
     func frame(at now: ContinuousClock.Instant, animated: Bool) -> WelcomeCatReveal.Frame {
         guard animated else { return .settled }
         switch state {
         case .running(let start): return .init(elapsed: start.duration(to: now))
-        case .waitingForFrame, .ready: return .init(elapsed: .zero)
+        case .waitingForFrame: return .init(elapsed: .zero)
         case .finished: return .init(elapsed: WelcomeCatReveal.duration)
         }
     }
 
-    // Returns true only for the tick that hands off to the guide or study.
-    mutating func displayTick(at now: ContinuousClock.Instant, active: Bool, animated: Bool) -> Bool {
-        guard active else { return false }
-        switch state {
-        case .waitingForFrame: state = .ready
-        case .ready:
-            guard animated else { return finish() }
-            state = .running(now)
-        case .running(let start):
-            if !animated || start.duration(to: now) >= WelcomeCatReveal.duration { return finish() }
-        case .finished: break
-        }
+    mutating func activeFramePassed(at now: ContinuousClock.Instant, animated: Bool) -> Bool {
+        guard isWaitingForFrame else { return false }
+        guard animated else { return finish() }
+        state = .running(now)
         return false
+    }
+
+    mutating func complete(at now: ContinuousClock.Instant) -> Bool {
+        guard let deadline, now >= deadline else { return false }
+        return finish()
     }
 
     mutating func finish() -> Bool {

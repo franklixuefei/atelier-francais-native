@@ -46,7 +46,8 @@ final class SpeechPlaybackPreparation {
 
     func matchesLast(_ command: Command, in store: StudyStore, using speech: FrenchPronunciation) -> Bool {
         command.profile == store.generation &&
-            speech.lastTarget == command.target && speech.lastText == command.text &&
+            speech.lastTarget == command.target &&
+            speech.lastText?.utf8.elementsEqual(command.text.utf8) == true &&
             speech.playbackSource == speech.source(for: command.text)
     }
 

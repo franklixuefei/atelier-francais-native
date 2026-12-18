@@ -78,6 +78,13 @@ struct Verb: Codable, Identifiable, Sendable {
     var present: [String]
     var meaning: Translation
     var note: Translation?
+    var presentTranslations: [Translation]? = nil
+
+    func presentTranslation(_ person: Int) -> Translation? {
+        guard let presentTranslations, presentTranslations.indices.contains(person) else { return nil }
+        return presentTranslations[person]
+    }
+
     func subject(_ person: Int) -> String {
         if person == 0, let first = present[person].lowercased().first,
            "aeiouyhàâäéèêëîïôöûùüœæ".contains(first) { return "j’" }
@@ -161,7 +168,7 @@ struct Curriculum: Codable, Sendable {
             throw CocoaError(.fileNoSuchFile)
         }
         var result = try JSONDecoder().decode(Curriculum.self, from: Data(contentsOf: url))
-        try result.validate()
+        try result.validate(requirePresentTranslations: true)
         let logger = Logger(subsystem: "com.franklixuefei.AtelierFrancais", category: "course")
         if let translationsURL = bundle.url(forResource: "daily-reading-translations", withExtension: "json") {
             do {
@@ -195,12 +202,19 @@ struct Curriculum: Codable, Sendable {
         guard let pronunciation = pronunciations[word.id], pronunciation.matches(word) else { return nil }
         return pronunciation.ipa
     }
-    func validate() throws {
+    func validate(requirePresentTranslations: Bool = false) throws {
         let ids = Set(lessons.map(\.id))
         guard ids.count == lessons.count, Set(paths.map(\.id)).count == paths.count,
               paths.allSatisfy({ !$0.lessons.isEmpty && $0.lessons.allSatisfy(ids.contains) }),
               lessons.allSatisfy({ !$0.words.isEmpty && !$0.text.paragraphs.isEmpty }),
-              verbs.allSatisfy({ $0.present.count == 6 }) else {
+              verbs.allSatisfy({ verb in
+                  guard verb.present.count == 6 else { return false }
+                  guard let translations = verb.presentTranslations else { return !requirePresentTranslations }
+                  return translations.count == verb.present.count && translations.allSatisfy {
+                      !$0.text("en").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
+                      !$0.text("zh").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                  }
+              }) else {
             throw ContentError.invalid
         }
     }

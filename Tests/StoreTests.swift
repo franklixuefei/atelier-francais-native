@@ -13,6 +13,7 @@ final class StoreTests: XCTestCase {
         let store = StudyStore(directory: directory, defaults: defaults)
         let assignment = try XCTUnwrap(store.assignment)
         let word = try XCTUnwrap(store.plan?.words.first)
+        XCTAssertFalse(try XCTUnwrap(store.plan).remainingWords.isEmpty)
         let prompt = try XCTUnwrap(store.plan?.prompts.first)
         let verb = try XCTUnwrap(store.curriculum?.verbs.first { $0.id == prompt.verbID })
         let key = assignment.drillPrefix + "recall"
@@ -31,6 +32,7 @@ final class StoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
 
         XCTAssertFalse(store.review(word))
+        XCTAssertNil(store.learnMoreToday(in: assignment), "A failed save cannot confirm added words")
         XCTAssertFalse(store.answer(prompt, given: draft, verb: verb))
         XCTAssertEqual(store.verbPracticePrompt(in: assignment), prompt)
         XCTAssertNil(store.verbAnswer(prompt))
@@ -91,6 +93,8 @@ final class StoreTests: XCTestCase {
         let lastVerb = try XCTUnwrap(verbs.first { $0.id == last.verbID })
         XCTAssertTrue(restored.answer(last, given: lastVerb.spoken(last.person), verb: lastVerb))
         XCTAssertEqual(restored.nextVerbPracticePrompt(after: last, in: current), plan.prompts[2], "Visit remaining gaps")
+        XCTAssertEqual(restored.verbReview(in: current)?.previous, second, "Review doesn't open an unchecked gap")
+        XCTAssertEqual(restored.verbReview(in: current, anchor: last, inspecting: plan.prompts[2])?.prompt, last)
         for prompt in plan.prompts.dropFirst(2).dropLast() {
             let verb = try XCTUnwrap(verbs.first { $0.id == prompt.verbID })
             XCTAssertTrue(restored.answer(prompt, given: verb.spoken(prompt.person), verb: verb))
@@ -98,9 +102,50 @@ final class StoreTests: XCTestCase {
         let completed = try XCTUnwrap(restored.verbPracticePrompt(in: current))
         XCTAssertTrue(restored.completed(.verbs))
         XCTAssertNil(restored.nextVerbPracticePrompt(after: completed, in: current))
+        XCTAssertEqual(restored.verbReview(in: current)?.next, last, "A completed gap still lets you review later forms")
+        XCTAssertEqual(restored.verbReview(in: current, anchor: completed, inspecting: last)?.previous, completed)
         let state = restored.replica.entries
         restored.continueVerbPractice(after: completed, in: current)
         XCTAssertEqual(restored.replica.entries, state)
+    }
+
+    @MainActor func testDailyVerbReviewReturnsToUnfinishedDraftWithoutWritingProgress() throws {
+        let suite = "AtelierVerbReview-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
+        let context = try XCTUnwrap(store.assignment)
+        let prompts = try XCTUnwrap(store.plan?.prompts)
+        let a = prompts[0], b = prompts[1], current = prompts[2]
+        for prompt in [a, b] {
+            let verb = try XCTUnwrap(store.curriculum?.verbs.first { $0.id == prompt.verbID })
+            XCTAssertTrue(store.answer(prompt, given: "tried it", verb: verb, in: context))
+            store.continueVerbPractice(after: prompt, in: context)
+        }
+        for draft in ["", "je vis"] {
+            store.draftVerbAnswer(draft, for: current, in: context)
+            let before = store.replica.entries
+            let previous = try XCTUnwrap(store.verbReview(in: context))
+            XCTAssertEqual(previous.prompt, current)
+            XCTAssertEqual(previous.previous, b)
+            XCTAssertNil(previous.next)
+            let middle = try XCTUnwrap(store.verbReview(in: context, anchor: current, inspecting: b))
+            XCTAssertEqual(middle.previous, a)
+            XCTAssertEqual(middle.next, current)
+            let first = try XCTUnwrap(store.verbReview(in: context, anchor: current, inspecting: a))
+            XCTAssertEqual(first.next, b)
+            XCTAssertEqual(store.verbReview(in: context, anchor: b, inspecting: a)?.prompt, current, "Ignore a stale review anchor")
+            XCTAssertEqual(store.read(context.workKey(.verbs, item: "draft/\(current.id)"), fallback: ""), draft)
+            XCTAssertEqual(store.replica.entries, before)
+            XCTAssertEqual(store.verbPracticePrompt(in: context), current)
+            XCTAssertNil(store.verbAnswer(current))
+        }
+        _ = try store.activate("different-profile")
+        XCTAssertNil(store.verbReview(in: context, anchor: current, inspecting: b))
     }
 
     @MainActor func testGuestLessonPreviewTracksThePersistedNextChoiceWithoutChangingToday() async throws {
@@ -277,7 +322,7 @@ final class StoreTests: XCTestCase {
 
         store.review(original.words[0], in: oldAssignment)
         store.toggleRead(.text, in: oldAssignment)
-        store.learnMoreToday(in: oldAssignment)
+        XCTAssertNil(store.learnMoreToday(in: oldAssignment))
         store.selectPlan(original)
         XCTAssertEqual(store.plan?.id, updated.id)
         XCTAssertFalse(store.hasWork)
@@ -305,7 +350,7 @@ final class StoreTests: XCTestCase {
         store.toggleRead(.text)
         store.touch(.vocab)
 
-        store.learnMoreToday(in: assignment)
+        XCTAssertEqual(store.learnMoreToday(in: assignment), 2)
         let expanded = try XCTUnwrap(store.plan)
         XCTAssertEqual(expanded.id, original.id)
         XCTAssertEqual(store.assignment, assignment)
@@ -320,7 +365,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.read(draftKey, fallback: ""), "Bonjour")
         XCTAssertEqual(store.read(deckKey, fallback: []), original.words)
         let entries = store.replica.entries
-        store.learnMoreToday(in: assignment)
+        XCTAssertNil(store.learnMoreToday(in: assignment), "An already expanded lesson cannot confirm again")
         XCTAssertEqual(store.replica.entries, entries)
 
         let restored = StudyStore(directory: directory)

@@ -4,6 +4,38 @@ import XCTest
 @testable import AtelierCore
 
 final class AppSpeechPolicyTests: XCTestCase {
+    func testSpokenHighlightRequiresExactOwnerAndExpandsNativeUTF16Ranges() throws {
+        let owner = SpokenContent(target: PronunciationTarget(scope: UUID()), text: "e\u{301} 🥐")
+        let duplicate = SpokenContent(target: PronunciationTarget(scope: UUID()), text: owner.text)
+        let canonicalLookalike = SpokenContent(target: owner.target, text: "é 🥐")
+        let highlight = try XCTUnwrap(SpeechHighlight(state: .speaking, target: owner.target, text: owner.text,
+                                                      range: NSRange(location: 1, length: 1)))
+        XCTAssertEqual(highlight.range(for: owner), NSRange(location: 0, length: 2))
+        XCTAssertNil(highlight.range(for: duplicate))
+        XCTAssertNil(highlight.range(for: canonicalLookalike))
+        let noTokenRanges = SpeechHighlight(state: .speaking, target: owner.target, text: owner.text, range: nil)
+        XCTAssertEqual(noTokenRanges?.range(for: owner), NSRange(location: 0, length: 5))
+        for state in [PronunciationState.idle, .preparing, .failed(.interrupted)] {
+            XCTAssertNil(SpeechHighlight(state: state, target: owner.target, text: owner.text, range: nil))
+        }
+    }
+
+    func testPassageHighlightDistinguishesWholePassageFromOneOfTwoIdenticalExcerpts() throws {
+        let scope = UUID()
+        let passage = ReadingPassage(paragraphs: [["Bonjour"], ["Bonjour"]], separator: "\n\n")
+        let excerpt = PronunciationTarget(scope: scope, excerpt: 1)
+        let one = try XCTUnwrap(SpeechHighlight(state: .speaking, target: excerpt, text: "Bonjour", range: nil))
+        XCTAssertNil(one.range(in: passage, excerpt: 0, scope: scope))
+        XCTAssertEqual(one.range(in: passage, excerpt: 1, scope: scope), NSRange(location: 0, length: 7))
+        let whole = PronunciationTarget(scope: scope)
+        let timed = SpeechHighlight(state: .speaking, target: whole, text: passage.plain, range: NSRange(location: 9, length: 4))
+        XCTAssertNil(timed?.range(in: passage, excerpt: 0, scope: scope))
+        XCTAssertEqual(timed?.range(in: passage, excerpt: 1, scope: scope), NSRange(location: 0, length: 4))
+        let untimed = SpeechHighlight(state: .speaking, target: whole, text: passage.plain, range: nil)
+        XCTAssertEqual(untimed?.range(in: passage, excerpt: 0, scope: scope), NSRange(location: 0, length: 7))
+        XCTAssertEqual(untimed?.range(in: passage, excerpt: 1, scope: scope), NSRange(location: 0, length: 7))
+    }
+
     @MainActor func testPackagedPolicyPrefersThomasAndNeverFallsBackToExcludedVoices() {
         let driver = PickerDevice()
         let thomas = FrenchVoice(id: "thomas", name: "Thomas (Enhanced)", language: "fr-FR", quality: .enhanced)

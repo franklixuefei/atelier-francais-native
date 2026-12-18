@@ -234,6 +234,24 @@ final class BundledCourseTests: XCTestCase {
         }
     }
 
+    @MainActor func testLearnMoreConfirmsWordsOnTheLastLessonWithoutOfferingAnExtraDeck() throws {
+        try withProfile { directory, defaults in
+            let store = StudyStore(directory: directory, defaults: defaults)
+            let initial = try XCTUnwrap(store.plan)
+            let path = try XCTUnwrap(store.availablePaths.first { $0.id == initial.pathID })
+            let last = try XCTUnwrap(path.lessons.last)
+            XCTAssertTrue(store.start(path: path, at: last, today: true))
+            XCTAssertEqual(try store.saveGoals(vocabulary: 1, conjugation: nil), .today)
+            let assignment = try XCTUnwrap(store.assignment)
+            let plan = try XCTUnwrap(store.plan)
+            XCTAssertEqual(plan.lesson.id, last)
+            XCTAssertGreaterThan(plan.remainingWords.count, 0)
+            XCTAssertEqual(store.learnMoreToday(in: assignment), plan.remainingWords.count)
+            XCTAssertEqual(store.assignment, assignment)
+            XCTAssertNil(store.laterWordPractice(in: assignment)?.next)
+        }
+    }
+
     @MainActor func testLaterPracticeStaysLocalAtGoal100AndDoesNotCrossProfiles() throws {
         try withProfile { directory, defaults in
             let store = StudyStore(directory: directory, defaults: defaults)

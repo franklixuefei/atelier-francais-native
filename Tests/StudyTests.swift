@@ -313,4 +313,27 @@ final class StudyTests: XCTestCase {
             XCTAssertFalse(lesson.text.plain.contains("[["))
         }
     }
+
+    func testBundledVerbTranslationsCoverEachPersonAndLegacyVerbsStillDecode() throws {
+        var course = try Curriculum.load()
+        XCTAssertEqual(course.verbs.count, 34)
+        XCTAssertEqual(course.verbs.compactMap(\.presentTranslations).flatMap { $0 }.count, 204)
+        let faire = try XCTUnwrap(course.verbs.first { $0.infinitive == "faire" })
+        XCTAssertEqual(faire.spoken(1), "tu fais")
+        XCTAssertEqual(faire.presentTranslation(1)?.en, "You do / You make")
+        XCTAssertEqual(faire.presentTranslation(1)?.zh, "你做／你制作")
+        XCTAssertEqual(faire.spoken(2), "il fait")
+        XCTAssertEqual(faire.presentTranslation(2)?.en, "He does / He makes")
+
+        var legacyJSON = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(faire)) as? [String: Any])
+        legacyJSON.removeValue(forKey: "presentTranslations")
+        let legacy = try JSONDecoder().decode(Verb.self, from: JSONSerialization.data(withJSONObject: legacyJSON))
+        XCTAssertEqual(legacy.spoken(2), faire.spoken(2))
+        XCTAssertNil(legacy.presentTranslation(2))
+        course.verbs[0] = legacy
+        XCTAssertNoThrow(try course.validate())
+        XCTAssertThrowsError(try course.validate(requirePresentTranslations: true))
+        course.verbs[0].presentTranslations = [Translation(en: "Incomplete", zh: "不完整")]
+        XCTAssertThrowsError(try course.validate())
+    }
 }

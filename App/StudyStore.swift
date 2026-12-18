@@ -306,9 +306,12 @@ final class StudyStore: ObservableObject {
         state.entries[destination] = Entry(key: destination, stamp: entry.stamp, value: entry.value)
     }
 
-    func learnMoreToday(in assignment: StudyAssignment) {
-        guard isCurrent(assignment), plan?.remainingWords.isEmpty == false else { return }
-        set(PlanMarker.moreWords.key(prefix, assignment.planID), true)
+    @discardableResult
+    func learnMoreToday(in assignment: StudyAssignment) -> Int? {
+        guard isCurrent(assignment), let before = plan, !before.remainingWords.isEmpty,
+              set(PlanMarker.moreWords.key(prefix, assignment.planID), true),
+              isCurrent(assignment), let after = plan, after.words.count > before.words.count else { return nil }
+        return after.words.count - before.words.count
     }
 
     private func loadLaterWordReviews() throws -> [LaterWordPractice.Key: Set<String>] {
@@ -1332,6 +1335,25 @@ final class StudyStore: ObservableObject {
         guard isCurrent(context), let plan else { return nil }
         let current: String? = read(verbCursorKey(context), fallback: nil)
         return plan.prompts.first { $0.id == current } ?? plan.prompts.first { verbAnswer($0) == nil } ?? plan.prompts.last
+    }
+
+    struct VerbReview {
+        let anchor: VerbPrompt
+        let prompt: VerbPrompt
+        let previous: VerbPrompt?
+        let next: VerbPrompt?
+    }
+
+    func verbReview(in context: StudyAssignment, anchor: VerbPrompt? = nil, inspecting: VerbPrompt? = nil) -> VerbReview? {
+        guard let current = verbPracticePrompt(in: context), let prompts = plan?.prompts,
+              let index = prompts.firstIndex(of: current) else { return nil }
+        let answered = Set(prompts.filter { verbAnswer($0) != nil })
+        let browsable = answered.count == prompts.count ? prompts : prompts[..<index].filter(answered.contains) + [current]
+        let selection = anchor == current ? inspecting ?? current : current
+        guard let position = browsable.firstIndex(of: selection) ?? browsable.firstIndex(of: current) else { return nil }
+        return VerbReview(anchor: current, prompt: browsable[position],
+                          previous: position > 0 ? browsable[position - 1] : nil,
+                          next: browsable.indices.contains(position + 1) ? browsable[position + 1] : nil)
     }
 
     func nextVerbPracticePrompt(after prompt: VerbPrompt, in context: StudyAssignment) -> VerbPrompt? {
