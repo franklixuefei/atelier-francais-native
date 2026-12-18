@@ -121,7 +121,6 @@ final class EarlierShareFlow: ObservableObject {
         operation = id
         self.reviewOwner = reviewOwner
         isBusy = true
-        message = nil
         let task = Task {
             defer {
                 if self.operation == id {
@@ -158,6 +157,7 @@ final class EarlierShareFlow: ObservableObject {
             let view = Selection(id: UUID(), rows: rows, unavailable: offer.unavailableKeys.count)
             let keys = Dictionary(uniqueKeysWithValues: zip(rows.map(\.id), offer.changes.map(\.after.key)))
             self.draft = Draft(view: view, predecessor: checked, record: record, context: context, keys: keys)
+            self.message = nil
             self.stage = .select(view)
         }
     }

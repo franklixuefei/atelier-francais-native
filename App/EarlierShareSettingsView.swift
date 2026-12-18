@@ -116,16 +116,23 @@ struct EarlierShareSettingsView: View {
 
     var body: some View {
         Group {
-            if flow.isBusy {
-                ProgressView(store.t("Checking earlier study work…", "正在检查较早的学习记录…"))
-            } else if flow.reviewOwner == nil || flow.reviewOwner == reviewOwner {
+            if flow.reviewOwner == nil || flow.reviewOwner == reviewOwner {
                 switch flow.stage {
                 case .idle: start
                 case .select(let selection): picker(selection)
                 case .review(let review): confirmation(review)
                 }
+            } else {
+                start
             }
-            if let message = flow.message {
+            if case .idle = flow.stage {
+                let noWork = store.t("There is no earlier shared-course work to review.", "没有可查看的较早共享课程记录。")
+                ZStack(alignment: .leading) {
+                    Text(noWork).hidden().accessibilityHidden(true)
+                    Text(flow.message ?? store.t("Review earlier changes before sharing.", "分享前请查看较早的更改。"))
+                }
+                .font(.footnote).foregroundStyle(.secondary)
+            } else if let message = flow.message {
                 Text(message).font(.footnote)
             }
         }
@@ -144,23 +151,35 @@ struct EarlierShareSettingsView: View {
 
     @ViewBuilder private var start: some View {
         if store.earlierShareEvidence.exists {
-            if let pending = account.earlierSharePendingControl {
-                Button(store.t("Check previous Share", "检查上一次分享")) { account.recoverEarlierShare(pending) }
-                Button(store.t("Stop checking this Share", "停止检查此次分享")) {
+            let pending = account.earlierSharePendingControl
+            Button {
+                if let pending { account.recoverEarlierShare(pending) }
+            } label: {
+                SettingsActivityLabel(store.t("Check previous Share", "检查上一次分享"), activity: activity)
+            }
+            .disabled(pending == nil)
+            .accessibilityValue(activity ?? "")
+            Button(store.t("Stop checking this Share", "停止检查此次分享")) {
+                if let pending {
                     dismissing = pending
                     showDismissal = true
                 }
-            } else {
-                Text(store.t("The previous Share cannot be checked right now. Earlier work stays on this device.",
-                             "当前无法检查上一次分享，较早的学习记录仍保留在此设备。")).font(.footnote)
             }
+            .disabled(pending == nil)
         } else {
-            Button(store.t("Review earlier work to share", "查看可分享的较早记录")) {
+            Button {
                 choices = []
                 if let live = account.earlierShareAuthority() { flow.review(live, settingsReviewOwner: reviewOwner) }
+            } label: {
+                SettingsActivityLabel(store.t("Review earlier work to share", "查看可分享的较早记录"), activity: activity)
             }
             .disabled(!account.earlierShareAvailable)
+            .accessibilityValue(activity ?? "")
         }
+    }
+
+    private var activity: String? {
+        flow.isBusy ? store.t("Checking earlier study work", "正在检查较早的学习记录") : nil
     }
 
     @ViewBuilder private func picker(_ selection: EarlierShareFlow.Selection) -> some View {
@@ -170,18 +189,23 @@ struct EarlierShareSettingsView: View {
             Toggle(isOn: Binding(get: { choices.contains(row.id) }, set: { selected in
                 if selected { choices.insert(row.id) } else { choices.remove(row.id) }
             })) { rowLabel(row) }
+                .disabled(flow.isBusy)
         }
         if selection.unavailable > 0 {
             Text(store.t("\(selection.unavailable) other earlier changes cannot be shared as part of this review.",
                          "另有 \(selection.unavailable) 项较早更改无法在此次查看中分享。")).font(.footnote)
         }
-        Button(store.t("Review selected changes", "查看已选更改")) {
+        Button {
             if let live = account.earlierShareAuthority() {
                 flow.reviewSelection(choices, draftID: selection.id, live: live)
             }
+        } label: {
+            SettingsActivityLabel(store.t("Review selected changes", "查看已选更改"), activity: activity)
         }
         .disabled(choices.isEmpty || !account.earlierShareAvailable)
+        .accessibilityValue(activity ?? "")
         Button(store.t("Cancel", "取消")) { flow.cancel(selection.id) }
+            .disabled(flow.isBusy)
     }
 
     @ViewBuilder private func confirmation(_ review: EarlierShareFlow.Review) -> some View {
@@ -200,7 +224,9 @@ struct EarlierShareSettingsView: View {
         }
         .disabled(review.rows.isEmpty || !account.earlierShareAvailable)
         Button(store.t("Back to selection", "返回选择")) { flow.back(review.id) }
+            .disabled(flow.isBusy)
         Button(store.t("Cancel", "取消")) { flow.cancel(review.id) }
+            .disabled(flow.isBusy)
     }
 
     private func rowLabel(_ row: EarlierShareRow) -> some View {

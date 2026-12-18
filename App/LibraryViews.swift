@@ -97,16 +97,18 @@ private struct CourseDownloadsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 12)
                 Button { refreshID += 1 } label: {
-                    Text(store.t("Refresh list", "刷新列表"))
+                    let activity = refreshing ? store.t("Checking for courses", "正在检查课程") : nil
+                    SettingsActivityLabel(store.t("Refresh list", "刷新列表"), activity: activity)
                         .courseBrowserRowTarget()
                 }
                 .disabled(refreshing || requested != nil)
+                .accessibilityValue(refreshing ? store.t("Checking for courses", "正在检查课程") : "")
                 #if !os(macOS)
                 refreshStatus
                 #endif
             }
             #if os(macOS)
-            if refreshing || refreshNotice != nil {
+            if refreshNotice != nil {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         refreshStatus
@@ -129,11 +131,15 @@ private struct CourseDownloadsView: View {
                                 .accessibilityElement(children: .combine)
                         } else {
                             Button { requested = entry } label: {
-                                packRow(title: title, status: requested?.id == entry.id
-                                    ? store.t("Downloading…", "正在下载…") : nil)
-                                    .courseBrowserRowTarget()
+                                HStack {
+                                    packRow(title: title, status: nil)
+                                    Spacer()
+                                    DelayedActivityIndicator(active: requested?.id == entry.id)
+                                }
+                                .courseBrowserRowTarget()
                             }
                             .disabled(requested != nil)
+                            .accessibilityValue(requested?.id == entry.id ? store.t("Downloading", "正在下载") : "")
                         }
                     }
                     if catalog.packs.isEmpty { Text(store.t("No courses are available to download.", "没有可下载的课程。")) }
@@ -159,9 +165,7 @@ private struct CourseDownloadsView: View {
     }
 
     @ViewBuilder private var refreshStatus: some View {
-        if refreshing {
-            Text(store.t("Checking for courses…", "正在检查课程…")).foregroundStyle(.secondary)
-        } else if let refreshNotice {
+        if let refreshNotice {
             Text(refreshNotice)
                 #if os(macOS)
                 .fontWeight(.semibold)

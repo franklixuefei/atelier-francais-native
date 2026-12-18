@@ -2358,6 +2358,152 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(source.theme, "dark")
     }
 
+    @MainActor func testPreviousProgressFromBuildFiveFilesPersistsOfflineWithoutRejoiningTheDeletedProfile() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let device = "atelier-reopen-\(UUID().uuidString)"
+        var (source, sender) = try f.install(named: device)
+        source.set("pref/theme", "light")
+        await f.optIn(source, sender)
+        let oldScope = source.scope
+        let oldPlan = try XCTUnwrap(source.plan)
+        let word = try XCTUnwrap(oldPlan.words.first)
+        source.review(word)
+        await sender.sync()
+        let oldResume = try XCTUnwrap(source.resume)
+        let directory = source.syncRelaunchDirectory
+        let original = directory.appendingPathComponent(StudyStore.digest(oldScope) + ".json")
+        let base = directory.appendingPathComponent("base-" + StudyStore.digest(oldScope) + ".json")
+        let originalBytes = try Data(contentsOf: original), baseBytes = try Data(contentsOf: base)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("EarlierStudyCopies").path))
+
+        await sender.reviewLearnerRecord(forRemoval: true)?.value
+        await sender.confirmLearnerAction(try XCTUnwrap(sender.learnerAction))?.value
+        await sender.setEnabled(true, from: sender.syncPreferenceControl)?.value
+        await sender.confirmLearnerAction(try XCTUnwrap(sender.learnerAction))?.value
+        XCTAssertTrue(sender.enabled)
+        let newScope = source.scope
+        XCTAssertNotEqual(newScope, oldScope)
+        source.set("pref/theme", "dark")
+        source.review(try XCTUnwrap(source.plan?.words.last))
+        await sender.sync()
+        let newRecord = await f.transport.record
+        XCTAssertFalse(sender.canReviewPreviousProgress, "Opening a copy requires a separate Turn Off action.")
+        await sender.setEnabled(false, from: sender.syncPreferenceControl)?.value
+        let cloudCounts = await f.transport.lifecycleCounts()
+        let owner = UUID()
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let review, let rows) = sender.previousProgressState(in: owner) else {
+            return XCTFail("No local review: \(String(describing: sender.previousProgressState(in: owner)))")
+        }
+        let choice = try XCTUnwrap(rows.first { $0.id == StudyStore.digest(oldScope) })
+        XCTAssertEqual(choice.lesson, oldPlan.lesson.title)
+        XCTAssertEqual(choice.wordReviews, 1)
+        XCTAssertFalse(choice.hasOfflineCopy)
+        let usingWrongWindow = await sender.openPreviousProgress(choice, from: review, in: UUID())
+        XCTAssertFalse(usingWrongWindow)
+        XCTAssertEqual(source.scope, newScope)
+        let opened = await sender.openPreviousProgress(choice, from: review, in: owner)
+        XCTAssertTrue(opened)
+        XCTAssertTrue(source.isPreviousProgressCopy)
+        XCTAssertFalse(sender.enabled)
+        XCTAssertTrue(source.isReviewed(word))
+        XCTAssertEqual(source.resume, oldResume)
+        let secondWord = try XCTUnwrap(oldPlan.words.dropFirst().first)
+        source.review(secondWord)
+        source.set("pref/rate", 1.5)
+        XCTAssertEqual(try Data(contentsOf: original), originalBytes)
+        XCTAssertEqual(try Data(contentsOf: base), baseBytes)
+
+        (source, sender) = try f.install(named: device)
+        await sender.attach(source)
+        XCTAssertEqual(source.scope, "guest")
+        XCTAssertEqual(source.theme, "light")
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let reopenedReview, let reopenedRows) = sender.previousProgressState(in: owner) else {
+            return XCTFail("Cold start should allow a fresh, explicit review")
+        }
+        XCTAssertTrue(reopenedRows.contains { $0.id == StudyStore.digest(newScope) })
+        let reopened = try XCTUnwrap(reopenedRows.first { $0.id == choice.id && $0.hasOfflineCopy })
+        let oldReviewCannotOpen = await sender.openPreviousProgress(reopened, from: review, in: owner)
+        XCTAssertFalse(oldReviewCannotOpen)
+        let reopenedCopy = await sender.openPreviousProgress(reopened, from: reopenedReview, in: owner)
+        XCTAssertTrue(reopenedCopy)
+        XCTAssertTrue(source.isReviewed(secondWord))
+        XCTAssertEqual(source.rate, 1.5)
+        let countsAfterOffline = await f.transport.lifecycleCounts()
+        XCTAssertEqual(countsAfterOffline, cloudCounts, "Only account checks, never cloud study reads or writes.")
+        await discoverAndJoin(sender)
+        XCTAssertEqual(source.scope, newScope)
+        XCTAssertEqual(source.theme, "dark")
+        XCTAssertNotEqual(source.rate, 1.5)
+        let afterJoin = await f.transport.record
+        XCTAssertEqual(afterJoin, newRecord, "Rejoining cannot publish any edits from the offline copy.")
+    }
+
+    @MainActor func testPreviousProgressRejectsForeignAccountMissingOrCorruptFilesAndClosedReview() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let (source, sender) = try f.install()
+        await f.optIn(source, sender)
+        source.review(try XCTUnwrap(source.plan?.words.first))
+        await sender.sync()
+        let oldScope = source.scope
+        await sender.setEnabled(false, from: sender.syncPreferenceControl)?.value
+        try source.activate("guest")
+        let owner = UUID()
+        let directory = source.syncRelaunchDirectory
+        let original = directory.appendingPathComponent(StudyStore.digest(oldScope) + ".json")
+        let verifiedOriginal = try Data(contentsOf: original)
+        let cloudCounts = await f.transport.lifecycleCounts()
+
+        await f.transport.setICloud(.available(accountID: "different-account"))
+        await sender.reviewPreviousProgress(in: owner)
+        XCTAssertEqual(sender.previousProgressState(in: owner), .cannotVerify)
+        sender.cancelPreviousProgress(in: owner)
+        await sender.refresh()
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(_, let foreignRows) = sender.previousProgressState(in: owner) else {
+            return XCTFail("A different verified account should see an empty list")
+        }
+        XCTAssertTrue(foreignRows.isEmpty)
+        sender.cancelPreviousProgress(in: owner)
+
+        await f.transport.setICloud(.available(accountID: "test-icloud"))
+        await sender.refresh()
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let cancelled, let choices) = sender.previousProgressState(in: owner) else {
+            return XCTFail("Matching verified account should see local progress")
+        }
+        let choice = try XCTUnwrap(choices.first)
+        sender.settingsReviewDidClose(owner)
+        let closed = await sender.openPreviousProgress(choice, from: cancelled, in: owner)
+        XCTAssertFalse(closed)
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let review, let rows) = sender.previousProgressState(in: owner) else {
+            return XCTFail("Expected another review with the same on-disk files")
+        }
+        let selected = try XCTUnwrap(rows.first)
+        try FileManager.default.removeItem(at: original)
+        let openedMissing = await sender.openPreviousProgress(selected, from: review, in: owner)
+        XCTAssertFalse(openedMissing)
+        XCTAssertEqual(sender.previousProgressState(in: owner), .changed)
+        XCTAssertEqual(source.scope, "guest")
+        sender.cancelPreviousProgress(in: owner)
+        try Data("not a study profile".utf8).write(to: original)
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(_, let corruptRows) = sender.previousProgressState(in: owner) else {
+            return XCTFail("An invalid file should not appear as a selectable copy")
+        }
+        XCTAssertTrue(corruptRows.isEmpty)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.appendingPathComponent("EarlierStudyCopies").path))
+        try verifiedOriginal.write(to: original, options: .atomic)
+        let after = await f.transport.lifecycleCounts()
+        XCTAssertEqual(after, cloudCounts)
+    }
+
     @MainActor func testReviewedRemovalCancelOrStaleWindowCannotSendAndFinalConfirmSendsOnce() async throws {
         let f = AppleCourseFixture()
         defer { f.cleanup() }

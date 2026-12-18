@@ -52,6 +52,7 @@ final class AccountController: ObservableObject {
     @Published private(set) var ready = false
     @Published private var pendingSyncOptIn: SyncPreferenceControl?
     @Published private var learnerOffer: LearnerOffer?
+    @Published private var previousProgressReview: PreviousProgressReview?
     private var pendingSyncSetup: (id: UUID, action: LearnerActionControl.Action?)?
     private var pendingRemovalReviewOwner: UUID?
     @Published private var resetOffer: ResetOffer?
@@ -144,7 +145,14 @@ final class AccountController: ObservableObject {
             store?.syncing == true || relaunchStatus == .saving
     }
 
-    private var hasICloudReview: Bool { learnerOffer != nil || resetOffer != nil || hasEarlierShareReview }
+    var isCheckingOrSyncing: Bool { hasICloudOperation }
+    var inlineLearnerCheck: SyncPreferenceControl? {
+        pendingSyncSetup == nil ? pendingSyncOptIn : nil
+    }
+
+    private var hasICloudReview: Bool {
+        learnerOffer != nil || resetOffer != nil || hasEarlierShareReview || previousProgressReview != nil
+    }
 
     private var canStartICloudReview: Bool {
         store != nil && !hasICloudOperation && !hasICloudReview && !relaunchStatus.blocksSetup
@@ -533,6 +541,7 @@ final class AccountController: ObservableObject {
     }
 
     func settingsReviewDidClose(_ owner: UUID) {
+        cancelPreviousProgress(in: owner)
         // Only read-only reviews belong to Settings; confirmed actions and recovery retain their own lifetime.
         if pendingRemovalReviewOwner == owner, let request = pendingSyncOptIn {
             cancelSyncOptIn(request.decision)
@@ -579,6 +588,7 @@ final class AccountController: ObservableObject {
 
     @discardableResult
     private func revokeSyncDecision(message: String? = nil) -> Task<Void, Never>? {
+        previousProgressReview = nil
         discardPendingOptIn()
         cancelResetAction()
         earlierShare.invalidate()
@@ -866,7 +876,7 @@ final class AccountController: ObservableObject {
                                     "已从 iCloud 记录移除学习数据。版本记录和离线副本仍会保留。")
     }
 
-    static func profileID(scopeID: String, key: String, version: String, generation: String) -> String {
+    nonisolated static func profileID(scopeID: String, key: String, version: String, generation: String) -> String {
         "icloud-member-v1/" + StudyStore.digest([scopeID, key, version, generation].joined(separator: "/"))
     }
 
@@ -1082,7 +1092,8 @@ final class AccountController: ObservableObject {
 
     private func syncOnApplicationActivation() async {
         guard let store, accountChecksInFlight == 0, !store.syncing, pendingSyncOptIn == nil, learnerOffer == nil,
-              !checkingStudyReset, resetOffer == nil, !earlierShare.isBusy, case .idle = earlierShare.stage else { return }
+              !checkingStudyReset, resetOffer == nil, previousProgressReview == nil,
+              !earlierShare.isBusy, case .idle = earlierShare.stage else { return }
         // Ordinary sync checks the current account without superseding consent or an explicit action.
         if !ready || relaunchStatus == .waiting {
             await checkAccounts()
@@ -1103,6 +1114,7 @@ final class AccountController: ObservableObject {
     }
     func refresh(reconnecting expectedScope: CloudScope? = nil) async {
         guard configured, store != nil, !earlierShare.isBusy, relaunchStatus != .checking else { return }
+        previousProgressReview = nil
         discardPendingOptIn()
         cancelResetAction()
         earlierShare.invalidate()
@@ -1113,7 +1125,6 @@ final class AccountController: ObservableObject {
         guard canCheckICloudFromSettings else { return }
         discardPendingOptIn()
         cancelResetAction()
-        earlierShare.invalidate()
         await checkAccounts(fromSettings: true)
     }
 
@@ -1214,9 +1225,11 @@ final class AccountController: ObservableObject {
                     return
                 }
                 if relaunchStatus.blocksSetup { return }
-                store.syncMessage = canSync(scope)
-                    ? store.t("iCloud verified · syncing…", "iCloud 已验证，正在同步…")
-                    : store.t("Sync is off. Set up iCloud sync to get started.", "同步已关闭。可在设置中开启 iCloud 同步。")
+                if !canSync(scope) {
+                    store.syncMessage = store.isPreviousProgressCopy
+                        ? store.t("Earlier progress is open as a local copy. Sync is off.", "已打开较早进度的本地副本，同步保持关闭。")
+                        : store.t("Sync is off. Set up iCloud sync to get started.", "同步已关闭。可在设置中开启 iCloud 同步。")
+                }
                 if current, canSync(scope) { await sync() }
             } else if let previousScope, current, enabled,
                       isRetryableConnectivityFailure(CloudFailure.iCloudUnavailable(state.iCloud), since: reconnectAtStart) {
@@ -1720,6 +1733,115 @@ final class AccountController: ObservableObject {
 }
 
 extension AccountController {
+    enum PreviousProgressState: Equatable {
+        case checking
+        case choices(UUID, [StudyStore.PreviousProgress])
+        case opening
+        case cannotVerify
+        case finishRecovery
+        case changed
+    }
+
+    private struct PreviousProgressReview {
+        let id = UUID()
+        let owner: UUID
+        let scope: CloudScope
+        let boundary: SyncBoundary
+        var state: PreviousProgressState = .checking
+    }
+
+    var canReviewPreviousProgress: Bool {
+        configured && ready && cloudScope != nil && client != nil && !enabled &&
+            !hasUnresolvedSavedChoice && canStartICloudReview
+    }
+
+    func previousProgressState(in owner: UUID) -> PreviousProgressState? {
+        guard let review = previousProgressReview, review.owner == owner, let store,
+              previousProgressIsCurrent(review, store: store) else { return nil }
+        return review.state
+    }
+
+    private func previousProgressIsCurrent(_ review: PreviousProgressReview, store: StudyStore) -> Bool {
+        !Task.isCancelled && previousProgressReview?.id == review.id && !enabled && ready &&
+            !hasUnresolvedSavedChoice && !hasICloudOperation && learnerOffer == nil && resetOffer == nil &&
+            !hasEarlierShareReview && cloudScope == review.scope && syncBoundary(for: store) == review.boundary
+    }
+
+    func reviewPreviousProgress(in owner: UUID) async {
+        guard !Task.isCancelled, canReviewPreviousProgress, let client, let cloudScope, let store else { return }
+        let review = PreviousProgressReview(owner: owner, scope: cloudScope, boundary: syncBoundary(for: store))
+        previousProgressReview = review
+        do {
+            await membershipChange?.value
+            guard previousProgressIsCurrent(review, store: store) else { return }
+            let checked = try await client.verifyCurrent(scope: review.scope)
+            guard previousProgressIsCurrent(review, store: store) else { return }
+            guard try store.canLeaveForPreviousProgress(accountScope: review.scope.id) else {
+                previousProgressReview?.state = .finishRecovery
+                return
+            }
+            let (curriculum, apple) = try appleCatalog(for: store)
+            let choices = try await store.reviewPreviousProgress(accountScope: review.scope.id, curriculum: curriculum, apple: apple)
+            guard previousProgressIsCurrent(review, store: store) else { return }
+            let rechecked = try await client.verifyCurrent(scope: review.scope)
+            guard previousProgressIsCurrent(review, store: store), checked == rechecked else { return }
+            guard try store.canLeaveForPreviousProgress(accountScope: review.scope.id) else {
+                previousProgressReview?.state = .finishRecovery
+                return
+            }
+            previousProgressReview?.state = .choices(review.id, choices)
+        } catch {
+            guard previousProgressIsCurrent(review, store: store) else { return }
+            previousProgressReview?.state = .cannotVerify
+        }
+    }
+
+    func cancelPreviousProgress(in owner: UUID) {
+        if previousProgressReview?.owner == owner { previousProgressReview = nil }
+    }
+
+    func openPreviousProgress(_ choice: StudyStore.PreviousProgress, from reviewID: UUID, in owner: UUID) async -> Bool {
+        guard let review = previousProgressReview, review.id == reviewID, review.owner == owner, let store, let client,
+              previousProgressIsCurrent(review, store: store), case .choices(_, let choices) = review.state,
+              choices.contains(choice) else { return false }
+        previousProgressReview?.state = .opening
+        do {
+            _ = try await client.verifyCurrent(scope: review.scope)
+        } catch {
+            if previousProgressIsCurrent(review, store: store) { previousProgressReview?.state = .cannotVerify }
+            return false
+        }
+        guard previousProgressIsCurrent(review, store: store) else { return false }
+        do {
+            guard try store.canLeaveForPreviousProgress(accountScope: review.scope.id) else {
+                previousProgressReview?.state = .finishRecovery
+                return false
+            }
+            let (curriculum, apple) = try appleCatalog(for: store)
+            try store.openPreviousProgress(choice, accountScope: review.scope.id, curriculum: curriculum, apple: apple)
+            displayedAccountScopeID = review.scope.id
+            previousProgressReview = nil
+            store.syncMessage = store.t("Earlier progress is open as a local copy. Sync is off.",
+                                        "已打开较早进度的本地副本，同步保持关闭。")
+            return true
+        } catch {
+            previousProgressReview?.state = .changed
+            return false
+        }
+    }
+
+    func returnFromPreviousProgressToGuest() {
+        guard !enabled, !hasUnresolvedSavedChoice, canStartICloudReview, let store else { return }
+        do {
+            try store.returnFromPreviousProgressToGuest()
+            displayedAccountScopeID = nil
+            store.syncMessage = store.t("Guest study is open. Sync is off.", "已打开访客学习，同步保持关闭。")
+        } catch {
+            store.error = store.t("Guest study couldn’t be opened. Your current progress stays open.",
+                                  "无法打开访客学习。当前学习进度保持打开。")
+        }
+    }
+
     enum ReviewedDestructiveAction: Equatable {
         case reset(ProgressResetControl)
         case remove(LearnerActionControl)
@@ -2295,22 +2417,9 @@ struct AccountSettingsView: View {
                 }
                 Text(store.t("Checking for sync or removal may read the existing iCloud study record. Checking alone does not enable sync or merge progress.",
                              "检查同步或删除选项时，可能会读取现有的 iCloud 学习记录。仅检查不会开启同步或合并进度。")).font(.footnote)
-                switch account.syncSettingsPresentation {
-                case .verifying(let cancelID):
-                    ProgressView(account.relaunchStatus == .withdrawing
-                                 ? store.t("Removing saved sync choice…", "正在移除已保存的同步选择…")
-                                 : store.t("Checking iCloud…", "正在检查 iCloud…"))
-                        .accessibilityIdentifier("sync.opt-in.verifying")
-                    Button(store.t("Cancel", "取消")) {
-                        account.cancelSyncOptIn(cancelID)
-                    }
-                    .accessibilityIdentifier("sync.opt-in.cancel")
-                    if account.enabled {
-                        Button(store.t("Turn off sync", "关闭同步")) {
-                            account.setEnabled(false, from: account.syncPreferenceControl)
-                        }
-                    }
-                case .preference(let isOn, let isAvailable, let control):
+                let isOn = account.enabled
+                let control = account.syncPreferenceControl
+                let isAvailable = if case .preference(_, let available, _) = account.syncSettingsPresentation { available } else { false }
                     if isOn {
                         Toggle(store.t("Sync with iCloud", "与 iCloud 同步"), isOn: Binding(get: { isOn }, set: { value in
                             account.setEnabled(value, from: control)
@@ -2345,17 +2454,20 @@ struct AccountSettingsView: View {
                     }
                     if account.relaunchStatus != .checking && account.relaunchStatus != .withdrawing &&
                         account.relaunchStatus != .withdrawalFailed {
-                        if account.checkingAccounts && !account.ready {
-                            ProgressView(store.t("Checking iCloud…", "正在检查 iCloud…"))
-                        } else if !account.ready || account.relaunchStatus == .waiting || account.relaunchStatus == .guestChanged {
-                            Button(store.t("Check iCloud", "检查 iCloud")) { Task { await account.checkICloudFromSettings() } }
-                                .disabled(!account.canCheckICloudFromSettings)
-                        } else {
-                            Button(store.t("Sync now", "立即同步")) { Task { await account.checkICloudFromSettings() } }
-                                .disabled(!isOn || !account.canCheckICloudFromSettings)
+                        let activity = if store.syncing {
+                            store.t("Syncing with iCloud", "正在与 iCloud 同步")
+                        } else if account.checkingAccounts {
+                            store.t("Checking iCloud", "正在检查 iCloud")
+                        } else { nil as String? }
+                        Button {
+                            Task { await account.checkICloudFromSettings() }
+                        } label: {
+                            SettingsActivityLabel(isOn ? store.t("Sync now", "立即同步") : store.t("Check iCloud", "检查 iCloud"),
+                                                  activity: activity)
                         }
+                        .disabled(!account.canCheckICloudFromSettings)
+                        .accessibilityValue(activity ?? "")
                     }
-                    if store.syncing { ProgressView() }
                     Text(store.syncMessage).font(.footnote)
                     if account.relaunchStatus == .saving {
                         ProgressView(store.t("Saving this device’s sync choice…", "正在保存本设备的同步选择…"))
@@ -2370,17 +2482,35 @@ struct AccountSettingsView: View {
                             learnerConfirmation(control)
                         }
                     } else {
-                        Button(store.t("Review iCloud record removal", "查看 iCloud 记录删除选项")) {
-                            account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: reviewOwner)
-                        }
-                        .disabled(!account.canReviewRemoval)
-                        if !account.canReviewRemoval, let reason = account.iCloudActionFeedback, !account.hasUnresolvedSavedChoice {
+                        removalReview
+                        if !account.canReviewRemoval, !account.isCheckingOrSyncing,
+                           let reason = account.iCloudActionFeedback, !account.hasUnresolvedSavedChoice {
                             Text(reason).font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                }
-
             }
+        }
+    }
+
+    private var removalReview: some View {
+        let pending = account.inlineLearnerCheck
+        let activity = pending == nil ? nil : store.t("Checking iCloud record", "正在检查 iCloud 记录")
+        return HStack {
+            Button {
+                account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: reviewOwner)
+            } label: {
+                SettingsActivityLabel(store.t("Review iCloud record removal", "查看 iCloud 记录删除选项"), activity: activity)
+            }
+            .disabled(!account.canReviewRemoval)
+            .accessibilityValue(activity ?? "")
+            Button(store.t("Cancel", "取消")) {
+                if let pending { account.cancelSyncOptIn(pending.decision) }
+            }
+            .buttonStyle(.borderless)
+            .accessibilityIdentifier("sync.opt-in.cancel")
+            .opacity(pending == nil ? 0 : 1)
+            .accessibilityHidden(pending == nil)
+            .disabled(pending == nil)
         }
     }
 

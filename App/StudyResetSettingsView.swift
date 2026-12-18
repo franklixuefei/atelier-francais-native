@@ -60,19 +60,21 @@ struct StudyResetSettingsView: View {
                            : store.t("This reset can’t continue right now. Wait for the current check; you can also turn off sync in Settings.",
                                      "当前无法继续重置。请等待当前检查完成；也可在设置中关闭同步。"))
                 }
-            } else if account.checkingStudyReset {
-                ProgressView(store.t("Checking iCloud progress…", "正在检查 iCloud 进度…"))
-            } else if account.hasUnresolvedSavedChoice {
-                if let reason = account.iCloudActionFeedback { status(reason) }
-            } else if account.enabled {
-                Button(store.t("Review synced progress reset", "查看同步进度重置")) {
+            } else if account.checkingStudyReset || (account.enabled && !account.hasUnresolvedSavedChoice) {
+                let activity = account.checkingStudyReset ? store.t("Checking iCloud progress", "正在检查 iCloud 进度") : nil
+                Button {
                     account.reviewSharedReset(settingsReviewOwner: reviewOwner)
+                } label: {
+                    SettingsActivityLabel(store.t("Review synced progress reset", "查看同步进度重置"), activity: activity)
                 }
                 .disabled(!account.canReviewSharedReset)
-                if !account.canReviewSharedReset {
+                .accessibilityValue(activity ?? "")
+                if !account.canReviewSharedReset, !account.isCheckingOrSyncing, !account.checkingStudyReset {
                     status(account.iCloudActionFeedback ?? store.t("Check iCloud before reviewing a progress reset.",
                                                                     "请先检查 iCloud，再查看进度重置。"))
                 }
+            } else if account.hasUnresolvedSavedChoice {
+                if let reason = account.iCloudActionFeedback { status(reason) }
             } else {
                 Button(store.t("Reset study progress on this device", "仅在此设备重置学习进度"), role: .destructive) {
                     guard account.canResetStudyLocally else { return }
@@ -109,6 +111,43 @@ struct StudyResetSettingsView: View {
 
     private func status(_ message: String) -> some View {
         Text(message).font(.footnote).foregroundStyle(.secondary)
+    }
+}
+
+struct SettingsActivityLabel: View {
+    let title: String
+    let activity: String?
+
+    init(_ title: String, activity: String?) {
+        self.title = title
+        self.activity = activity
+    }
+
+    var body: some View {
+        HStack {
+            Text(title)
+            Spacer(minLength: 8)
+            DelayedActivityIndicator(active: activity != nil)
+        }
+    }
+}
+
+struct DelayedActivityIndicator: View {
+    let active: Bool
+    @State private var showsProgress = false
+
+    var body: some View {
+        Color.clear
+            .frame(width: 20, height: 20)
+            .overlay {
+                if active && showsProgress { ProgressView().controlSize(.small) }
+            }
+            .accessibilityHidden(true)
+            .task(id: active) {
+                showsProgress = false
+                guard active, (try? await Task.sleep(for: .milliseconds(220))) != nil, !Task.isCancelled else { return }
+                showsProgress = true
+            }
     }
 }
 

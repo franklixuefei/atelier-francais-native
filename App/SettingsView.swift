@@ -154,6 +154,10 @@ struct SettingsView: View {
                     archivedBackup = nil
                     exporting = true
                 }
+                ReadableStudyExportButton()
+                Text(store.t("Readable JSON is for viewing, not restoring. It covers the open profile’s current study progress and includes checked answers. It isn’t encrypted; share it carefully. The study backup keeps its original format.",
+                             "可读 JSON 用于查看，不能恢复数据。它包含当前档案的学习进度及已检查的答案。文件未加密，请谨慎分享。学习备份仍使用原有格式。"))
+                    .font(.footnote).foregroundStyle(.secondary)
                 if store.hasLocalResetArchive {
                     Button(store.t("Export latest archived local study", "导出最近存档的本地学习记录")) {
                         do {
@@ -164,6 +168,7 @@ struct SettingsView: View {
                     }
                 }
                 StudyResetSettingsView(reviewOwner: reviewOwner)
+                if account.configured { PreviousProgressSettingsView(reviewOwner: reviewOwner) }
             }
             Section(store.t("Native-port limits", "原生版本限制")) {
                 Text(store.t("New text-only JSON packs are supported. ZIP/audio imports, course revision replacement, browser-state migration and erase-all-data are not implemented. Companion JSON uses the native schema, not the web export schema.",
@@ -663,6 +668,9 @@ struct SettingsView: View {
         @EnvironmentObject private var store: StudyStore
         @Environment(FrenchPronunciation.self) private var speech
         @State private var refresh: (result: FrenchPronunciation.VoiceRefreshResult, voices: [FrenchVoice])?
+        @State private var refreshRequest: UUID?
+        @State private var refreshing = false
+        @State private var acknowledged = false
 
         var body: some View {
             Picker(store.t("Installed voice", "已安装语音"), selection: Binding(get: {
@@ -694,17 +702,78 @@ struct SettingsView: View {
                     downloadInstructions
                 }
             }
-            Button(store.t("Refresh installed voices", "刷新已安装语音")) {
-                let result = speech.refreshVoices()
-                refresh = (result, speech.availableVoices)
-                AccessibilityNotification.Announcement(refreshMessage(result)).post()
-            }
-            if let refresh, refresh.voices == speech.availableVoices {
-                Text(refreshMessage(refresh.result))
-                    .font(.footnote).foregroundStyle(.secondary)
+            refreshButton
+            ZStack(alignment: .leading) {
+                Text(refreshMessage(.unchanged)).hidden().accessibilityHidden(true)
+                Text(refreshMessage(.noneInstalled)).hidden().accessibilityHidden(true)
+                Text(refreshMessage(.updated(count: speech.availableVoices.count))).hidden().accessibilityHidden(true)
+                Text(refresh.flatMap { $0.voices == speech.availableVoices ? refreshMessage($0.result) : nil }
+                     ?? store.t("Check for changes to installed French voices.", "检查已安装的法语语音有无变化。"))
                     .accessibilityIdentifier("voices.refresh-result")
             }
+            .font(.footnote).foregroundStyle(.secondary)
+            .task(id: refreshRequest) {
+                guard let request = refreshRequest, refreshing else { return }
+                await Task.yield()
+                guard !Task.isCancelled, refreshRequest == request else { return }
+                let result = speech.refreshVoices()
+                refresh = (result, speech.availableVoices)
+                refreshing = false
+                acknowledged = true
+                AccessibilityNotification.Announcement(refreshMessage(result)).post()
+                do {
+                    try await Task.sleep(for: .milliseconds(500))
+                    if refreshRequest == request { acknowledged = false }
+                } catch is CancellationError {
+                    return
+                } catch {
+                    acknowledged = false
+                }
+            }
+            .onDisappear {
+                refreshRequest = nil
+                refreshing = false
+                acknowledged = false
+            }
         }
+
+        private var refreshButton: some View {
+            Button {
+                guard !refreshing else { return }
+                acknowledged = false
+                refreshing = true
+                refreshRequest = UUID()
+            } label: {
+                HStack {
+                    Text(store.t("Refresh installed voices", "刷新已安装语音"))
+                    Spacer(minLength: 8)
+                    Image(systemName: acknowledged ? "checkmark.circle.fill" : "arrow.clockwise")
+                        .frame(width: 24).accessibilityHidden(true)
+                }
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
+                .contentShape(Rectangle())
+            }
+            #if os(iOS)
+            .buttonStyle(VoiceRefreshRowStyle(acknowledged: acknowledged))
+            #endif
+            .accessibilityIdentifier("voices.refresh")
+            .accessibilityValue(refreshing ? store.t("Checking installed voices", "正在检查已安装语音") : "")
+        }
+
+        #if os(iOS)
+        private struct VoiceRefreshRowStyle: ButtonStyle {
+            let acknowledged: Bool
+
+            func makeBody(configuration: Configuration) -> some View {
+                configuration.label
+                    .foregroundStyle(.tint)
+                    .background(.tint.opacity(configuration.isPressed ? 0.18 : acknowledged ? 0.10 : 0),
+                                in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        #endif
 
         private func refreshMessage(_ result: FrenchPronunciation.VoiceRefreshResult) -> String {
             switch result {

@@ -37,11 +37,18 @@ enum CourseRecordPayload {
 
     static func checked(_ record: VersionedRecord, membership: LearnerSyncMembership,
                         curriculum: Curriculum, apple: CloudProjection.AppleCatalog) throws -> Checked {
-        guard membership.covers(record), record.revision.key == "learner" else { throw CloudFailure.revisionMismatch }
+        guard membership.covers(record) else { throw CloudFailure.revisionMismatch }
+        let (replica, seal) = try checkedPayload(record, curriculum: curriculum, apple: apple)
+        return Checked(replica: replica, epoch: try replica.get("progress/epoch") ?? "initial", record: record, seal: seal)
+    }
+
+    static func checkedPayload(_ record: VersionedRecord, curriculum: Curriculum,
+                               apple: CloudProjection.AppleCatalog, local: Replica = Replica()) throws -> (Replica, Data?) {
+        guard record.revision.key == "learner" else { throw CloudFailure.revisionMismatch }
         guard record.schemaVersion == CloudProjection.appleCourseSchema else { throw CloudFailure.malformedRecord }
         let (replica, seal) = try decoded(record.payload, allowReceipt: true)
-        _ = try CloudProjection.receive(replica, curriculum: curriculum, local: Replica(), schemaVersion: record.schemaVersion, apple: apple)
-        return Checked(replica: replica, epoch: try replica.get("progress/epoch") ?? "initial", record: record, seal: seal)
+        _ = try CloudProjection.receive(replica, curriculum: curriculum, local: local, schemaVersion: record.schemaVersion, apple: apple)
+        return (replica, seal)
     }
 
     static func encodeOrdinaryUpdate(_ replica: Replica, against checked: Checked, membership: LearnerSyncMembership,

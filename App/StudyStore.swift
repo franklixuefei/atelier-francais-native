@@ -1,6 +1,7 @@
 import Combine
 import CryptoKit
 import Foundation
+import AtelierCloud
 import AtelierSpeech
 
 @MainActor
@@ -19,7 +20,13 @@ final class StudyStore: ObservableObject {
     @Published private var laterPracticeReadError: Error?
     @Published private(set) var recentSearches: [String] = []
     @Published private(set) var recentSearchesUnavailable = false
-    private(set) var generation = UUID()
+    private var readableExportFence = ReadableStudyExport.ProfileFence()
+    private(set) var generation = UUID() {
+        didSet {
+            readableExportFence.invalidate()
+            readableExportFence = ReadableStudyExport.ProfileFence()
+        }
+    }
     private(set) var editGeneration = UUID()
     private var writable = false
     let device: String
@@ -41,6 +48,15 @@ final class StudyStore: ObservableObject {
         var copy = snapshot
         copy.entries.removeValue(forKey: Self.relaunchProfileKey)
         return copy
+    }
+
+    func readableStudyExport(expectedGeneration: UUID) throws -> ReadableStudyExport {
+        guard expectedGeneration == generation else { throw CancellationError() }
+        guard writable, let curriculum else { throw StoreError.unwritable }
+        let appleCourseProfile = try replica.get(Self.appleCourseProfileKey, as: Bool.self)
+        return ReadableStudyExport(replica: replica, legacyPaths: curriculum.paths,
+            officialPaths: bundledCourses?.paths ?? [], verbs: curriculum.verbs, officialPathKey: Self.officialPathKey,
+            usesAppleCourseRecord: scope != "guest" && appleCourseProfile == true, exportedAt: now(), fence: readableExportFence)
     }
 
     func markSyncRelaunchProfile() throws -> UUID {
@@ -97,6 +113,191 @@ final class StudyStore: ObservableObject {
         try activate(id, initialOfficialPath: nil, existingReplica: verified.replica)
     }
 
+    struct PreviousProgress: Identifiable, Equatable, Sendable {
+        let id: String
+        let date: String
+        let lesson: String
+        let path: Translation?
+        let wordReviews: Int
+        let hasOfflineCopy: Bool
+        fileprivate let files: [String?]
+    }
+
+    nonisolated private static let offlineScopePrefix = "icloud-local-copy-v1/"
+    var isPreviousProgressCopy: Bool { scope.hasPrefix(Self.offlineScopePrefix) }
+
+    nonisolated private static func offlineRoot(in directory: URL) -> URL {
+        directory.appendingPathComponent("EarlierStudyCopies", isDirectory: true)
+    }
+
+    nonisolated private static func offlineFolder(_ scope: String, in directory: URL) -> URL {
+        offlineRoot(in: directory).appendingPathComponent(digest(scope), isDirectory: true)
+    }
+
+    nonisolated private static func profileFile(_ scope: String, in directory: URL) -> URL {
+        if scope.hasPrefix(offlineScopePrefix) { return offlineFolder(scope, in: directory).appendingPathComponent("study.json") }
+        return directory.appendingPathComponent("\(digest(scope)).json")
+    }
+
+    nonisolated private static func practiceFile(_ scope: String, in directory: URL) -> URL {
+        if scope.hasPrefix(offlineScopePrefix) { return offlineFolder(scope, in: directory).appendingPathComponent("word-practice.json") }
+        return directory.appendingPathComponent("\(digest(scope))-word-practice.json")
+    }
+
+    func canLeaveForPreviousProgress(accountScope: String) throws -> Bool {
+        guard try loadLifecycleJournal(accountScope: accountScope) == nil else { return false }
+        guard scope.hasPrefix("icloud-member-v1/") else { return true }
+        return try loadStudyResetState() == StudyResetState() && earlierShareEvidence.load() == nil
+    }
+
+    func reviewPreviousProgress(accountScope: String, curriculum: Curriculum, apple: CloudProjection.AppleCatalog) async throws -> [PreviousProgress] {
+        let directory = directory, current = scope
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.previousProgressFiles(in: directory, accountScope: accountScope, excluding: current,
+                                           curriculum: curriculum, apple: apple)
+        }.value
+    }
+
+    nonisolated private static func previousProgressFiles(in directory: URL, accountScope: String, excluding current: String,
+                                                          curriculum: Curriculum, apple: CloudProjection.AppleCatalog) throws -> [PreviousProgress] {
+        let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        return urls.compactMap { url -> PreviousProgress? in
+            let name = url.lastPathComponent
+            guard name.hasPrefix("base-"), url.pathExtension == "json",
+                  name.count == 74 else { return nil }
+            let id = String(name.dropFirst(5).dropLast(5))
+            guard id.allSatisfy("0123456789abcdef".contains) else { return nil }
+            do {
+                let source = try previousProgressSource(id, in: directory, accountScope: accountScope, curriculum: curriculum, apple: apple)
+                guard source.original != current, offlineScopePrefix + id != current else { return nil }
+                return source.choice
+            } catch {
+                // Individual files may be unverified, private to another account, or damaged. Never list them.
+                return nil
+            }
+        }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+
+    private struct PreviousProgressSource {
+        let choice: PreviousProgress
+        let original: String
+        let snapshot: Replica
+        let practice: Data?
+    }
+
+    nonisolated private static func previousFileBytes(_ url: URL) throws -> Data? {
+        do {
+            let details = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard details.isRegularFile == true, details.isSymbolicLink == false,
+                  let size = details.fileSize, size > 0, size <= 32 * 1_024 * 1_024 else { throw ContentError.invalid }
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+    }
+
+    nonisolated private static func previousProgressSource(_ id: String, in directory: URL, accountScope: String,
+                                                           curriculum: Curriculum, apple: CloudProjection.AppleCatalog) throws -> PreviousProgressSource {
+        guard try readLifecycleJournal(at: lifecycleJournalURL(accountScope: accountScope, in: directory)) == nil,
+              let baseBytes = try previousFileBytes(directory.appendingPathComponent("base-\(id).json"))
+        else { throw ContentError.invalid }
+        let record = try JSONDecoder().decode(SyncBase.self, from: baseBytes).record()
+        guard record.revision.scopeID == accountScope, record.revision.key == "learner", record.revision.identity != nil,
+              record.hasBoundLearnerVersion, let version = record.recordVersion, let generation = record.generation
+        else { throw ContentError.invalid }
+        let original = AccountController.profileID(scopeID: accountScope, key: record.revision.key, version: version, generation: generation)
+        guard digest(original) == id, let bytes = try previousFileBytes(profileFile(original, in: directory)),
+              try StudyResetStateFile(url: directory.appendingPathComponent("reset-\(id).json")).load() == StudyResetState()
+        else { throw ContentError.invalid }
+        let local = try JSONDecoder().decode(Replica.self, from: bytes)
+        try validate(local)
+        let epoch = try StudyResetPolicy.epoch(in: local)
+        guard local.entries[transitionBaseKey] == nil, local.entries[localResetKey] == nil,
+              try EarlierShareEvidenceFile(root: directory, name: digest(original + "/" + epoch)).load() == nil
+        else { throw ContentError.invalid }
+        let (acknowledged, _) = try CourseRecordPayload.checkedPayload(record, curriculum: curriculum, apple: apple, local: local)
+        let active = "study/\(epoch)/"
+        let hold = try appleRejoinHold(in: local, scope: original, epoch: epoch)
+        let acknowledgedPlans = acknowledged.entries.filter { $0.key.hasPrefix(active + "plan/") }.mapValues(\.stamp)
+        // A matching plan stamp must come from the verified base or from this exact profile's enrollment hold.
+        guard try StudyResetPolicy.epoch(in: acknowledged) == epoch,
+              local.entries.contains(where: { key, entry in
+                  key.hasPrefix(active + "plan/") && entry.value != nil &&
+                      (acknowledgedPlans[key] == entry.stamp || hold?.stamps[key] == entry.stamp)
+              }) else { throw ContentError.invalid }
+
+        let copy = offlineScopePrefix + id
+        let copyBytes = try previousFileBytes(profileFile(copy, in: directory))
+        if copyBytes == nil, FileManager.default.fileExists(atPath: offlineFolder(copy, in: directory).path) {
+            throw ContentError.invalid
+        }
+        var snapshot = try copyBytes.map { try JSONDecoder().decode(Replica.self, from: $0) } ?? local
+        try validate(snapshot)
+        let displayPrefix = "study/\(try StudyResetPolicy.epoch(in: snapshot))"
+        snapshot.entries = snapshot.entries.filter { key, _ in
+            !key.hasPrefix("apple-sync/") && (!key.hasPrefix("study/") || key.hasPrefix(displayPrefix + "/"))
+        }
+        let plans: [DayPlan] = try snapshot.entries.keys.filter { $0.hasPrefix(displayPrefix + "/plan/") }.compactMap { key in
+            guard let plan: DayPlan = try snapshot.get(key), key == "\(displayPrefix)/plan/\(plan.id)",
+                  try snapshot.get(PlanMarker.retired.key(displayPrefix, plan.id), as: Bool.self) != true else { return nil }
+            return plan
+        }
+        guard let plan = plans.max(by: { ($0.date, $0.id) < ($1.date, $1.id) }) else { throw ContentError.invalid }
+        let path = try apple.paths[plan.pathID] ?? snapshot.get("course/path/\(plan.pathID)", as: LearningPath.self)
+        let wordReviews = try plan.words.filter {
+            try snapshot.get("\(displayPrefix)/work/\(plan.id)/vocab/\($0.id)", as: Bool.self) == true
+        }.count
+        let practice = try previousFileBytes(practiceFile(copyBytes == nil ? original : copy, in: directory))
+        if let practice { _ = try JSONDecoder().decode([LaterWordPractice.Key: Set<String>].self, from: practice) }
+        return PreviousProgressSource(choice: .init(id: id, date: plan.date, lesson: plan.lesson.title, path: path?.label,
+                                                    wordReviews: wordReviews, hasOfflineCopy: copyBytes != nil,
+                                                    files: [baseBytes, bytes, copyBytes, practice].map { $0.map(digest) }),
+                                      original: original, snapshot: snapshot, practice: practice)
+    }
+
+    func openPreviousProgress(_ choice: PreviousProgress, accountScope: String, curriculum: Curriculum,
+                              apple: CloudProjection.AppleCatalog) throws {
+        let latest = try Self.previousProgressSource(choice.id, in: directory, accountScope: accountScope,
+                                                     curriculum: curriculum, apple: apple)
+        let target = Self.offlineScopePrefix + choice.id
+        guard latest.choice == choice, latest.original != scope, target != scope else { throw StoreError.accountChanged }
+        if !choice.hasOfflineCopy {
+            let root = Self.offlineRoot(in: directory)
+            let manager = FileManager.default
+            try manager.createDirectory(at: root, withIntermediateDirectories: true)
+            let staging = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+            do {
+                try JSONEncoder().encode(latest.snapshot).write(to: staging.appendingPathComponent("study.json"), options: .atomic)
+                if let practice = latest.practice { try practice.write(to: staging.appendingPathComponent("word-practice.json"), options: .atomic) }
+                try manager.moveItem(at: staging, to: Self.offlineFolder(target, in: directory))
+            } catch {
+                if manager.fileExists(atPath: staging.path) { try manager.removeItem(at: staging) }
+                throw error
+            }
+        }
+        showPreviousLocalProfile(target, snapshot: latest.snapshot)
+    }
+
+    func returnFromPreviousProgressToGuest() throws {
+        guard isPreviousProgressCopy, let bytes = try Self.previousFileBytes(Self.profileFile("guest", in: directory))
+        else { throw ContentError.invalid }
+        let guest = try JSONDecoder().decode(Replica.self, from: bytes)
+        try Self.validate(guest)
+        showPreviousLocalProfile("guest", snapshot: guest)
+    }
+
+    private func showPreviousLocalProfile(_ id: String, snapshot: Replica) {
+        generation = UUID()
+        onProfileChange()
+        error = nil
+        installLocalProfile(id, snapshot: snapshot)
+        writable = true
+        do { try ensureDay() }
+        catch {
+            self.error = t("The local profile is open, but today’s lesson could not be prepared.",
+                           "本地档案已打开，但无法准备今天的课程。")
+        }
+    }
+
     init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          onProfileChange: @escaping @MainActor () -> Void = {}) {
         self.defaults = defaults
@@ -135,10 +336,13 @@ final class StudyStore: ObservableObject {
     }
 
     nonisolated static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        digest(Data(value.utf8))
     }
-    private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
-    private var laterPracticeFile: URL { directory.appendingPathComponent("\(Self.digest(scope))-word-practice.json") }
+    nonisolated private static func digest(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+    private var file: URL { Self.profileFile(scope, in: directory) }
+    private var laterPracticeFile: URL { Self.practiceFile(scope, in: directory) }
     private var searchHistoryDirectory: URL { directory.appendingPathComponent("LocalSearchHistory", isDirectory: true) }
     private var searchHistoryFile: URL { searchHistoryDirectory.appendingPathComponent("\(Self.digest(scope)).json") }
     private static let searchHistoryLimit = 20
@@ -154,6 +358,30 @@ final class StudyStore: ObservableObject {
     @discardableResult
     private func activate(_ newScope: String, initialOfficialPath: String?, initialEpoch: Entry? = nil,
                           existingReplica: Replica? = nil) throws -> Entry? {
+        installLocalProfile(newScope, snapshot: Replica())
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let existing = existingReplica != nil || FileManager.default.fileExists(atPath: file.path)
+        if let existingReplica {
+            replica = existingReplica
+        } else if existing {
+            let snapshot = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
+            try Self.validate(snapshot)
+            replica = snapshot
+        }
+        writable = true
+        if !existing, let initialEpoch {
+            guard newScope != "guest", initialEpoch.key == "progress/epoch", let bytes = initialEpoch.value,
+                  let id = try? JSONDecoder().decode(String.self, from: bytes), UUID(uuidString: id)?.uuidString == id else {
+                writable = false
+                throw ContentError.invalid
+            }
+            try commit { $0.merge(initialEpoch) }
+        }
+        try ensureDay(initialOfficialPath: existing ? nil : initialOfficialPath)
+        return existing ? nil : initialEpoch
+    }
+
+    private func installLocalProfile(_ newScope: String, snapshot: Replica) {
         writable = false
         plan = nil
         replica = Replica()
@@ -167,25 +395,7 @@ final class StudyStore: ObservableObject {
         do { recentSearches = try loadSearchHistory() }
         catch { recentSearchesUnavailable = true }
         localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let existing = existingReplica != nil || FileManager.default.fileExists(atPath: file.path)
-        if let existingReplica {
-            replica = existingReplica
-        } else if existing {
-            replica = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
-            try Self.validate(replica)
-        }
-        writable = true
-        if !existing, let initialEpoch {
-            guard newScope != "guest", initialEpoch.key == "progress/epoch", let bytes = initialEpoch.value,
-                  let id = try? JSONDecoder().decode(String.self, from: bytes), UUID(uuidString: id)?.uuidString == id else {
-                writable = false
-                throw ContentError.invalid
-            }
-            try commit { $0.merge(initialEpoch) }
-        }
-        try ensureDay(initialOfficialPath: existing ? nil : initialOfficialPath)
-        return existing ? nil : initialEpoch
+        replica = snapshot
     }
     nonisolated private static func validate(_ replica: Replica) throws {
         guard replica.entries.allSatisfy({ $0.key == $0.value.key && $0.value.stamp.counter >= 0 && $0.value.stamp.millis >= 0 && $0.key.utf8.count < 4096 }) else {
