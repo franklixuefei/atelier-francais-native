@@ -229,7 +229,7 @@ struct ChooseNextLessonLink: View {
     }
 }
 
-private struct NextLessonPicker: View {
+struct NextLessonPicker: View {
     @EnvironmentObject private var store: StudyStore
 
     var body: some View {
@@ -249,6 +249,34 @@ private struct NextLessonPicker: View {
             }
         }
         .navigationTitle(store.t("Choose next lesson", "选择下节课"))
+    }
+}
+
+struct StudyPathPicker: View {
+    @EnvironmentObject private var store: StudyStore
+
+    var body: some View {
+        List {
+            ForEach(store.availablePaths) { path in
+                studyLink { PathView(path: path) } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if store.plan?.pathID == path.id {
+                            Label(store.pathLabel(path), systemImage: "checkmark.circle")
+                            Text(store.t("Active today", "今日正在使用"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        } else {
+                            Text(store.pathLabel(path))
+                        }
+                        if store.pathID == path.id, store.plan?.pathID != path.id {
+                            Text(store.t("Default study path", "默认学习路径"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .navigationTitle(store.t("Choose study path", "选择学习路径"))
     }
 }
 #endif

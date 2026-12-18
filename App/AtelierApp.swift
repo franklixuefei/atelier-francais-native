@@ -956,7 +956,11 @@ private struct TodayView: View {
     @Environment(\.colorScheme) private var colorScheme
     #endif
     #if os(iOS)
-    @State private var choosingTodayPlan = false
+    @State private var lessonDestination: LessonDestination?
+
+    private enum LessonDestination: Hashable {
+        case nextLesson, studyPath, switchToday
+    }
     #endif
 
     init(legacyActivityServices: LegacyTodayActivityServices?) {
@@ -969,20 +973,19 @@ private struct TodayView: View {
             VStack(alignment: .leading, spacing: 32) {
             if let plan = store.plan {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text(plan.lesson.title).font(.largeTitle.weight(.semibold)).accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("today.lesson")
+                    #if os(iOS)
+                    HStack(alignment: .top, spacing: 8) {
+                        lessonTitle(plan)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        lessonMenu
+                    }
+                    #else
+                    lessonTitle(plan)
+                    #endif
                     Text((store.availablePaths.first { $0.id == plan.pathID }?.label.text(store.language) ?? "") + " · " + plan.lesson.level)
                         .font(.subheadline).foregroundStyle(.secondary)
                     Text(plan.lesson.topic.text(store.language)).foregroundStyle(.secondary)
-                    #if os(iOS)
-                    ChooseNextLessonLink().padding(.top, 2)
-                    if store.todayAlternatives.count > 1 {
-                        DisclosureGroup(store.t("Switch today’s lesson", "切换今日课程"), isExpanded: $choosingTodayPlan) {
-                            todayChoices(insideDisclosure: true)
-                        }
-                        .accessibilityIdentifier("today.switch-lesson")
-                    }
-                    #endif
                 }
                 let columns = geometry.size.width >= minimumStudyColumnsWidth && !typeSize.isAccessibilitySize
                 let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 40))
@@ -996,10 +999,10 @@ private struct TodayView: View {
                     LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
                 }
                 todayChoices()
-                #endif
                 if !store.hasWork && store.dayPlans.allSatisfy({ $0.date == plan.date }) {
                     studyLink(store.t("Choose a starting path", "选择起始学习路径"), presentation: .inline) { LessonsView() }
                 }
+                #endif
             } else if store.todayAlternatives.count > 1 {
                 #if os(iOS)
                 ChooseNextLessonLink()
@@ -1015,8 +1018,13 @@ private struct TodayView: View {
                     studyLink(store.t("Browse learning paths", "浏览学习路径"), presentation: .inline) { LessonsView() }
                 }
             }
+            #if os(macOS)
             Divider()
+            #endif
             VStack(alignment: .leading, spacing: 16) {
+                #if os(iOS)
+                Divider()
+                #endif
                 Text(store.t("Extra practice", "额外练习")).font(.headline)
                 Text(store.t("Browse resources or practise outside today's plan.", "浏览学习资料，或进行今日计划之外的练习。"))
                     .font(.subheadline).foregroundStyle(.secondary)
@@ -1038,7 +1046,54 @@ private struct TodayView: View {
           }
         }
         .navigationTitle(store.t("Today", "今日学习"))
+        #if os(iOS)
+        .navigationDestination(item: $lessonDestination) { destination in
+            lessonPage(destination).pushedStudyToolbar()
+        }
+        #endif
     }
+
+    private func lessonTitle(_ plan: DayPlan) -> some View {
+        Text(plan.lesson.title).font(.largeTitle.weight(.semibold))
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityIdentifier("today.lesson")
+    }
+
+    #if os(iOS)
+    private var lessonMenu: some View {
+        Menu {
+            Button { lessonDestination = .nextLesson } label: {
+                Label(store.t("Choose next lesson", "选择下节课"), systemImage: "calendar")
+            }
+            Button { lessonDestination = .studyPath } label: {
+                Label(store.t("Choose study path", "选择学习路径"), systemImage: "map")
+            }
+            if store.todayAlternatives.count > 1 {
+                Button { lessonDestination = .switchToday } label: {
+                    Label(store.t("Switch today’s lesson", "切换今日课程"), systemImage: "arrow.left.arrow.right")
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+                .font(.title2)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .menuIndicator(.hidden)
+        .accessibilityLabel(store.t("More lesson actions", "更多课程操作"))
+        .accessibilityHint(store.t("Choose a study path or lesson.", "选择学习路径或课程。"))
+        .accessibilityIdentifier("today.lesson-more")
+    }
+
+    @ViewBuilder private func lessonPage(_ destination: LessonDestination) -> some View {
+        switch destination {
+        case .nextLesson: NextLessonPicker()
+        case .studyPath: StudyPathPicker()
+        case .switchToday: TodayPlanPicker()
+        }
+    }
+    #endif
+
     private var minimumStudyColumnsWidth: CGFloat {
         #if os(iOS)
         if #available(iOS 27.1, *) { return 660 }
@@ -1046,14 +1101,12 @@ private struct TodayView: View {
         return 760
     }
 
-    @ViewBuilder private func todayChoices(insideDisclosure: Bool = false) -> some View {
+    @ViewBuilder private func todayChoices() -> some View {
         let alternatives = store.todayAlternatives
         if alternatives.count > 1 {
             VStack(alignment: .leading, spacing: 12) {
-                if !insideDisclosure {
-                    Text(store.t("Choose a plan for Today", "选择今日计划"))
-                        .font(.headline).accessibilityAddTraits(.isHeader)
-                }
+                Text(store.t("Choose a plan for Today", "选择今日计划"))
+                    .font(.headline).accessibilityAddTraits(.isHeader)
                 Text(store.t("Each plan keeps its own progress. Choose the one to continue.",
                              "每个计划独立保留进度。请选择要继续的计划。")).font(.footnote)
                 ForEach(alternatives) { other in
@@ -1061,24 +1114,16 @@ private struct TodayView: View {
                     let progress = store.todayChoiceProgress(other)
                     Button {
                         store.selectTodayPlan(choice)
-                        #if os(iOS)
-                        if store.plan?.id == other.id { choosingTodayPlan = false }
-                        #endif
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            if insideDisclosure && store.plan?.id == other.id {
-                                Label(other.lesson.title, systemImage: "checkmark.circle")
-                            } else {
-                                Text(other.lesson.title)
-                            }
+                            Text(other.lesson.title)
                             Text(verbatim: progress).font(.footnote)
-                                .foregroundStyle(insideDisclosure ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.secondary))
+                                .foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .accessibilityLabel(Text(verbatim: other.lesson.title))
                     .accessibilityValue(Text(verbatim: progress))
-                    .accessibilityAddTraits(insideDisclosure && store.plan?.id == other.id ? .isSelected : [])
                 }
             }
         }
@@ -1173,7 +1218,11 @@ private struct TodayView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(next ? store.t("Next activity in today's plan", "今日计划的下一项") : "")
+                #if os(iOS)
+                if activity != Activity.allCases.last { Divider() }
+                #else
                 Divider()
+                #endif
             }
         }
     }
@@ -1218,6 +1267,55 @@ private struct TodayView: View {
         return (index + 1, store.verbAnswer(prompt) != nil)
     }
 }
+
+#if os(iOS)
+private struct TodayPlanPicker: View {
+    @EnvironmentObject private var store: StudyStore
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(store.todayAlternatives) { plan in
+                    let choice = store.todayChoice(for: plan)
+                    let progress = store.todayChoiceProgress(plan)
+                    if store.plan?.id == plan.id {
+                        planLabel(plan, progress: progress, selected: true)
+                            .accessibilityElement(children: .combine)
+                            .accessibilityAddTraits(.isSelected)
+                    } else {
+                        Button {
+                            store.selectTodayPlan(choice)
+                            if store.plan?.id == plan.id { dismiss() }
+                        } label: {
+                            planLabel(plan, progress: progress, selected: false)
+                        }
+                    }
+                }
+            } footer: {
+                Text(store.t("Each plan keeps its own progress.", "每个计划独立保留进度。"))
+            }
+        }
+        .navigationTitle(store.t("Switch today’s lesson", "切换今日课程"))
+    }
+
+    private func planLabel(_ plan: DayPlan, progress: String, selected: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if selected {
+                Label(plan.lesson.title, systemImage: "checkmark.circle")
+            } else {
+                Text(plan.lesson.title)
+            }
+            if let path = store.availablePaths.first(where: { $0.id == plan.pathID }) {
+                Text(store.pathLabel(path)).font(.subheadline).foregroundStyle(Color(uiColor: .secondaryLabel))
+            }
+            Text(verbatim: progress).font(.footnote).foregroundStyle(Color(uiColor: .secondaryLabel))
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+}
+#endif
+
 @MainActor
 extension Activity {
     func planTitle(_ store: StudyStore) -> String {
