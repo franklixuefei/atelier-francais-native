@@ -278,6 +278,77 @@ final class BundledCourseTests: XCTestCase {
         }
     }
 
+    @MainActor func testExtraPracticeBrowsesCheckedCardsAndKeepsTheSameDayReviewAfterCompletion() throws {
+        try withProfile { directory, defaults in
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let store = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let path = try XCTUnwrap(store.availablePaths.first { $0.id == "original/a2" })
+            XCTAssertTrue(store.start(path: path, at: path.lessons[1], today: true))
+            XCTAssertEqual(try store.saveGoals(vocabulary: 100, conjugation: nil), .today)
+            let assignment = try XCTUnwrap(store.assignment)
+            let today = try XCTUnwrap(store.plan)
+            XCTAssertEqual(today.lesson.id, "original/a2-02")
+            XCTAssertEqual(today.vocabGoal, 100)
+            XCTAssertEqual(today.words.count, 9)
+            for word in today.words { XCTAssertTrue(store.review(word)) }
+            let before = store.replica.entries
+            let fresh = try XCTUnwrap(store.laterWordPractice(in: assignment))
+            XCTAssertEqual(fresh.cards.count, 10)
+            XCTAssertEqual(fresh.entry, .start)
+            XCTAssertNil(fresh.position()?.previous)
+            XCTAssertNil(fresh.position()?.next)
+            XCTAssertFalse(try XCTUnwrap(fresh.position()).reviewed)
+            XCTAssertEqual(fresh.position(reviewing: fresh.cards[8].word.id)?.card, fresh.cards[0])
+
+            for card in fresh.cards.prefix(6) { store.reviewLaterWord(card.word.id, in: assignment) }
+            let practice = try XCTUnwrap(store.laterWordPractice(in: assignment))
+            XCTAssertEqual(practice.entry, .resume)
+            XCTAssertEqual(practice.reviewedCount, 6)
+            let current = try XCTUnwrap(practice.position())
+            XCTAssertEqual(current.card.word.fr, "lumineux")
+            XCTAssertFalse(current.reviewed)
+            XCTAssertNil(current.next)
+            let previous = try XCTUnwrap(practice.position(reviewing: current.previous?.word.id))
+            XCTAssertEqual(previous.card.word.fr, "calme")
+            XCTAssertEqual(previous.number, 6)
+            XCTAssertTrue(previous.reviewed)
+            XCTAssertEqual(previous.next, current.card)
+            XCTAssertEqual(store.replica.entries, before, "Read-only navigation must not touch the replica")
+
+            let reopened = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let reopenedAssignment = try XCTUnwrap(reopened.assignment)
+            XCTAssertEqual(reopened.laterWordPractice(in: reopenedAssignment)?.position()?.card, current.card)
+            let reviewsFile = directory.appendingPathComponent("\(StudyStore.digest("guest"))-word-practice.json")
+            let saved = try Data(contentsOf: reviewsFile)
+            reopened.reviewLaterWord(previous.card.word.id, in: reopenedAssignment)
+            reopened.reviewLaterWord(fresh.cards[9].word.id, in: reopenedAssignment)
+            XCTAssertEqual(try Data(contentsOf: reviewsFile), saved, "Reviewing an earlier or not-yet-reachable card cannot write")
+            for card in fresh.cards.dropFirst(6) { reopened.reviewLaterWord(card.word.id, in: reopenedAssignment) }
+            let complete = try XCTUnwrap(reopened.laterWordPractice(in: reopenedAssignment))
+            XCTAssertEqual(complete.entry, .review)
+            XCTAssertEqual(complete.reviewedCount, 10)
+            XCTAssertEqual(complete.position()?.card, fresh.cards.first, "Re-enter a finished deck at its first card")
+            XCTAssertNil(complete.position()?.previous)
+            let last = try XCTUnwrap(complete.position(reviewing: fresh.cards.last?.word.id))
+            XCTAssertEqual(last.number, 10)
+            XCTAssertTrue(last.reviewed)
+            XCTAssertEqual(last.previous, fresh.cards[8])
+            XCTAssertNil(last.next)
+            XCTAssertEqual(reopened.replica.entries, before)
+            XCTAssertEqual(reopened.plan, today)
+            XCTAssertTrue(reopened.completed(.vocab))
+
+            let again = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let completedAssignment = try XCTUnwrap(again.assignment)
+            XCTAssertEqual(again.laterWordPractice(in: completedAssignment)?.position()?.card, fresh.cards.first)
+            XCTAssertEqual(again.laterWordPractice(in: completedAssignment)?.reviewedCount, 10)
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try again.ensureDay()
+            XCTAssertNil(again.laterWordPractice(in: completedAssignment))
+            XCTAssertNil(again.laterWordPractice(in: try XCTUnwrap(again.assignment))?.entry, "The final lesson has no later deck")
+        }
+    }
+
     @MainActor func testUnreadableExtraPracticeDoesNotLookEmptyOrOverwriteProgress() throws {
         try withProfile { directory, defaults in
             let store = StudyStore(directory: directory, defaults: defaults)

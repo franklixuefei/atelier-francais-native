@@ -104,8 +104,8 @@ struct SettingsView: View {
             } header: {
                 Text(store.t("Daily goals", "每日目标"))
             } footer: {
-                Text(store.t("New goals apply today if you haven’t started studying, otherwise on your next study day. Each lesson uses only its own words and forms.",
-                             "尚未开始学习时，目标今日生效；否则下个学习日生效。每课只分配该课已有的单词和动词变位。"))
+                Text(store.t("Changes apply today if you haven’t started studying, otherwise on your next study day.",
+                             "尚未开始学习时，新上限今日生效；否则下个学习日生效。"))
             }
 
             #if os(macOS)
@@ -369,23 +369,40 @@ struct SettingsView: View {
     #endif
 
     @ViewBuilder private var dailyGoalFields: some View {
-        goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
-        goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
+        goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily word maximum", "每日单词上限"))
+        goalField(.conjugation, draft: $conjugation, title: store.t("Daily verb form maximum", "每日动词变位上限"))
+        Text(store.t("These are upper limits, not quotas. Each day uses one lesson and assigns fewer words or verb forms if that lesson has fewer.",
+                     "这些数字是上限，不是必做数量。每天学习一课；如果该课的单词或动词变位不足上限，就会少分配一些。"))
+            .font(.footnote).foregroundStyle(.secondary)
         Button(saveGoalsTitle, action: saveGoals).disabled(!hasGoalDraft)
-        #if os(iOS)
         if let plan = store.plan {
-            let timing = if let target = store.nextDayTarget(for: .vocabulary, comparedTo: plan) {
-                store.t("\(plan.words.count) word cards assigned today. Goal of \(target) applies next study day.",
-                        "今日已分配 \(plan.words.count) 张单词卡。\(target) 张的目标从下个学习日生效。")
-            } else {
-                store.t("Today: \(plan.words.count) word cards assigned from this lesson.",
-                        "今日已从本课分配 \(plan.words.count) 张单词卡。")
+            let words = plan.words.count, forms = plan.prompts.count
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.t(words == 1 ? "Today: 1 word card assigned from this lesson."
+                             : "Today: \(words) word cards assigned from this lesson.",
+                             "今日已从本课分配 \(words) 张单词卡。"))
+                    .accessibilityIdentifier("settings.goals.assigned-today")
+                if let note = DailyGoal.vocabulary.assignmentLimitNote(in: plan, store: store) {
+                    Text(verbatim: note)
+                }
+                if let pending = DailyGoal.vocabulary.nextDayMaximumLabel(in: plan, store: store) {
+                    Text(verbatim: pending)
+                }
             }
-            Text(timing)
-                .font(.footnote).foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings.goals.assigned-today")
+            .font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.t(forms == 1 ? "Today: 1 verb form assigned from this lesson."
+                             : "Today: \(forms) verb forms assigned from this lesson.",
+                             "今日已从本课分配 \(forms) 个动词变位。"))
+                if let note = DailyGoal.conjugation.assignmentLimitNote(in: plan, store: store) {
+                    Text(verbatim: note)
+                }
+                if let pending = DailyGoal.conjugation.nextDayMaximumLabel(in: plan, store: store) {
+                    Text(verbatim: pending)
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
         }
-        #endif
         if let goalFeedback, !hasGoalDraft {
             Label(confirmation(for: goalFeedback), systemImage: goalFeedback.symbol)
                 .font(.footnote).foregroundStyle(.secondary)

@@ -1213,7 +1213,12 @@ private struct TodayView: View {
                             Text(activity.planTitle(store)).fontWeight(next ? .semibold : .regular)
                             Text(done ? activity.completionLabel(in: plan, store: store) : activity.progressLabel(in: plan, store: store))
                                 .font(.subheadline).foregroundStyle(.secondary)
-                            if let pending = activity.nextDayGoalLabel(in: plan, store: store) {
+                            if let maximum = activity.dailyGoal?.assignmentLimitNote(in: plan, store: store) {
+                                Text(verbatim: maximum)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            if let pending = activity.dailyGoal?.nextDayMaximumLabel(in: plan, store: store) {
                                 Text(verbatim: pending)
                                     .font(.footnote).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -1347,17 +1352,17 @@ extension Activity {
         case .vocab:
             let reviewed = plan.words.filter(store.isReviewed).count
             let assigned = plan.words.count
-            if assigned < plan.vocabGoal {
-                return store.t("\(reviewed) of \(assigned) words reviewed · goal \(plan.vocabGoal)",
-                               "已复习 \(reviewed) 个，共 \(assigned) 个单词 · 目标 \(plan.vocabGoal) 个")
+            if assigned != plan.vocabGoal {
+                return store.t("\(reviewed) of \(assigned) lesson words reviewed",
+                               "本课共 \(assigned) 个单词，已复习 \(reviewed) 个")
             }
             return store.t("\(reviewed) of \(assigned) words reviewed", "已复习 \(reviewed) 个，共 \(assigned) 个单词")
         case .verbs:
             let checked = plan.prompts.filter { store.verbAnswer($0) != nil }.count
             let assigned = plan.prompts.count
-            if assigned < plan.verbGoal {
-                return store.t("\(checked) of \(assigned) forms checked · goal \(plan.verbGoal)",
-                               "已检查 \(checked) 个，共 \(assigned) 个变位 · 目标 \(plan.verbGoal) 个")
+            if assigned != plan.verbGoal {
+                return store.t("\(checked) of \(assigned) lesson forms checked",
+                               "本课共 \(assigned) 个变位，已检查 \(checked) 个")
             }
             return store.t("\(checked) of \(assigned) forms checked", "已检查 \(checked) 个，共 \(assigned) 个变位")
         case .text, .reading:
@@ -1366,29 +1371,57 @@ extension Activity {
     }
     func completionLabel(in plan: DayPlan, store: StudyStore) -> String {
         switch self {
-        case .vocab where plan.words.count < plan.vocabGoal:
-            return store.t("Done · \(plan.words.count) of \(plan.vocabGoal) requested words assigned",
-                           "已完成 · 目标 \(plan.vocabGoal) 个单词，实际分配 \(plan.words.count) 个")
-        case .verbs where plan.prompts.count < plan.verbGoal:
-            return store.t("Done · \(plan.prompts.count) of \(plan.verbGoal) requested forms assigned",
-                           "已完成 · 目标 \(plan.verbGoal) 个变位，实际分配 \(plan.prompts.count) 个")
+        case .vocab where plan.words.count != plan.vocabGoal,
+             .verbs where plan.prompts.count != plan.verbGoal:
+            return progressLabel(in: plan, store: store)
         default:
             return store.t("Done", "已完成")
         }
     }
 
-    func nextDayGoalLabel(in plan: DayPlan, store: StudyStore) -> String? {
+    var dailyGoal: DailyGoal? {
         switch self {
-        case .vocab:
-            guard let target = store.nextDayTarget(for: .vocabulary, comparedTo: plan) else { return nil }
-            return store.t("\(plan.words.count) words assigned today · Next study day goal: \(target)",
-                           "今日分配 \(plan.words.count) 个单词 · 下个学习日目标 \(target) 个")
-        case .verbs:
-            guard let target = store.nextDayTarget(for: .conjugation, comparedTo: plan) else { return nil }
-            return store.t("\(plan.prompts.count) forms assigned today · Next study day goal: \(target)",
-                           "今日分配 \(plan.prompts.count) 个变位 · 下个学习日目标 \(target) 个")
-        case .text, .reading:
-            return nil
+        case .vocab: .vocabulary
+        case .verbs: .conjugation
+        case .text, .reading: nil
+        }
+    }
+}
+
+@MainActor
+extension DailyGoal {
+    func assignmentLimitNote(in plan: DayPlan, store: StudyStore) -> String? {
+        switch self {
+        case .vocabulary:
+            let count = plan.words.count, maximum = plan.vocabGoal
+            if count > maximum {
+                return store.t("Includes words you added. Today’s normal maximum is \(maximum).",
+                               "包含你额外添加的单词。今日常规上限为 \(maximum) 个。")
+            }
+            guard count < maximum else { return nil }
+            return store.t(count == 1
+                           ? "This lesson has 1 word. Today’s maximum is \(maximum)."
+                           : "This lesson has \(count) words. Today’s maximum is \(maximum).",
+                           "本课有 \(count) 个单词。今日上限为 \(maximum) 个。")
+        case .conjugation:
+            let count = plan.prompts.count, maximum = plan.verbGoal
+            guard count < maximum else { return nil }
+            return store.t(count == 1
+                           ? "This lesson has 1 verb form. Today’s maximum is \(maximum)."
+                           : "This lesson has \(count) verb forms. Today’s maximum is \(maximum).",
+                           "本课有 \(count) 个动词变位。今日上限为 \(maximum) 个。")
+        }
+    }
+
+    func nextDayMaximumLabel(in plan: DayPlan, store: StudyStore) -> String? {
+        guard let maximum = store.nextDayTarget(for: self, comparedTo: plan) else { return nil }
+        switch self {
+        case .vocabulary:
+            return store.t(maximum == 1 ? "Next study day: up to 1 word." : "Next study day: up to \(maximum) words.",
+                           "下个学习日：最多 \(maximum) 个单词。")
+        case .conjugation:
+            return store.t(maximum == 1 ? "Next study day: up to 1 verb form." : "Next study day: up to \(maximum) verb forms.",
+                           "下个学习日：最多 \(maximum) 个动词变位。")
         }
     }
 }
@@ -1452,14 +1485,24 @@ private struct LearnMoreTodayButton: View {
 }
 
 #if os(iOS)
+private extension LaterWordPractice.Entry {
+    @MainActor func title(_ store: StudyStore) -> String {
+        switch self {
+        case .start: store.t("Start extra practice", "开始额外练习")
+        case .resume: store.t("Resume extra practice", "继续额外练习")
+        case .review: store.t("Review extra practice", "回顾额外练习")
+        }
+    }
+
+    var symbol: String { self == .review ? "arrow.counterclockwise" : "arrow.right" }
+}
+
 private struct TodayWordPracticeEntry: View {
     @EnvironmentObject private var store: StudyStore
     @State private var added: Int?
     let plan: DayPlan
     let assignment: StudyAssignment
     private var learnTitle: String { LearnMoreTodayButton.title(store) }
-    private var startTitle: String { store.t("Start extra practice", "开始额外练习") }
-    private var resumeTitle: String { store.t("Resume extra practice", "继续额外练习") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -1483,11 +1526,10 @@ private struct TodayWordPracticeEntry: View {
     @ViewBuilder private var laterPractice: some View {
         let practice = store.laterWordPractice(in: assignment)
         let unavailable = store.laterPracticeUnavailable
-        let canPractice = practice?.next != nil && unavailable == nil
-        if canPractice, let practice {
-            let title = practice.reviewedCount == 0 ? startTitle : resumeTitle
+        let entry = unavailable == nil ? practice?.entry : nil
+        if let entry {
             studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
-                actionLabel(title, icon: "arrow.right")
+                actionLabel(entry.title(store), icon: entry.symbol)
             }
             .buttonStyle(.bordered)
             .accessibilityIdentifier("today.extra-practice")
@@ -1498,11 +1540,11 @@ private struct TodayWordPracticeEntry: View {
         }
         if let message = unavailable {
             Text(message).font(.subheadline).foregroundStyle(.secondary)
-        } else if canPractice {
+        } else if entry == .start || entry == .resume {
             Text(store.t("All \(plan.words.count) lesson words are assigned. Practice words from later lessons separately.",
                          "本课 \(plan.words.count) 个单词已全部分配。可单独练习后续课程的单词。"))
                 .font(.subheadline).foregroundStyle(.secondary)
-        } else if let practice, practice.reviewedCount > 0 {
+        } else if entry == .review, let practice {
             Text(store.t("Extra practice complete · \(practice.reviewedCount) words reviewed",
                          "额外练习已完成 · 已复习 \(practice.reviewedCount) 个单词"))
                 .font(.subheadline)
@@ -1517,8 +1559,8 @@ private struct TodayWordPracticeEntry: View {
         // Measure the translated labels at the active text size so the button doesn't jump after saving.
         ZStack(alignment: .leading) {
             Label(learnTitle, systemImage: "plus").hidden().accessibilityHidden(true)
-            Label(startTitle, systemImage: "arrow.right").hidden().accessibilityHidden(true)
-            Label(resumeTitle, systemImage: "arrow.right").hidden().accessibilityHidden(true)
+            Label(LaterWordPractice.Entry.start.title(store), systemImage: "arrow.right").hidden().accessibilityHidden(true)
+            Label(LaterWordPractice.Entry.resume.title(store), systemImage: "arrow.right").hidden().accessibilityHidden(true)
             Label(title, systemImage: icon)
         }
         .font(.body)
@@ -1535,47 +1577,150 @@ private struct TodayWordPracticeEntry: View {
 
 private struct LaterWordPracticeView: View {
     @EnvironmentObject private var store: StudyStore
+    @Environment(\.dismiss) private var dismiss
+    @State private var inspecting: String?
+    @State private var showsCompletion = false
     let assignment: StudyAssignment
 
     var body: some View {
-        if store.isCurrent(assignment), let message = store.laterPracticeUnavailable {
-            ContentUnavailableView(store.t("Extra practice unavailable", "额外练习暂不可用"),
-                                   systemImage: "exclamationmark.triangle", description: Text(message))
-        } else if let practice = store.laterWordPractice(in: assignment) {
-            if let card = practice.next {
-                WordDetail(word: card.word, practiceLesson: card.lessonTitle)
-                    .id(card.word.id)
-                    .safeAreaInset(edge: .bottom, spacing: 0) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(store.t("Extra practice · \(practice.reviewedCount) of \(practice.cards.count) reviewed",
-                                         "额外练习 · 已复习 \(practice.reviewedCount) 个，共 \(practice.cards.count) 个"))
-                                .font(.footnote).foregroundStyle(.secondary)
-                                .accessibilityIdentifier("practice.progress")
-                            Button {
-                                store.reviewLaterWord(card.word.id, in: assignment)
-                            } label: {
-                                Text(practice.reviewedCount + 1 == practice.cards.count
-                                     ? store.t("Review and finish", "复习并完成") : store.t("Review and continue", "复习并继续"))
-                                    .frame(maxWidth: .infinity)
-                            }
-                            .buttonStyle(.borderedProminent)
-                            .controlSize(.large)
-                            .accessibilityIdentifier("practice.review")
+        Group {
+            if store.isCurrent(assignment), let message = store.laterPracticeUnavailable {
+                ContentUnavailableView(store.t("Extra practice unavailable", "额外练习暂不可用"),
+                                       systemImage: "exclamationmark.triangle", description: Text(message))
+            } else if let practice = store.laterWordPractice(in: assignment), let position = practice.position(reviewing: inspecting) {
+                let card = position.card
+                if showsCompletion && practice.entry == .review {
+                    completion(practice)
+                } else {
+                    WordDetail(word: card.word, practiceLesson: card.lessonTitle)
+                        .id(card.word.id)
+                        .safeAreaInset(edge: .bottom, spacing: 0) {
+                            controls(practice, position: position)
                         }
-                        .padding(12)
-                        .background(.bar)
-                    }
+                }
             } else {
-                ContentUnavailableView(store.t("Extra practice complete", "额外练习已完成"),
-                                       systemImage: "checkmark.circle",
-                                       description: Text(store.t("\(practice.reviewedCount) words reviewed. Your lesson plan is unchanged.",
-                                                                 "已复习 \(practice.reviewedCount) 个单词。学习计划不变。")))
+                ContentUnavailableView(store.t("Practice is no longer available", "额外练习已不可用"),
+                                       systemImage: "rectangle.on.rectangle",
+                                       description: Text(store.t("Return to Today to see what’s available.", "请返回今日学习查看可用练习。")))
             }
-        } else {
-            ContentUnavailableView(store.t("Practice is no longer available", "额外练习已不可用"),
-                                   systemImage: "rectangle.on.rectangle",
-                                   description: Text(store.t("Return to Today to see what’s available.", "请返回今日学习查看可用练习。")))
         }
+        .onDisappear {
+            inspecting = nil
+            showsCompletion = false
+        }
+    }
+
+    private func completion(_ practice: LaterWordPractice) -> some View {
+        ContentUnavailableView {
+            Label(store.t("Extra practice complete", "额外练习已完成"), systemImage: "checkmark.circle")
+        } description: {
+            Text(store.t("\(practice.reviewedCount) of \(practice.cards.count) words reviewed. Your lesson plan is unchanged.",
+                         "共 \(practice.cards.count) 个单词，已复习 \(practice.reviewedCount) 个。今日课程计划不变。"))
+                .accessibilityIdentifier("practice.completed")
+        } actions: {
+            VStack(spacing: 8) {
+                Button {
+                    guard let completed = store.laterWordPractice(in: assignment), completed.entry == .review,
+                          let last = completed.cards.last else { return }
+                    inspecting = last.word.id
+                    showsCompletion = false
+                } label: {
+                    Label(store.t("Previous card", "上一张卡"), systemImage: "chevron.backward")
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("practice.previous")
+                doneButton
+            }
+        }
+        .navigationTitle(store.t("Extra practice", "额外练习"))
+    }
+
+    private var doneButton: some View {
+        Button { dismiss() } label: {
+            Text(store.t("Done", "完成")).frame(minHeight: 44)
+        }
+        .buttonStyle(.bordered)
+        .accessibilityIdentifier("practice.done")
+    }
+
+    private func controls(_ practice: LaterWordPractice, position: LaterWordPractice.Position) -> some View {
+        let count = practice.cards.count
+        let reviewed = practice.reviewedCount
+        let previous = Button {
+            inspect(position.previous, from: position)
+        } label: {
+            Label(store.t("Previous card", "上一张卡"), systemImage: "chevron.backward")
+                .frame(minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .disabled(position.previous == nil)
+        .accessibilityIdentifier("practice.previous")
+        return VStack(alignment: .leading, spacing: 6) {
+            Text(practice.entry == .review
+                 ? store.t("Extra practice complete · \(reviewed) of \(count) reviewed", "额外练习已完成 · 已复习 \(reviewed) 个，共 \(count) 个")
+                 : store.t("Extra practice · \(reviewed) of \(count) reviewed", "额外练习 · 已复习 \(reviewed) 个，共 \(count) 个"))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("practice.progress")
+            Text(position.reviewed
+                 ? store.t("Card \(position.number) of \(count) · Already reviewed", "第 \(position.number) 张，共 \(count) 张 · 已复习")
+                 : store.t("Card \(position.number) of \(count)", "第 \(position.number) 张，共 \(count) 张"))
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("practice.card-position")
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    previous.fixedSize(horizontal: true, vertical: false)
+                    forward(practice, position: position).fixedSize(horizontal: true, vertical: false)
+                }
+                VStack(alignment: .leading, spacing: 6) {
+                    previous
+                    forward(practice, position: position)
+                }
+            }
+            .font(.body)
+        }
+        .font(.footnote)
+        .frame(maxWidth: StudyLibraryMeasure.maximumWidth, alignment: .leading)
+        .padding(12)
+        .frame(maxWidth: .infinity)
+        .background(.bar)
+    }
+
+    @ViewBuilder private func forward(_ practice: LaterWordPractice, position: LaterWordPractice.Position) -> some View {
+        if !position.reviewed {
+            Button {
+                guard store.laterWordPractice(in: assignment)?.position(reviewing: inspecting)?.card == position.card else { return }
+                store.reviewLaterWord(position.card.word.id, in: assignment)
+                if store.laterWordPractice(in: assignment)?.entry == .review {
+                    showsCompletion = true
+                }
+            } label: {
+                Text(practice.reviewedCount + 1 == practice.cards.count
+                     ? store.t("Review and finish", "复习并完成") : store.t("Review and continue", "复习并继续"))
+                    .frame(minHeight: 44)
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("practice.review")
+        } else if let next = position.next {
+            Button {
+                inspect(next, from: position)
+            } label: {
+                Label(next == practice.next ? store.t("Return to current card", "返回当前卡片") : store.t("Next card", "下一张卡"),
+                      systemImage: "chevron.forward")
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .accessibilityIdentifier("practice.next")
+        } else if practice.entry == .review {
+            doneButton
+        }
+    }
+
+    private func inspect(_ target: LaterWordPractice.Card?, from position: LaterWordPractice.Position) {
+        guard let target, let practice = store.laterWordPractice(in: assignment),
+              let current = practice.position(reviewing: inspecting), current.card == position.card,
+              target == current.previous || target == current.next else { return }
+        inspecting = target == practice.next ? nil : target.word.id
     }
 }
 #endif
@@ -2250,15 +2395,7 @@ struct DailyWordView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(store.t("Adds words without changing your daily goal.", "添加单词不会更改每日目标。"))
-                let canPracticeLater = remaining == 0 && store.laterWordPractice(in: assignment)?.next != nil
-                let laterPractice = studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
-                    Image(systemName: "plus.circle")
-                        .frame(minWidth: 44, minHeight: 44)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(store.t("Practice words from later lessons", "练习后续课程的单词"))
-                .accessibilityHint(store.t("Opens extra practice without changing today's plan.", "打开额外练习，不更改今日计划。"))
-                .accessibilityIdentifier("word-cards.later-practice")
+                let extraPracticeEntry = remaining == 0 ? store.laterWordPractice(in: assignment)?.entry : nil
                 let review = Button {
                     if reviewAndAdvance(plan: plan, assignment: assignment, current: current) { revealControls() }
                 } label: {
@@ -2285,7 +2422,7 @@ struct DailyWordView: View {
                         progress
                         Spacer(minLength: 4)
                         if !complete || !last { review.fixedSize(horizontal: true, vertical: false) }
-                        if remaining > 0 { more } else if canPracticeLater { laterPractice }
+                        if remaining > 0 { more } else if let extraPracticeEntry { extraPracticeLink(assignment, entry: extraPracticeEntry) }
                     }
                     VStack(spacing: 4) {
                         HStack {
@@ -2293,7 +2430,7 @@ struct DailyWordView: View {
                             Spacer()
                             progress
                             Spacer()
-                            if remaining > 0 { more } else if canPracticeLater { laterPractice }
+                            if remaining > 0 { more } else if let extraPracticeEntry { extraPracticeLink(assignment, entry: extraPracticeEntry) }
                         }
                         if !complete || !last { review }
                     }
@@ -2307,6 +2444,18 @@ struct DailyWordView: View {
         .background(.bar)
         .overlay(alignment: .top) { Divider().allowsHitTesting(false) }
         .onChange(of: autoCollapses) { _, _ in revealControls() }
+    }
+
+    private func extraPracticeLink(_ assignment: StudyAssignment, entry: LaterWordPractice.Entry) -> some View {
+        studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
+            Label(entry.title(store), systemImage: "plus.circle")
+                .labelStyle(.iconOnly)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint(store.t("Opens extra practice without changing today's plan.", "打开额外练习，不更改今日计划。"))
+        .accessibilityIdentifier("word-cards.later-practice")
     }
     #endif
 

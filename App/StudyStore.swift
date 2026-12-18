@@ -1388,6 +1388,94 @@ final class StudyStore: ObservableObject {
             return false
         }
     }
+    struct DrillSession: Equatable {
+        let key: String
+        let generation: UUID
+        let assignment: StudyAssignment?
+        let deckRevision: Stamp?
+
+        func draftKey(_ index: Int) -> String { "\(key)/draft/\(index)" }
+    }
+
+    struct DrillPosition {
+        let anchor: Int
+        let index: Int
+        let previous: Int?
+        let next: Int?
+    }
+
+    func drillSession(key: String, in context: StudyAssignment?) -> DrillSession? {
+        let deck = replica.entries[key + "/deck"]
+        guard key.hasPrefix("\(prefix)/drill/"),
+              context.map({ isCurrent($0) && key.hasPrefix($0.drillPrefix) && plan?.date == studyDate }) ?? (deck?.value != nil)
+        else { return nil }
+        return DrillSession(key: key, generation: generation, assignment: context, deckRevision: deck?.stamp)
+    }
+
+    func isCurrent(_ session: DrillSession) -> Bool {
+        drillSession(key: session.key, in: session.assignment) == session
+    }
+
+    func drillWords(_ session: DrillSession) -> [Word] {
+        read(session.key + "/deck", fallback: session.assignment == nil ? [] : plan?.words ?? [])
+    }
+
+    func drillAnswer(_ index: Int, in session: DrillSession) -> DrillAnswer? {
+        read("\(session.key)/answer/\(index)", fallback: Optional<DrillAnswer>.none)
+    }
+
+    func drillPosition(in session: DrillSession, inspecting: Int? = nil) -> DrillPosition? {
+        guard isCurrent(session) else { return nil }
+        let count = drillWords(session).count
+        let anchor = read(session.key + "/index", fallback: 0)
+        guard (0...count).contains(anchor) else { return nil }
+        let visible = (0..<anchor).filter { drillAnswer($0, in: session) != nil } + [anchor]
+        guard let position = visible.firstIndex(of: inspecting ?? anchor) ?? visible.indices.last else { return nil }
+        return DrillPosition(anchor: anchor, index: visible[position],
+                             previous: position > 0 ? visible[position - 1] : nil,
+                             next: visible.indices.contains(position + 1) ? visible[position + 1] : nil)
+    }
+
+    func prepareDrill(_ session: DrillSession, mode: String) {
+        guard isCurrent(session), replica.entries[session.key + "/deck"]?.value == nil else { return }
+        do {
+            let words = drillWords(session)
+            try commit {
+                try $0.set(session.key + "/deck", words, device: device)
+                try $0.set(session.key + "/mode", mode, device: device)
+            }
+        } catch { self.error = t("Could not start this drill: \(error.localizedDescription)", "无法开始此练习：\(error.localizedDescription)") }
+    }
+
+    @discardableResult
+    func resetDrill(_ session: DrillSession, at anchor: Int, missedOnly: Bool = false) -> Bool {
+        guard let position = drillPosition(in: session), position.anchor == anchor else {
+            error = t("This drill has changed. Open it again before restarting.", "此练习已变更，请重新打开后再开始。")
+            return false
+        }
+        let deck = drillWords(session)
+        let words = missedOnly ? deck.enumerated().compactMap { index, word in
+            drillAnswer(index, in: session)?.correct == false ? word : nil
+        } : deck
+        guard !missedOnly || !words.isEmpty else {
+            error = t("No missed words to retry.", "没有需要重试的错误单词。")
+            return false
+        }
+        do {
+            try commit {
+                for field in $0.entries.keys.filter({ $0.hasPrefix(session.key + "/answer/") || $0.hasPrefix(session.key + "/draft/") }) {
+                    $0.delete(field, device: device)
+                }
+                try $0.set(session.key + "/deck", words, device: device)
+                try $0.set(session.key + "/index", 0, device: device)
+            }
+            return true
+        } catch {
+            self.error = t("The drill could not be restarted: \(error.localizedDescription)", "无法重新开始练习：\(error.localizedDescription)")
+            return false
+        }
+    }
+
     func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int, in context: StudyAssignment? = nil) {
         if let context, !isCurrent(context) || !sessionKey.hasPrefix(context.drillPrefix) { return }
         let answerKey = "\(sessionKey)/answer/\(index)"
@@ -1582,18 +1670,68 @@ final class StudyStore: ObservableObject {
         guard let plan else { return nil }
         return read("\(prefix)/reading/\(plan.id)", fallback: plan.reading)
     }
-    func switchReading(in context: StudyAssignment? = nil) {
-        guard let context = context ?? assignment, isCurrent(context),
-              let plan, let curriculum, let current = reading, !completed(.reading) else { return }
+    struct ReadingProposal: Identifiable {
+        let id = UUID()
+        let candidate: Reading
+        fileprivate let assignment: StudyAssignment
+        fileprivate let selection: Entry?
+        fileprivate let seedState: Entry?
+        fileprivate let readState: Entry?
+        fileprivate let seed: Int
+    }
+
+    func proposeReading(in context: StudyAssignment) -> ReadingProposal? {
+        guard isCurrent(context), let plan, plan.date == studyDate, let curriculum, !completed(.reading) else {
+            error = t("Today’s unread passage has changed. Return to it before trying another.",
+                      "今日未读文章已变更。请返回文章后再试另一篇。")
+            return nil
+        }
+        let readingKey = "\(context.studyPrefix)/reading/\(plan.id)"
+        let seedKey = "\(context.studyPrefix)/readingSeed/\(plan.id)"
         do {
-            let seed: Int = read("\(prefix)/readingSeed/\(plan.id)", fallback: 0) + 1
-            let next = try ReadingEngine.generate(curriculum: curriculum, level: plan.lesson.level,
-                                                 candidates: readingCandidates, seed: seed, excluding: French.normalize(current.plain))
+            let current = try replica.get(readingKey, as: Reading.self) ?? plan.reading
+            let saved = try replica.get(seedKey, as: Int.self) ?? 0
+            let (seed, overflow) = saved.addingReportingOverflow(1)
+            guard !overflow, seed >= 0 else { throw ContentError.invalid }
+            let candidate = try ReadingEngine.generate(curriculum: curriculum, level: plan.lesson.level,
+                                                       candidates: readingCandidates, seed: seed, excluding: French.normalize(current.plain))
+            return ReadingProposal(candidate: candidate, assignment: context, selection: replica.entries[readingKey],
+                                   seedState: replica.entries[seedKey], readState: replica.entries[context.workKey(.reading)],
+                                   seed: seed)
+        } catch ReadingError.noAlternative {
+            self.error = t("No different passage is available. You can keep reading this one.",
+                           "暂无不同的文章。你可以继续阅读当前这篇。")
+        } catch {
+            self.error = t("Could not prepare another passage: \(error.localizedDescription)",
+                           "无法准备另一篇文章：\(error.localizedDescription)")
+        }
+        return nil
+    }
+
+    @discardableResult
+    func useReading(_ proposal: ReadingProposal) -> Bool {
+        let context = proposal.assignment
+        let readingKey = "\(context.studyPrefix)/reading/\(context.planID)"
+        let seedKey = "\(context.studyPrefix)/readingSeed/\(context.planID)"
+        guard isCurrent(context), plan?.date == studyDate, !completed(.reading),
+              replica.entries[readingKey] == proposal.selection, replica.entries[seedKey] == proposal.seedState,
+              replica.entries[context.workKey(.reading)] == proposal.readState else {
+            error = t("Today’s unread passage has changed. Try another preview from the current passage.",
+                      "今日未读文章已变更。请从当前文章重新预览。")
+            return false
+        }
+        do {
             try commit {
-                try $0.set("\(prefix)/reading/\(plan.id)", next, device: device)
-                try $0.set("\(prefix)/readingSeed/\(plan.id)", seed, device: device)
+                try $0.set(readingKey, proposal.candidate, device: device)
+                try $0.set(seedKey, proposal.seed, device: device)
+                try $0.set("\(context.studyPrefix)/reader/\(context.planID)/reading", -1, device: device)
             }
-        } catch { self.error = error.localizedDescription }
+            return true
+        } catch {
+            self.error = t("Could not use that passage: \(error.localizedDescription)",
+                           "无法使用该文章：\(error.localizedDescription)")
+            return false
+        }
     }
     func resetProgress(expectedGeneration: UUID) {
         guard generation == expectedGeneration else { return }
