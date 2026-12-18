@@ -547,6 +547,13 @@ struct SearchView: View {
                         .accessibilityLabel(Text(verbatim: store.t("Remove search: \(term)", "移除此搜索：\(term)")))
                         .accessibilityIdentifier("study.lookup.remove-recent")
                     }
+                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                        Button(role: .destructive) {
+                            store.removeRecentSearch(term, generation: generation)
+                        } label: {
+                            Label(store.t("Delete", "删除"), systemImage: "trash")
+                        }
+                    }
                 }
                 Button(store.t("Clear history", "清除搜索历史"), role: .destructive) {
                     guard store.generation == generation else { return }

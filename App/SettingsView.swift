@@ -113,7 +113,7 @@ struct SettingsView: View {
             #endif
             Section(store.t("Native French pronunciation", "原生法语发音")) {
                 HStack {
-                    Text(store.t("Requested playback speed", "请求的朗读速度"))
+                    Text(store.t("Saved playback speed", "已保存的朗读速度"))
                     Spacer()
                     SpeechSpeedPicker()
                 }

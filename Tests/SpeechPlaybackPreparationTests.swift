@@ -450,6 +450,62 @@ final class SpeechPlaybackPreparationTests: XCTestCase {
         XCTAssertEqual(applied, [.oneShot(.slow)])
     }
 
+    @MainActor func testSlowerRateFeedbackFollowsTheOwnerFromPreparationThroughStopOrFinish() async throws {
+        let fixture = try PlaybackFixture()
+        defer { fixture.cleanUp() }
+        XCTAssertTrue(fixture.store.setRequestedSpeed(.moderatelyFast))
+        let target = PronunciationTarget(scope: UUID())
+        let passage = fixture.command(.listen, target: target)
+        let other = fixture.command(.listen, target: PronunciationTarget(scope: UUID()))
+        let excerpt = fixture.command(.listen, target: PronunciationTarget(scope: target.scope, excerpt: 0))
+        let slower = try XCTUnwrap(fixture.store.requestedSpeed.nextSlower)
+        func feedback(_ command: SpeechPlaybackPreparation.Command, narrating: PronunciationTarget? = nil)
+            -> SpeechPlaybackPreparation.RateFeedback? {
+            fixture.preparation.rateFeedback(for: command, narrating: narrating, in: fixture.store, using: fixture.speech)
+        }
+        let task = try XCTUnwrap(fixture.play(passage, waitsForActivation: true, speed: .oneShot(slower)))
+        var starts = fixture.gate.starts.makeAsyncIterator()
+        _ = await starts.next()
+        XCTAssertEqual(feedback(passage), .preparing(.normal))
+        XCTAssertNil(feedback(other))
+        XCTAssertNil(fixture.preparation.lockedDeviceRate(using: fixture.speech))
+        fixture.preparation.updatePendingRequestedSpeed(.veryFast)
+        XCTAssertEqual(feedback(passage), .preparing(.normal), "Slower is for this play only")
+        fixture.gate.complete(.success(()))
+        await task.value
+
+        let first = try XCTUnwrap(fixture.device.requests.last)
+        XCTAssertEqual(first.speed, .normal)
+        XCTAssertEqual(fixture.preparation.lockedDeviceRate(using: fixture.speech), .normal)
+        XCTAssertEqual(feedback(passage), .preparing(.normal))
+        fixture.device.onEvent?(first.id, .started)
+        XCTAssertEqual(feedback(passage), .playing(.normal))
+        XCTAssertEqual(feedback(excerpt, narrating: target), .playing(.normal))
+        XCTAssertNil(feedback(other))
+        fixture.preparation.stop(fixture.speech)
+        XCTAssertNil(feedback(passage))
+        XCTAssertNil(fixture.preparation.lockedDeviceRate(using: fixture.speech))
+
+        let replay = fixture.command(.replay, target: target)
+        fixture.play(replay, speed: .requested(fixture.store.requestedSpeed))
+        let second = try XCTUnwrap(fixture.device.requests.last)
+        XCTAssertEqual(second.speed, .moderatelyFast)
+        fixture.device.onEvent?(second.id, .started)
+        XCTAssertEqual(feedback(replay), .playing(.moderatelyFast))
+        fixture.device.onEvent?(first.id, .finished)
+        XCTAssertEqual(feedback(replay), .playing(.moderatelyFast))
+        fixture.device.onEvent?(second.id, .finished)
+        XCTAssertNil(feedback(replay))
+        XCTAssertNil(fixture.preparation.lockedDeviceRate(using: fixture.speech))
+        XCTAssertEqual(fixture.store.requestedSpeed, .moderatelyFast)
+
+        fixture.play(passage, speed: .oneShot(.slow))
+        let interrupted = try XCTUnwrap(fixture.device.requests.last)
+        fixture.device.onEvent?(interrupted.id, .cancelled)
+        XCTAssertNil(feedback(passage))
+        XCTAssertNil(fixture.preparation.lockedDeviceRate(using: fixture.speech))
+    }
+
     @MainActor func testRapidReplacementSerializesPreparationAndOnlyStartsLatestRequest() async {
         let gate = PreparationGate()
         var starts = gate.starts.makeAsyncIterator()

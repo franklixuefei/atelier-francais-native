@@ -1755,12 +1755,14 @@ struct SpeechButtons: View {
         speechPreparation.matchesLast(command(.replay), in: store, using: speech)
     }
     private var canPlay: Bool { speech.canPronounce(text) }
-    private var isPlaying: Bool { (matchesLast || activePassage != nil) && speech.hasActivePlayback }
+    private var rateFeedback: SpeechPlaybackPreparation.RateFeedback? {
+        speechPreparation.rateFeedback(for: command(.replay), narrating: activePassage, in: store, using: speech)
+    }
     private var activePassage: PronunciationTarget? {
         guard let narratingPassage, speech.lastTarget == narratingPassage else { return nil }
         return narratingPassage
     }
-    private var canStop: Bool { isPlaying || speechPreparation.pendingOwner?.control == playbackControl }
+    private var canStop: Bool { rateFeedback != nil }
     private var needsVoiceRetry: Bool {
         guard !concealsSource, canPlay, matchesLast, case .failed(.voiceUnavailable) = speech.playbackState else { return false }
         return true
@@ -1770,6 +1772,7 @@ struct SpeechButtons: View {
             switch style {
             case .prompt, .passage:
                 Text(playbackCaption).font(.caption).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("speech.playback-rate")
                 ViewThatFits(in: .horizontal) {
                     HStack { playbackButton; audioOptions }.fixedSize(horizontal: true, vertical: false)
                     VStack(alignment: .leading, spacing: 4) { playbackButton; audioOptions }
@@ -1780,7 +1783,10 @@ struct SpeechButtons: View {
             case .excerpt:
                 HStack(spacing: 4) {
                     playbackButton
-                    if source == .humanRecording {
+                    if let rateFeedback {
+                        Text(rateDescription(rateFeedback)).font(.caption).foregroundStyle(.secondary)
+                            .accessibilityIdentifier("speech.playback-rate")
+                    } else if source == .humanRecording {
                         Text(sourceName).font(.caption).foregroundStyle(.secondary)
                             .accessibilityHidden(true)
                     }
@@ -1807,9 +1813,20 @@ struct SpeechButtons: View {
         }
     }
     private var playbackCaption: String {
-        if concealsSource { return isPlaying ? store.t("Playing audio", "正在播放音频") : store.t("Dictation audio", "听写音频") }
-        let name = sourceName
-        return isPlaying ? store.t("Playing · ", "正在播放 · ") + name : name
+        if let rateFeedback {
+            return rateDescription(rateFeedback) + (concealsSource ? "" : " · \(sourceName)")
+        }
+        return concealsSource ? store.t("Dictation audio", "听写音频") : sourceName
+    }
+    private func rateDescription(_ feedback: SpeechPlaybackPreparation.RateFeedback) -> String {
+        switch feedback {
+        case .preparing(let speed):
+            let factor = speed.rawValue.formatted()
+            return store.t("Preparing at \(factor)×", "正在准备 · \(factor) 倍速")
+        case .playing(let speed):
+            let factor = speed.rawValue.formatted()
+            return store.t("Playing at \(factor)×", "正在播放 · \(factor) 倍速")
+        }
     }
     private var sourceName: String {
         source == .humanRecording ? store.t("Human recording", "真人录音") : store.t("Device voice", "设备语音")
@@ -1915,7 +1932,7 @@ struct SpeechButtons: View {
     private func slowerTitle(_ speed: PronunciationSpeed?) -> String {
         guard let speed else { return store.t("Already at the slowest speed.", "已是最慢速度。") }
         let factor = speed.rawValue.formatted()
-        return store.t("Slower · \(factor)×", "更慢 · \(factor) 倍速")
+        return store.t("Slower this time · \(factor)×", "仅本次放慢 · \(factor) 倍速")
     }
     private func togglePlayback(_ command: SpeechPlaybackPreparation.Command) {
         guard command.profile == store.generation else { return }
@@ -1999,6 +2016,11 @@ struct SpeechSpeedPicker: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(FrenchPronunciation.self) private var speech
     @Environment(SpeechPlaybackPreparation.self) private var speechPreparation
+    var showsCurrentWhenLocked = false
+
+    private var current: PronunciationSpeed? {
+        showsCurrentWhenLocked ? speechPreparation.lockedDeviceRate(using: speech) : nil
+    }
 
     private var timingHint: String {
         if !speech.canChangePlaybackSpeed {
@@ -2019,19 +2041,22 @@ struct SpeechSpeedPicker: View {
     }
 
     var body: some View {
-        Picker(selection: Binding(get: { store.requestedSpeed }, set: { speed in
+        let shown = current ?? store.requestedSpeed
+        let factor = "\(shown.rawValue.formatted())×"
+        Picker(selection: Binding(get: { shown }, set: { speed in
             speechPreparation.selectRequestedSpeed(speed, in: store, speech: speech)
         })) {
             ForEach(PronunciationSpeed.allCases, id: \.self) { speed in
                 Text("\(speed.rawValue.formatted())×").tag(speed)
             }
         } label: {
-            Label("\(store.rate.formatted())×", systemImage: "speedometer")
+            Label(factor, systemImage: "speedometer")
         }
         .pickerStyle(.menu)
         .disabled(!speech.canChangePlaybackSpeed)
-        .accessibilityLabel(store.t("Requested playback speed", "请求的朗读速度"))
-        .accessibilityValue("\(store.rate.formatted())×")
+        .accessibilityLabel(current == nil ? store.t("Saved playback speed", "已保存的朗读速度") :
+                            store.t("Current playback speed", "当前朗读速度"))
+        .accessibilityValue(factor)
         .accessibilityHint(timingHint)
         .help(timingHint)
     }
@@ -2046,7 +2071,7 @@ extension View {
     }
 
     @MainActor func pronunciationToolbar() -> some View {
-        toolbar { ToolbarItem { SpeechSpeedPicker() } }
+        toolbar { ToolbarItem { SpeechSpeedPicker(showsCurrentWhenLocked: true) } }
             .modifier(StopPronunciationOnExit())
     }
 }
