@@ -146,6 +146,53 @@ enum PlanMarker: String {
     }
 }
 
+struct LaterWordPractice {
+    struct Key: Codable, Hashable {
+        let epoch: String
+        let date: String
+        let pathID: String
+        let lessonID: String
+
+        init(epoch: String, plan: DayPlan) {
+            self.epoch = epoch
+            date = plan.date
+            pathID = plan.pathID
+            lessonID = plan.lesson.id
+        }
+    }
+
+    struct Card: Equatable {
+        let word: Word
+        let lessonTitle: String
+    }
+
+    let cards: [Card]
+    let reviewed: Set<String>
+
+    var next: Card? { cards.first { !reviewed.contains($0.word.id) } }
+    var reviewedCount: Int { cards.filter { reviewed.contains($0.word.id) }.count }
+
+    static func cards(after plan: DayPlan, in path: LearningPath, lessons: [Lesson]) -> [Card] {
+        guard path.id == plan.pathID, let current = path.lessons.firstIndex(of: plan.lesson.id) else { return [] }
+        let byID = Dictionary(lessons.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let earlier = path.lessons[..<current].compactMap { byID[$0] }.flatMap(\.words) + plan.lesson.words
+        func spelling(_ word: Word) -> String {
+            word.prompt.precomposedStringWithCanonicalMapping.lowercased().replacingOccurrences(of: "’", with: "'")
+        }
+        var ids = Set(earlier.map(\.id))
+        var spellings = Set(earlier.map(spelling))
+        return path.lessons.dropFirst(current + 1).compactMap { byID[$0] }.flatMap { lesson in
+            lesson.words.compactMap { word in
+                let prompt = spelling(word)
+                guard !ids.contains(word.id), !spellings.contains(prompt) else { return nil }
+                ids.insert(word.id)
+                spellings.insert(prompt)
+                return Card(word: word, lessonTitle: lesson.title)
+            }
+        }
+    }
+}
+
 struct StudyAssignment: Hashable {
     let generation: UUID
     let planID: String

@@ -15,7 +15,10 @@ final class StudyStore: ObservableObject {
     @Published var syncing = false
     @Published private(set) var localVoiceID = ""
     @Published private(set) var offersQuickStart = false
+    @Published private var laterWordReviews: [LaterWordPractice.Key: Set<String>] = [:]
+    @Published private var laterPracticeReadError: Error?
     private(set) var generation = UUID()
+    private(set) var editGeneration = UUID()
     private var writable = false
     let device: String
     private let directory: URL
@@ -25,9 +28,72 @@ final class StudyStore: ObservableObject {
     private static let quickStartKey = "quickStartOffered"
     private static let officialPathKey = "pref/officialPath"
     private static let appleCourseProfileKey = "apple-course/observed"
-    private static let appleRejoinHoldKey = "apple-sync/held-after-pause"
-    private static let transitionBaseKey = "apple-sync/reset-base"
-    private static let localResetKey = "apple-sync/local-reset"
+    nonisolated private static let appleRejoinHoldKey = "apple-sync/held-after-pause"
+    nonisolated private static let transitionBaseKey = "apple-sync/reset-base"
+    nonisolated private static let localResetKey = "apple-sync/local-reset"
+    nonisolated private static let relaunchProfileKey = "apple-sync/relaunch-profile"
+
+    var syncRelaunchDirectory: URL { directory }
+
+    func backupReplica(_ snapshot: Replica) -> Replica {
+        var copy = snapshot
+        copy.entries.removeValue(forKey: Self.relaunchProfileKey)
+        return copy
+    }
+
+    func markSyncRelaunchProfile() throws -> UUID {
+        guard scope != "guest" else { throw StoreError.accountChanged }
+        let profile = UUID()
+        try commit { try $0.set(Self.relaunchProfileKey, profile, device: device) }
+        return profile
+    }
+
+    struct RelaunchProfile: Equatable, Sendable {
+        let replica: Replica
+        let base: Data
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.replica.entries == rhs.replica.entries && lhs.base == rhs.base
+        }
+    }
+
+    func readSyncRelaunchProfile(_ id: String, consent: SyncRelaunchConsent) -> Task<RelaunchProfile, any Error> {
+        let directory = directory
+        return SyncRelaunchConsentStore.submit { try Self.readRelaunchSnapshot(id: id, consent: consent, in: directory) }
+    }
+
+    nonisolated private static func readRelaunchSnapshot(id: String, consent: SyncRelaunchConsent,
+                                                         in directory: URL) throws -> RelaunchProfile {
+        guard id.hasPrefix("icloud-member-v1/") else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+        let journal = lifecycleJournalURL(accountScope: consent.membership.scopeID, in: directory)
+        guard try readLifecycleJournal(at: journal) == nil else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+        let digest = Self.digest(id)
+        let profileFile = directory.appendingPathComponent("\(digest).json")
+        let snapshot = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: profileFile))
+        try validate(snapshot)
+        guard try snapshot.get(Self.relaunchProfileKey, as: UUID.self) == consent.profile,
+              try StudyResetPolicy.epoch(in: snapshot) == consent.epoch,
+              try snapshot.get(Self.localResetKey, as: LocalStudyReset.self) == nil else {
+            throw SyncRelaunchConsentStore.Failure.invalidGrant
+        }
+        _ = try appleRejoinHold(in: snapshot, scope: id, epoch: consent.epoch)
+        let reset = try StudyResetStateFile(url: directory.appendingPathComponent("reset-\(digest).json")).load()
+        let applied = try StudyResetPolicy.receipt(in: snapshot)
+        guard reset.attemptedReset.map({ $0 == applied }) != false, reset.awaitingChoice.map({ $0 == applied }) != false,
+              try EarlierShareEvidenceFile(root: directory, name: Self.digest(id + "/" + consent.epoch)).load() == nil else {
+            throw SyncRelaunchConsentStore.Failure.invalidGrant
+        }
+        let base = try snapshot.get(Self.transitionBaseKey, as: Data.self) ??
+            Data(contentsOf: directory.appendingPathComponent("base-\(digest).json"))
+        return RelaunchProfile(replica: snapshot, base: base)
+    }
+
+    func activateSyncRelaunchProfile(_ id: String, verified: RelaunchProfile) throws {
+        guard scope == "guest" else { throw StoreError.accountChanged }
+        generation = UUID()
+        onProfileChange()
+        try activate(id, initialOfficialPath: nil, existingReplica: verified.replica)
+    }
 
     init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          onProfileChange: @escaping @MainActor () -> Void = {}) {
@@ -66,10 +132,11 @@ final class StudyStore: ObservableObject {
         availability == .noFrenchVoices || availability == .noAutomaticFranceVoice
     }
 
-    static func digest(_ value: String) -> String {
+    nonisolated static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
+    private var laterPracticeFile: URL { directory.appendingPathComponent("\(Self.digest(scope))-word-practice.json") }
     @discardableResult
     func activate(_ newScope: String, initialEpoch: Entry? = nil) throws -> Entry? {
         generation = UUID()
@@ -79,17 +146,24 @@ final class StudyStore: ObservableObject {
     }
 
     @discardableResult
-    private func activate(_ newScope: String, initialOfficialPath: String?, initialEpoch: Entry? = nil) throws -> Entry? {
+    private func activate(_ newScope: String, initialOfficialPath: String?, initialEpoch: Entry? = nil,
+                          existingReplica: Replica? = nil) throws -> Entry? {
         writable = false
         plan = nil
         replica = Replica()
         scope = newScope
+        laterWordReviews = [:]
+        laterPracticeReadError = nil
+        do { laterWordReviews = try loadLaterWordReviews() }
+        catch { laterPracticeReadError = error }
         localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let existing = FileManager.default.fileExists(atPath: file.path)
-        if existing {
+        let existing = existingReplica != nil || FileManager.default.fileExists(atPath: file.path)
+        if let existingReplica {
+            replica = existingReplica
+        } else if existing {
             replica = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
-            try validate(replica)
+            try Self.validate(replica)
         }
         writable = true
         if !existing, let initialEpoch {
@@ -103,7 +177,7 @@ final class StudyStore: ObservableObject {
         try ensureDay(initialOfficialPath: existing ? nil : initialOfficialPath)
         return existing ? nil : initialEpoch
     }
-    private func validate(_ replica: Replica) throws {
+    nonisolated private static func validate(_ replica: Replica) throws {
         guard replica.entries.allSatisfy({ $0.key == $0.value.key && $0.value.stamp.counter >= 0 && $0.value.stamp.millis >= 0 && $0.key.utf8.count < 4096 }) else {
             throw ContentError.invalid
         }
@@ -176,13 +250,14 @@ final class StudyStore: ObservableObject {
     }
 
     @discardableResult
-    func saveGoals(vocabulary: Int?, conjugation: Int?) throws -> GoalTiming? {
+    func saveGoals(vocabulary: Int?, conjugation: Int?, preserveStartedDay: Bool = false) throws -> GoalTiming? {
         let currentVocabulary = goal(.vocabulary), currentConjugation = goal(.conjugation)
         let vocabGoal = vocabulary ?? currentVocabulary, verbGoal = conjugation ?? currentConjugation
         guard DailyGoal.isValid(vocabGoal), DailyGoal.isValid(verbGoal) else { throw ContentError.invalid }
         guard vocabGoal != currentVocabulary || verbGoal != currentConjugation else { return nil }
         let current = plan
-        let appliesToday = current?.date == studyDate && !hasWork
+        let started = preserveStartedDay ? alternatives(on: studyDate).contains(where: hasRecordedWork) : hasWork
+        let appliesToday = current?.date == studyDate && !started
         try commit { state in
             if vocabGoal != currentVocabulary {
                 try state.set(DailyGoal.vocabulary.rawValue, vocabGoal, device: device)
@@ -235,6 +310,61 @@ final class StudyStore: ObservableObject {
         guard isCurrent(assignment), plan?.remainingWords.isEmpty == false else { return }
         set(PlanMarker.moreWords.key(prefix, assignment.planID), true)
     }
+
+    private func loadLaterWordReviews() throws -> [LaterWordPractice.Key: Set<String>] {
+        do {
+            return try JSONDecoder().decode([LaterWordPractice.Key: Set<String>].self,
+                                            from: Data(contentsOf: laterPracticeFile))
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return [:]
+        }
+    }
+
+    var laterPracticeUnavailable: String? {
+        guard laterPracticeReadError != nil else { return nil }
+        return t("Extra practice couldn’t be loaded. Your saved reviews haven’t been changed.",
+                 "无法载入额外练习。已保存的复习记录未更改。")
+    }
+
+    func laterWordPractice(in assignment: StudyAssignment) -> LaterWordPractice? {
+        guard laterPracticeReadError == nil, isCurrent(assignment), let plan, plan.date == studyDate, plan.remainingWords.isEmpty,
+              let path = availablePaths.first(where: { $0.id == plan.pathID }) else { return nil }
+        let key = LaterWordPractice.Key(epoch: epoch, plan: plan)
+        return LaterWordPractice(cards: LaterWordPractice.cards(after: plan, in: path, lessons: availableLessons),
+                                 reviewed: laterWordReviews[key, default: []])
+    }
+
+    func reviewLaterWord(_ wordID: String, in assignment: StudyAssignment) {
+        if let message = laterPracticeUnavailable {
+            error = message
+            return
+        }
+        guard writable, let plan, let practice = laterWordPractice(in: assignment), practice.next?.word.id == wordID else {
+            error = t("That practice card is no longer current. Return to Today to continue.",
+                      "这张练习卡已变更。请返回今日学习继续。")
+            return
+        }
+        do {
+            let onDisk = try loadLaterWordReviews()
+            guard onDisk == laterWordReviews else { throw ContentError.invalid }
+        } catch {
+            laterPracticeReadError = error
+            self.error = laterPracticeUnavailable
+            return
+        }
+        let key = LaterWordPractice.Key(epoch: epoch, plan: plan)
+        var updated = laterWordReviews.filter { $0.key.epoch == key.epoch && $0.key.date == key.date }
+        updated[key, default: []].insert(wordID)
+        do {
+            // Dedicated local file: these reviews do not change the replica or schedule an iCloud write.
+            try JSONEncoder().encode(updated).write(to: laterPracticeFile, options: .atomic)
+            editGeneration = UUID()
+            laterWordReviews = updated
+        } catch {
+            self.error = t("Extra practice was not saved: \(error.localizedDescription)",
+                           "额外练习未保存：\(error.localizedDescription)")
+        }
+    }
     var rate: Double { read("pref/rate", fallback: 1.0) }
     var requestedSpeed: PronunciationSpeed { PronunciationSpeed(rawValue: rate) ?? .normal }
     static let deviceVoicePreview = "Bonjour ! Je suis prêt à apprendre le français."
@@ -270,12 +400,13 @@ final class StudyStore: ObservableObject {
                 try copy.set("\(prefix)/touched/\(plan.id)", true, device: device)
             }
         }
-        try validate(copy)
+        try Self.validate(copy)
         guard copy.entries != replica.entries else { return }
         let previousEpoch = epoch
         let nextEpoch = try StudyResetPolicy.epoch(in: copy)
         let displayedDate = plan?.date
         try JSONEncoder().encode(copy).write(to: file, options: .atomic)
+        editGeneration = UUID()
         if invalidateOnEpochChange, nextEpoch != previousEpoch {
             generation = UUID()
             onProfileChange()
@@ -285,8 +416,9 @@ final class StudyStore: ObservableObject {
         // Keep edits on the visible day until ensureDay advances it; never retain a reset epoch.
         refreshPlan(for: previousEpoch == epoch ? displayedDate ?? studyDate : studyDate)
     }
-    func set<T: Encodable>(_ key: String, _ value: T) {
-        _ = saveEntry(key, value)
+    @discardableResult
+    func set<T: Encodable>(_ key: String, _ value: T) -> Bool {
+        saveEntry(key, value)
     }
 
     func setRequestedSpeed(_ speed: PronunciationSpeed) -> Bool {
@@ -298,17 +430,23 @@ final class StudyStore: ObservableObject {
             try commit { try $0.set(key, value, device: device) }
             return true
         } catch {
-            self.error = "Could not save: \(error.localizedDescription)"
+            self.error = t("Could not save: \(error.localizedDescription)", "无法保存：\(error.localizedDescription)")
             return false
         }
     }
-    func delete(_ key: String) {
-        do { try commit { $0.delete(key, device: device) } }
-        catch { self.error = "Could not remove: \(error.localizedDescription)" }
+    @discardableResult
+    func delete(_ key: String) -> Bool {
+        do {
+            try commit { $0.delete(key, device: device) }
+            return true
+        } catch {
+            self.error = t("Could not remove: \(error.localizedDescription)", "无法移除：\(error.localizedDescription)")
+            return false
+        }
     }
     func merge(_ remote: Replica, expectedGeneration: UUID) throws {
         guard generation == expectedGeneration else { throw StoreError.accountChanged }
-        try validate(remote)
+        try Self.validate(remote)
         // Keep local, started work open while receiving an offline alternative or retirement.
         let currentAssignment = assignment
         let date = plan?.date ?? studyDate
@@ -337,7 +475,7 @@ final class StudyStore: ObservableObject {
 
     func mergeAppleCourses(_ remote: Replica, expectedGeneration: UUID) throws {
         guard generation == expectedGeneration, scope != "guest" else { throw StoreError.accountChanged }
-        try validate(remote)
+        try Self.validate(remote)
         let first = !usesAppleCourseRecord
         let date = studyDate
         let epochPrefix = prefix
@@ -613,12 +751,12 @@ final class StudyStore: ObservableObject {
         guard let newest = files.filter({ $0.pathExtension == "json" }).max(by: { $0.lastPathComponent < $1.lastPathComponent })
         else { return nil }
         let archived = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: newest))
-        try validate(archived)
+        try Self.validate(archived)
         return archived
     }
 
     private func archiveLocalResetWork() throws {
-        var archive = replica
+        var archive = backupReplica(replica)
         archive.entries.removeValue(forKey: Self.transitionBaseKey)
         var destination = localResetArchives
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true,
@@ -680,17 +818,21 @@ final class StudyStore: ObservableObject {
     }
 
     func loadLifecycleJournal(accountScope: String) throws -> Data? {
-        let url = lifecycleJournalURL(accountScope: accountScope)
-        return FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
+        try Self.readLifecycleJournal(at: Self.lifecycleJournalURL(accountScope: accountScope, in: directory))
+    }
+
+    nonisolated private static func readLifecycleJournal(at url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
     }
 
     func saveLifecycleJournal(_ data: Data?, accountScope: String) throws {
-        let url = lifecycleJournalURL(accountScope: accountScope)
+        let url = Self.lifecycleJournalURL(accountScope: accountScope, in: directory)
         if let data { try data.write(to: url, options: .atomic) }
         else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
-    private func lifecycleJournalURL(accountScope: String) -> URL {
+    nonisolated private static func lifecycleJournalURL(accountScope: String, in directory: URL) -> URL {
         directory.appendingPathComponent("learner-action-\(Self.digest(accountScope)).json")
     }
 
@@ -711,6 +853,10 @@ final class StudyStore: ObservableObject {
     }
 
     private func appleRejoinHold(in snapshot: Replica) throws -> AppleRejoinHold? {
+        try Self.appleRejoinHold(in: snapshot, scope: scope, epoch: epoch)
+    }
+
+    nonisolated private static func appleRejoinHold(in snapshot: Replica, scope: String, epoch: String) throws -> AppleRejoinHold? {
         guard let hold: AppleRejoinHold = try snapshot.get(Self.appleRejoinHoldKey) else { return nil }
         guard scope != "guest", hold.scope == scope, hold.epoch == epoch,
               hold.schemaVersion == CloudProjection.appleCourseSchema, hold.stamps.count <= 20_000
@@ -835,23 +981,25 @@ final class StudyStore: ObservableObject {
         guard !usesAppleCourseRecord || selected.date == studyDate,
               todayAlternatives.contains(where: { $0.id == selected.id }) else { return }
         do {
-            try commit {
-                let key = "\(prefix)/localSelection/\(selected.date)"
-                if usesAppleCourseRecord, explicitly {
-                    try $0.set("\(prefix)/apple-local-choice/\(selected.date)", selected.id, device: device)
-                }
-                if BundledCourseCatalog.owns(selected.pathID) {
-                    try writeSelection(for: selected, in: &$0)
-                } else if isRetired(selected.id) {
-                    // Reopening preserved offline work is an explicit, device-local choice.
-                    $0.entries.removeValue(forKey: officialSelectionKey(for: selected.date))
-                    try $0.set(key, selected.id, device: device)
-                } else {
-                    $0.entries.removeValue(forKey: key)
-                    try writeSelection(for: selected, in: &$0)
-                }
-            }
+            try commit { try writeDayChoice(selected, explicitly: explicitly, in: &$0) }
         } catch { self.error = error.localizedDescription }
+    }
+
+    private func writeDayChoice(_ selected: DayPlan, explicitly: Bool, in state: inout Replica) throws {
+        let key = "\(prefix)/localSelection/\(selected.date)"
+        if usesAppleCourseRecord, explicitly {
+            try state.set("\(prefix)/apple-local-choice/\(selected.date)", selected.id, device: device)
+        }
+        if BundledCourseCatalog.owns(selected.pathID) {
+            try writeSelection(for: selected, in: &state)
+        } else if isRetired(selected.id) {
+            // Reopening preserved offline work is an explicit, device-local choice.
+            state.entries.removeValue(forKey: officialSelectionKey(for: selected.date))
+            try state.set(key, selected.id, device: device)
+        } else {
+            state.entries.removeValue(forKey: key)
+            try writeSelection(for: selected, in: &state)
+        }
     }
     func ensureDay() throws {
         try ensureDay(initialOfficialPath: nil)
@@ -880,34 +1028,141 @@ final class StudyStore: ObservableObject {
             guard next.revision == lesson.revision, next.lessonFingerprint == (try CloudProjection.publicFingerprint(lesson)),
                   path.lessons.contains(lessonID) else { throw ContentError.invalid }
         }
-        let reading = try ReadingEngine.generate(curriculum: curriculum, level: lesson.level,
-                                                candidates: readingCandidates, seed: 0)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = .sortedKeys
-        let snapshot = try encoder.encode(lesson).base64EncodedString()
-        let vocabGoal = goal(.vocabulary), verbGoal = goal(.conjugation)
-        var id = usesAppleCourseRecord && isBundledPath(path.id)
-            ? DayPlan.appleCourseIDPrefix + UUID().uuidString
-            : Self.digest("\(epoch)|\(date)|\(path.id)|\(snapshot)|\(reading.plain)|\(vocabGoal)|\(verbGoal)")
-        while isRetired(id) { id = Self.digest("retired|\(id)") }
-        let newPlan = DayPlan(id: id, date: date, pathID: path.id, lesson: lesson,
-                              words: StudyPlanner.words(lesson, count: vocabGoal),
-                              prompts: StudyPlanner.prompts(lesson, count: verbGoal),
-                              vocabGoal: vocabGoal, verbGoal: verbGoal, reading: reading)
+        let newPlan = try makeDayPlan(path: path, lesson: lesson, date: date, curriculum: curriculum)
         try commit {
             if let initialOfficialPath { try writePathPreference(initialOfficialPath, in: &$0) }
             if let application { try applyAppleNext(application, to: newPlan, in: &$0) }
-            try $0.set("\(prefix)/plan/\(id)", newPlan, device: device)
+            try $0.set("\(prefix)/plan/\(newPlan.id)", newPlan, device: device)
             try writeSelection(for: newPlan, in: &$0)
             try $0.set("\(prefix)/position/\(path.id)", PathPosition(lessonID: lessonID, date: date), device: device)
         }
     }
 
-    func selectPath(_ id: String) {
+    private func makeDayPlan(path: LearningPath, lesson: Lesson, date: String, curriculum: Curriculum,
+                             preservingGoalsFrom today: DayPlan? = nil) throws -> DayPlan {
+        let reading = try ReadingEngine.generate(curriculum: curriculum, level: lesson.level,
+                                                candidates: readingCandidates, seed: 0)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .sortedKeys
+        let snapshot = try encoder.encode(lesson).base64EncodedString()
+        let vocabGoal = today?.vocabGoal ?? goal(.vocabulary)
+        let verbGoal = today?.verbGoal ?? goal(.conjugation)
+        var id = usesAppleCourseRecord && isBundledPath(path.id)
+            ? DayPlan.appleCourseIDPrefix + UUID().uuidString
+            : Self.digest("\(epoch)|\(date)|\(path.id)|\(snapshot)|\(reading.plain)|\(vocabGoal)|\(verbGoal)")
+        while isRetired(id) { id = Self.digest("retired|\(id)") }
+        return DayPlan(id: id, date: date, pathID: path.id, lesson: lesson,
+                       words: StudyPlanner.words(lesson, count: vocabGoal),
+                       prompts: StudyPlanner.prompts(lesson, count: verbGoal),
+                       vocabGoal: vocabGoal, verbGoal: verbGoal, reading: reading)
+    }
+
+    enum PathTiming: Equatable {
+        case today, nextStudyDay
+    }
+
+    enum PathChange: Equatable {
+        case today, todayKeepingNextLesson, nextStudyDay
+    }
+
+    func changeStudyPath(_ id: String, timing: PathTiming, from context: NextLessonContext,
+                         expectedPath: String) -> PathChange? {
+        do {
+            guard context == nextLessonContext, expectedPath == pathID,
+                  plan == nil || plan?.date == context.day else { throw PathChangeError.stale }
+            guard let path = availablePaths.first(where: { $0.id == id }), let curriculum else { throw ContentError.invalid }
+            let keepsNext = try scheduledLocalLesson() != nil
+            if timing == .nextStudyDay {
+                guard !keepsNext || id == pathID else { throw PathChangeError.nextLessonSelected }
+                try commit { try writePathPreference(path.id, in: &$0) }
+                return .nextStudyDay
+            }
+
+            let date = context.day
+            let key = "\(prefix)/position/\(path.id)"
+            let position: PathPosition? = try replica.get(key)
+            let existing = alternatives(on: date).filter { $0.pathID == id }
+            let active = existing.filter { !isRetired($0.id) }
+            let resumable = active.isEmpty ? existing : active
+            let target: DayPlan
+            if let plan, plan.pathID == id, plan.date == date {
+                target = plan
+            } else if resumable.count == 1, let plan = resumable.first {
+                target = plan
+            } else {
+                guard resumable.isEmpty else { throw PathChangeError.multiplePlans }
+                let prior: PathPosition?
+                if let position, let savedDate = position.date, savedDate <= date {
+                    prior = position
+                } else {
+                    // A specific next lesson is not the path's position for today.
+                    let history = dayPlans.filter { $0.pathID == id && $0.date < date && !isRetired($0.id) }
+                    let latest = history.last?.date
+                    let lastLessons = Set(history.filter { $0.date == latest }.map(\.lesson.id))
+                    guard lastLessons.count <= 1 else { throw PathChangeError.multiplePlans }
+                    prior = lastLessons.first.map { PathPosition(lessonID: $0, date: latest) }
+                }
+                guard let lessonID = try StudyPlanner.nextLesson(path: path, position: prior, date: date),
+                      let lesson = availableLessons.first(where: { $0.id == lessonID }) else { throw PathChangeError.finished }
+                target = try makeDayPlan(path: path, lesson: lesson, date: date, curriculum: curriculum,
+                                         preservingGoalsFrom: plan)
+            }
+            try commit {
+                if !keepsNext { try writePathPreference(path.id, in: &$0) }
+                if existing.isEmpty {
+                    try $0.set("\(prefix)/plan/\(target.id)", target, device: device)
+                    if position == nil || position?.date.map({ $0 <= date }) == true {
+                        try $0.set(key, PathPosition(lessonID: target.lesson.id, date: date), device: device)
+                    }
+                }
+                try writeDayChoice(target, explicitly: true, in: &$0)
+            }
+            return keepsNext ? .todayKeepingNextLesson : .today
+        } catch {
+            switch error {
+            case PathChangeError.stale:
+                self.error = t("The study day or path changed. Choose a study path again.",
+                               "学习日期或路径已变更。请重新选择学习路径。")
+            case PathChangeError.nextLessonSelected:
+                self.error = t("A next lesson is already selected. To replace it, pick a specific lesson in Browse Courses.",
+                               "已选定下节课。如需更换，请在“浏览课程”中选择具体课程。")
+            case PathChangeError.multiplePlans:
+                self.error = t("This path has more than one saved plan. Open Today to choose the one to continue.",
+                               "此路径有多个已保存的计划。请前往今日学习选择要继续的计划。")
+            case PathChangeError.finished:
+                self.error = t("This path has no next lesson. Choose another path or a specific lesson.",
+                               "此路径没有下节课。请选择其他路径或指定课程。")
+            default:
+                self.error = t("The path wasn’t changed: \(error.localizedDescription)",
+                               "未能更改学习路径：\(error.localizedDescription)")
+            }
+            return nil
+        }
+    }
+
+    private enum PathChangeError: Error {
+        case stale, nextLessonSelected, multiplePlans, finished
+    }
+
+    func scheduledLocalLesson() throws -> Lesson? {
+        guard !usesAppleCourseRecord || !isBundledPath(pathID),
+              let position: PathPosition = try replica.get("\(prefix)/position/\(pathID)"),
+              position.date == nil else { return nil }
+        guard availablePaths.contains(where: { $0.id == pathID && $0.lessons.contains(position.lessonID) }),
+              let lesson = availableLessons.first(where: { $0.id == position.lessonID }) else { throw ContentError.invalid }
+        return lesson
+    }
+
+    @discardableResult
+    func selectPath(_ id: String) -> Bool {
         do {
             guard availablePaths.contains(where: { $0.id == id }) else { throw ContentError.invalid }
             try commit { try writePathPreference(id, in: &$0) }
-        } catch { self.error = error.localizedDescription }
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
     }
 
     func pathLabel(_ path: LearningPath) -> String {
@@ -1054,10 +1309,13 @@ final class StudyStore: ObservableObject {
             }
         } catch { self.error = "Could not save: \(error.localizedDescription)" }
     }
-    func review(_ word: Word, in context: StudyAssignment? = nil) {
+    @discardableResult
+    func review(_ word: Word, in context: StudyAssignment? = nil) -> Bool {
         guard let context = context ?? assignment, isCurrent(context),
-              plan?.words.contains(word) == true else { return }
-        set(context.workKey(.vocab, item: word.id), true)
+              plan?.words.contains(word) == true else { return false }
+        let key = context.workKey(.vocab, item: word.id)
+        if (try? replica.get(key, as: Bool.self)) == true { return true }
+        return set(key, true)
     }
     func draftVerbAnswer(_ given: String, for prompt: VerbPrompt, in assignment: StudyAssignment) {
         guard isCurrent(assignment), plan?.prompts.contains(prompt) == true,
@@ -1066,17 +1324,47 @@ final class StudyStore: ObservableObject {
         let draft: String? = read(key, fallback: nil)
         if (draft ?? "") != given { set(key, given) }
     }
-    func answer(_ prompt: VerbPrompt, given: String, verb: Verb, in context: StudyAssignment? = nil) {
+    private func verbCursorKey(_ context: StudyAssignment) -> String {
+        "\(context.studyPrefix)/verb-cursor/\(context.planID)"
+    }
+
+    func verbPracticePrompt(in context: StudyAssignment) -> VerbPrompt? {
+        guard isCurrent(context), let plan else { return nil }
+        let current: String? = read(verbCursorKey(context), fallback: nil)
+        return plan.prompts.first { $0.id == current } ?? plan.prompts.first { verbAnswer($0) == nil } ?? plan.prompts.last
+    }
+
+    func nextVerbPracticePrompt(after prompt: VerbPrompt, in context: StudyAssignment) -> VerbPrompt? {
+        guard isCurrent(context), let prompts = plan?.prompts,
+              let index = prompts.firstIndex(of: prompt) else { return nil }
+        let ordered = prompts.dropFirst(index + 1) + prompts.prefix(index)
+        return ordered.first { verbAnswer($0) == nil }
+    }
+
+    func continueVerbPractice(after prompt: VerbPrompt, in context: StudyAssignment) {
+        guard verbPracticePrompt(in: context) == prompt, verbAnswer(prompt) != nil,
+              let next = nextVerbPracticePrompt(after: prompt, in: context) else { return }
+        set(verbCursorKey(context), next.id)
+    }
+
+    @discardableResult
+    func answer(_ prompt: VerbPrompt, given: String, verb: Verb, in context: StudyAssignment? = nil) -> Bool {
         guard let context = context ?? assignment, isCurrent(context), plan?.prompts.contains(prompt) == true,
-              prompt.verbID == verb.id, verbAnswer(prompt) == nil else { return }
+              prompt.verbID == verb.id, verbAnswer(prompt) == nil,
+              !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         let answer = DrillAnswer(given: given, expected: verb.spoken(prompt.person),
                                  correct: verb.accepts(given, person: prompt.person), word: nil)
         do {
             try commit {
                 try $0.set(context.workKey(.verbs, item: prompt.id), answer, device: device)
+                try $0.set(verbCursorKey(context), prompt.id, device: device)
                 try appendAppleActivity(.verb(prompt.id), positive: answer.correct, in: &$0)
             }
-        } catch { self.error = "Could not save: \(error.localizedDescription)" }
+            return true
+        } catch {
+            self.error = t("Could not save: \(error.localizedDescription)", "无法保存：\(error.localizedDescription)")
+            return false
+        }
     }
     func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int, in context: StudyAssignment? = nil) {
         if let context, !isCurrent(context) || !sessionKey.hasPrefix(context.drillPrefix) { return }
@@ -1091,6 +1379,20 @@ final class StudyStore: ObservableObject {
                 if !answer.correct { try $0.set("\(prefix)/mistake/\(UUID().uuidString)", answer, device: device) }
             }
         } catch { self.error = error.localizedDescription }
+    }
+
+    func advanceCheckedDrill(sessionKey: String, index: Int, generation: UUID, in context: StudyAssignment?) -> Bool {
+        guard self.generation == generation, index >= 0, index < Int.max,
+              context.map({ isCurrent($0) && sessionKey.hasPrefix($0.drillPrefix) }) != false else { return false }
+        do {
+            guard try (replica.get(sessionKey + "/index", as: Int.self) ?? 0) == index,
+                  try replica.get(sessionKey + "/answer/\(index)", as: DrillAnswer.self) != nil else { return false }
+            return set(sessionKey + "/index", index + 1)
+        } catch {
+            self.error = t("Could not open the next card: \(error.localizedDescription)",
+                           "无法打开下一张卡片：\(error.localizedDescription)")
+            return false
+        }
     }
     func toggleRead(_ activity: Activity, in context: StudyAssignment? = nil) {
         guard let context = context ?? assignment, isCurrent(context),

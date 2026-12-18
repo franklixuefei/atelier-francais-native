@@ -39,6 +39,277 @@ final class BundledCourseTests: XCTestCase {
         }
     }
 
+    @MainActor func testSwitchingStartedPathsResumesBothSavedPlansAndKeepsEarlierDays() throws {
+        try withProfile { directory, defaults in
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let store = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let firstDay = try XCTUnwrap(store.plan)
+            store.review(firstDay.words[0])
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try store.ensureDay()
+            let a = try XCTUnwrap(store.plan)
+            let aContext = try XCTUnwrap(store.assignment)
+            store.review(a.words[0])
+            let prompt = try XCTUnwrap(a.prompts.first)
+            store.draftVerbAnswer("un brouillon", for: prompt, in: aContext)
+            store.touch(.verbs)
+            XCTAssertEqual(try store.saveGoals(vocabulary: 100, conjugation: nil, preserveStartedDay: true), .nextStudyDay)
+
+            let bPath = try XCTUnwrap(store.availablePaths.first { $0.label.en == "B1 Starter" })
+            @MainActor func start(_ id: String) -> StudyStore.PathChange? {
+                store.changeStudyPath(id, timing: .today, from: store.nextLessonContext, expectedPath: store.pathID)
+            }
+            XCTAssertEqual(start(bPath.id), .today)
+            let b = try XCTUnwrap(store.plan)
+            XCTAssertEqual(b.lesson.id, bPath.lessons.first)
+            XCTAssertEqual(b.vocabGoal, a.vocabGoal)
+            XCTAssertFalse(store.hasWork)
+            XCTAssertEqual(try store.saveGoals(vocabulary: 7, conjugation: nil, preserveStartedDay: true), .nextStudyDay)
+            XCTAssertEqual(store.plan, b, "A's started work still freezes today's goals while B is untouched")
+            store.review(b.words[0])
+            XCTAssertEqual(start(a.pathID), .today)
+            XCTAssertEqual(store.plan, a)
+            XCTAssertEqual(store.nextWordIndex(in: a), 1)
+            XCTAssertEqual(store.resume, .verbs)
+            XCTAssertEqual(store.read(aContext.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: ""), "un brouillon")
+            XCTAssertEqual(start(bPath.id), .today)
+            XCTAssertEqual(store.plan, b)
+            XCTAssertEqual(store.nextWordIndex(in: b), 1)
+            XCTAssertEqual(Set(store.todayAlternatives.map(\.id)), [a.id, b.id])
+            XCTAssertTrue(store.dayPlans.contains(firstDay))
+
+            let reopened = StudyStore(directory: directory, defaults: defaults, now: { now })
+            XCTAssertEqual(reopened.plan, b)
+            reopened.selectTodayPlan(reopened.todayChoice(for: a))
+            XCTAssertEqual(reopened.plan, a)
+            XCTAssertTrue(reopened.isReviewed(a.words[0]))
+            XCTAssertEqual(reopened.pathID, bPath.id, "Returning to a saved Today plan is not a new default")
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try reopened.ensureDay()
+            XCTAssertEqual(reopened.plan?.lesson.id, bPath.lessons[1])
+            XCTAssertEqual(reopened.plan?.vocabGoal, 7)
+        }
+    }
+
+    @MainActor func testPathTimingKeepsAnExplicitNextLessonAndRejectsAnExpiredChoice() throws {
+        try withProfile { directory, defaults in
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let store = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let a = try XCTUnwrap(store.availablePaths.first { $0.id == official })
+            let b = try XCTUnwrap(store.availablePaths.first { $0.label.en == "B1 Starter" })
+            let chosen = try XCTUnwrap(store.availableLessons.first { $0.id == a.lessons.last })
+            let original = try XCTUnwrap(store.plan)
+            XCTAssertTrue(store.start(path: a, at: chosen.id, today: false))
+            let staged = store.nextLessonContext
+            let before = store.replica.entries
+            XCTAssertNil(store.changeStudyPath(b.id, timing: .nextStudyDay, from: staged, expectedPath: a.id))
+            XCTAssertEqual(store.replica.entries, before)
+            XCTAssertEqual(store.plan, original)
+            store.error = nil
+            XCTAssertEqual(store.changeStudyPath(b.id, timing: .today, from: staged, expectedPath: a.id),
+                           .todayKeepingNextLesson)
+            XCTAssertEqual(store.plan?.pathID, b.id)
+            XCTAssertEqual(store.pathID, a.id)
+            XCTAssertTrue(try store.isNextLessonScheduled(path: a, lesson: chosen))
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            let unchanged = store.replica.entries
+            XCTAssertNil(store.changeStudyPath(b.id, timing: .today, from: staged, expectedPath: a.id))
+            XCTAssertEqual(store.replica.entries, unchanged)
+            try store.ensureDay()
+            XCTAssertEqual(store.plan?.lesson.id, chosen.id)
+            let staleProfile = store.nextLessonContext
+            try store.activate("different-offline-profile")
+            let other = store.replica.entries
+            XCTAssertNil(store.changeStudyPath(b.id, timing: .today, from: staleProfile, expectedPath: store.pathID))
+            XCTAssertEqual(store.replica.entries, other)
+        }
+    }
+
+    @MainActor func testSharedSpecificLessonTakesPriorityOverExplicitPathTiming() throws {
+        try withProfile { directory, defaults in
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let store = StudyStore(directory: directory, defaults: defaults, now: { now })
+            try store.activate("offline-apple-profile")
+            try store.mergeAppleCourses(Replica(), expectedGeneration: store.generation)
+            let original = try XCTUnwrap(store.plan)
+            let a = try XCTUnwrap(store.availablePaths.first { $0.id == official })
+            let b = try XCTUnwrap(store.availablePaths.first { $0.label.en == "B1 Starter" })
+            let lesson = try XCTUnwrap(a.lessons.last)
+            XCTAssertTrue(store.start(path: a, at: lesson, today: false))
+            let before = try XCTUnwrap(store.appleNextChoices())
+            XCTAssertEqual(store.changeStudyPath(b.id, timing: .nextStudyDay, from: store.nextLessonContext,
+                                                 expectedPath: store.pathID), .nextStudyDay)
+            XCTAssertEqual(store.plan, original)
+            XCTAssertEqual(try store.appleNextChoices()?.observed, before.observed)
+            XCTAssertEqual(store.changeStudyPath(b.id, timing: .today, from: store.nextLessonContext,
+                                                 expectedPath: store.pathID), .today)
+            XCTAssertEqual(store.plan?.pathID, b.id)
+            XCTAssertEqual(try store.appleNextChoices()?.observed, before.observed)
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try store.ensureDay()
+            XCTAssertEqual(store.plan?.lesson.id, lesson)
+        }
+    }
+
+    @MainActor func testUsingCompanionTomorrowAndStartingItTodayKeepAnExplicitCompanionLesson() throws {
+        try withProfile { directory, defaults in
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let store = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let original = try XCTUnwrap(store.plan)
+            store.review(original.words[0])
+            for number in 1...2 {
+                let record = CompanionRecord(volume: 1, lesson: "\(number)", title: "Test \(number)", pages: "",
+                                             notes: "", audioURL: "", words: original.words)
+                XCTAssertTrue(store.set("companion/\(record.id)", record))
+            }
+            let path = try XCTUnwrap(store.availablePaths.first { $0.id == "companion" })
+            XCTAssertEqual(store.changeStudyPath(path.id, timing: .nextStudyDay, from: store.nextLessonContext,
+                                                 expectedPath: store.pathID), .nextStudyDay)
+            XCTAssertEqual(store.plan, original)
+            let chosen = try XCTUnwrap(path.lessons.last)
+            XCTAssertTrue(store.start(path: path, at: chosen, today: false))
+            XCTAssertEqual(store.changeStudyPath(path.id, timing: .today, from: store.nextLessonContext,
+                                                 expectedPath: store.pathID), .todayKeepingNextLesson)
+            XCTAssertEqual(store.plan?.lesson.id, path.lessons.first)
+            XCTAssertEqual(try store.scheduledLocalLesson()?.id, chosen)
+            store.selectTodayPlan(store.todayChoice(for: original))
+            XCTAssertTrue(store.isReviewed(original.words[0]))
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try store.ensureDay()
+            XCTAssertEqual(store.plan?.lesson.id, chosen)
+        }
+    }
+
+    @MainActor func testEightWordDayCanResumeExtraPracticeWithoutChangingTodayOrTheNextPath() throws {
+        try withProfile { directory, defaults in
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let store = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let firstDay = try XCTUnwrap(store.plan)
+            let firstAssignment = try XCTUnwrap(store.assignment)
+            XCTAssertFalse(firstDay.remainingWords.isEmpty)
+            XCTAssertNil(store.laterWordPractice(in: firstAssignment))
+
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try store.ensureDay()
+            let market = try XCTUnwrap(store.plan)
+            let assignment = try XCTUnwrap(store.assignment)
+            XCTAssertEqual(market.lesson.title, "Au marché")
+            XCTAssertEqual(market.words.count, 8)
+            XCTAssertTrue(market.remainingWords.isEmpty)
+            store.review(market.words[0])
+            XCTAssertEqual(try store.saveGoals(vocabulary: 100, conjugation: nil), .nextStudyDay)
+            XCTAssertEqual(store.plan, market)
+            let b1 = try XCTUnwrap(store.availablePaths.first { $0.label.en == "B1 Starter" })
+            XCTAssertTrue(store.selectPath(b1.id))
+            XCTAssertFalse(store.selectPath("unsupported"))
+            XCTAssertEqual(store.pathID, b1.id)
+            store.error = nil
+
+            let deck = try XCTUnwrap(store.laterWordPractice(in: assignment))
+            let first = try XCTUnwrap(deck.next)
+            XCTAssertEqual(first.lessonTitle, "Au café", "Practice follows Today's path, not the saved next path")
+            let before = store.replica.entries
+            store.reviewLaterWord(first.word.id, in: assignment)
+            XCTAssertNil(store.error)
+            XCTAssertEqual(store.replica.entries, before, "Local practice must not trigger a replica change or sync")
+            XCTAssertEqual(store.plan, market)
+            XCTAssertEqual(store.goal(.vocabulary), 100)
+            XCTAssertEqual(store.nextWordIndex(in: market), 1)
+
+            let restored = StudyStore(directory: directory, defaults: defaults, now: { now })
+            let restoredAssignment = try XCTUnwrap(restored.assignment)
+            let restoredDeck = try XCTUnwrap(restored.laterWordPractice(in: restoredAssignment))
+            XCTAssertEqual(restoredDeck.cards, deck.cards)
+            XCTAssertEqual(restoredDeck.reviewedCount, 1)
+            XCTAssertEqual(restoredDeck.next, deck.cards[1])
+            XCTAssertEqual(restored.pathID, b1.id)
+            market.words.dropFirst().forEach { restored.review($0) }
+            XCTAssertTrue(restored.completed(.vocab))
+            XCTAssertEqual(restored.laterWordPractice(in: restoredAssignment)?.next, deck.cards[1])
+            now = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: now))
+            try restored.ensureDay()
+            XCTAssertEqual(restored.plan?.lesson.id, b1.lessons.first)
+            XCTAssertEqual(restored.plan?.vocabGoal, 100)
+            XCTAssertNil(restored.laterWordPractice(in: restoredAssignment))
+        }
+    }
+
+    @MainActor func testLaterPracticeStaysLocalAtGoal100AndDoesNotCrossProfiles() throws {
+        try withProfile { directory, defaults in
+            let store = StudyStore(directory: directory, defaults: defaults)
+            let path = try XCTUnwrap(store.availablePaths.first { $0.id == official })
+            XCTAssertTrue(store.start(path: path, at: path.lessons[1], today: true))
+            XCTAssertEqual(try store.saveGoals(vocabulary: 100, conjugation: nil), .today)
+            let plan = try XCTUnwrap(store.plan)
+            let assignment = try XCTUnwrap(store.assignment)
+            XCTAssertEqual(plan.vocabGoal, 100)
+            XCTAssertEqual(plan.words.count, 8)
+            let card = try XCTUnwrap(store.laterWordPractice(in: assignment)?.next)
+            store.reviewLaterWord(card.word.id, in: assignment)
+            XCTAssertFalse(store.hasWork)
+            XCTAssertEqual(store.nextWordIndex(in: plan), 0)
+            try store.activate("other-offline-profile")
+            XCTAssertNil(store.laterWordPractice(in: assignment))
+            let unrelated = store.replica.entries
+            store.reviewLaterWord(card.word.id, in: assignment)
+            XCTAssertNotNil(store.error)
+            XCTAssertEqual(store.replica.entries, unrelated)
+            try store.activate("guest")
+            let restoredAssignment = try XCTUnwrap(store.assignment)
+            XCTAssertEqual(store.laterWordPractice(in: restoredAssignment)?.reviewedCount, 1)
+        }
+    }
+
+    @MainActor func testUnreadableExtraPracticeDoesNotLookEmptyOrOverwriteProgress() throws {
+        try withProfile { directory, defaults in
+            let store = StudyStore(directory: directory, defaults: defaults)
+            let path = try XCTUnwrap(store.availablePaths.first { $0.id == official })
+            XCTAssertTrue(store.start(path: path, at: path.lessons[1], today: true))
+            let assignment = try XCTUnwrap(store.assignment)
+            let first = try XCTUnwrap(store.laterWordPractice(in: assignment)?.next)
+            store.reviewLaterWord(first.word.id, in: assignment)
+            let next = try XCTUnwrap(store.laterWordPractice(in: assignment)?.next)
+            let url = directory.appendingPathComponent("\(StudyStore.digest("guest"))-word-practice.json")
+            let corrupt = Data("modified and unreadable".utf8)
+            try corrupt.write(to: url, options: .atomic)
+
+            store.reviewLaterWord(next.word.id, in: assignment)
+            XCTAssertNotNil(store.laterPracticeUnavailable)
+            XCTAssertNil(store.laterWordPractice(in: assignment))
+            XCTAssertEqual(try Data(contentsOf: url), corrupt)
+
+            let reopened = StudyStore(directory: directory, defaults: defaults)
+            XCTAssertNotNil(reopened.laterPracticeUnavailable)
+            let reopenedAssignment = try XCTUnwrap(reopened.assignment)
+            XCTAssertNil(reopened.laterWordPractice(in: reopenedAssignment))
+            reopened.reviewLaterWord(first.word.id, in: reopenedAssignment)
+            XCTAssertEqual(try Data(contentsOf: url), corrupt)
+            XCTAssertEqual(reopened.plan, store.plan, "Only extra practice is unavailable")
+        }
+    }
+
+    @MainActor func testLaterPracticeDeduplicatesAcrossLessonsInPathOrderAndEnds() throws {
+        try withProfile { directory, defaults in
+            let store = StudyStore(directory: directory, defaults: defaults)
+            var plan = try XCTUnwrap(store.plan)
+            var path = try XCTUnwrap(store.availablePaths.first { $0.id == plan.pathID })
+            var second = try XCTUnwrap(store.availableLessons.first { $0.id == path.lessons[1] })
+            var third = try XCTUnwrap(store.availableLessons.first { $0.id == path.lessons[2] })
+            let old = try XCTUnwrap(plan.lesson.words.first)
+            let unique = try XCTUnwrap(second.words.first { word in !plan.lesson.words.contains { $0.id == word.id || $0.prompt == word.prompt } })
+            var cloneWithDifferentID = unique
+            cloneWithDifferentID.id += "-duplicate"
+            second.words = [old, unique]
+            third.words = [cloneWithDifferentID, unique]
+            path.lessons = Array(path.lessons.prefix(3))
+            let cards = LaterWordPractice.cards(after: plan, in: path, lessons: [third, second, plan.lesson])
+            XCTAssertEqual(cards, [.init(word: unique, lessonTitle: second.title)])
+            XCTAssertNil(LaterWordPractice(cards: cards, reviewed: [unique.id]).next)
+            plan.lesson = third
+            XCTAssertTrue(LaterWordPractice.cards(after: plan, in: path, lessons: [second, third]).isEmpty)
+        }
+    }
+
     @MainActor func testUpgradeKeepsImplicitLegacyDefaultAndSeparateImportedCopy() throws {
         try withProfile { directory, defaults in
             defaults.set("existing-replica", forKey: "replicaDevice")

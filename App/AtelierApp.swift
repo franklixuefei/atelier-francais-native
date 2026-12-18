@@ -14,7 +14,7 @@ struct AtelierApp: App {
     @StateObject private var store: StudyStore
     @State private var pronunciation: FrenchPronunciation
     @State private var speechPreparation: SpeechPlaybackPreparation
-    @StateObject private var account = AccountController()
+    @StateObject private var account = AccountController(relaunchConsentStore: .system)
     @State private var appliedVoice: String?
     @State private var launchIntro = LaunchIntroClaim()
 
@@ -955,6 +955,9 @@ private struct TodayView: View {
     #if !os(macOS)
     @Environment(\.colorScheme) private var colorScheme
     #endif
+    #if os(iOS)
+    @State private var choosingTodayPlan = false
+    #endif
 
     init(legacyActivityServices: LegacyTodayActivityServices?) {
         self.legacyActivityServices = legacyActivityServices
@@ -971,6 +974,15 @@ private struct TodayView: View {
                     Text((store.availablePaths.first { $0.id == plan.pathID }?.label.text(store.language) ?? "") + " · " + plan.lesson.level)
                         .font(.subheadline).foregroundStyle(.secondary)
                     Text(plan.lesson.topic.text(store.language)).foregroundStyle(.secondary)
+                    #if os(iOS)
+                    ChooseNextLessonLink().padding(.top, 2)
+                    if store.todayAlternatives.count > 1 {
+                        DisclosureGroup(store.t("Switch today’s lesson", "切换今日课程"), isExpanded: $choosingTodayPlan) {
+                            todayChoices(insideDisclosure: true)
+                        }
+                        .accessibilityIdentifier("today.switch-lesson")
+                    }
+                    #endif
                 }
                 let columns = geometry.size.width >= minimumStudyColumnsWidth && !typeSize.isAccessibilitySize
                 let layout = columns ? AnyLayout(HStackLayout(alignment: .top, spacing: 40))
@@ -979,19 +991,27 @@ private struct TodayView: View {
                     resumeCue(plan).frame(maxWidth: .infinity, alignment: .leading)
                     activityPlan(plan).frame(maxWidth: .infinity, alignment: .leading)
                 }
+                #if os(macOS)
                 if let assignment = store.assignment, !plan.remainingWords.isEmpty {
                     LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
                 }
                 todayChoices()
+                #endif
                 if !store.hasWork && store.dayPlans.allSatisfy({ $0.date == plan.date }) {
                     studyLink(store.t("Choose a starting path", "选择起始学习路径"), presentation: .inline) { LessonsView() }
                 }
             } else if store.todayAlternatives.count > 1 {
+                #if os(iOS)
+                ChooseNextLessonLink()
+                #endif
                 todayChoices()
             } else {
                 VStack(alignment: .leading, spacing: 16) {
                     ContentUnavailableView(store.t("This path is finished", "这条路径已学完"), systemImage: "checkmark.seal",
                                            description: Text(store.t("Choose another path for your next study day.", "选择下个学习日的路径。")))
+                    #if os(iOS)
+                    ChooseNextLessonLink()
+                    #endif
                     studyLink(store.t("Browse learning paths", "浏览学习路径"), presentation: .inline) { LessonsView() }
                 }
             }
@@ -1026,12 +1046,14 @@ private struct TodayView: View {
         return 760
     }
 
-    @ViewBuilder private func todayChoices() -> some View {
+    @ViewBuilder private func todayChoices(insideDisclosure: Bool = false) -> some View {
         let alternatives = store.todayAlternatives
         if alternatives.count > 1 {
             VStack(alignment: .leading, spacing: 12) {
-                Text(store.t("Choose a plan for Today", "选择今日计划"))
-                    .font(.headline).accessibilityAddTraits(.isHeader)
+                if !insideDisclosure {
+                    Text(store.t("Choose a plan for Today", "选择今日计划"))
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                }
                 Text(store.t("Each plan keeps its own progress. Choose the one to continue.",
                              "每个计划独立保留进度。请选择要继续的计划。")).font(.footnote)
                 ForEach(alternatives) { other in
@@ -1039,16 +1061,24 @@ private struct TodayView: View {
                     let progress = store.todayChoiceProgress(other)
                     Button {
                         store.selectTodayPlan(choice)
+                        #if os(iOS)
+                        if store.plan?.id == other.id { choosingTodayPlan = false }
+                        #endif
                     } label: {
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(other.lesson.title)
-                            Text(verbatim: progress)
-                                .font(.footnote).foregroundStyle(.secondary)
+                            if insideDisclosure && store.plan?.id == other.id {
+                                Label(other.lesson.title, systemImage: "checkmark.circle")
+                            } else {
+                                Text(other.lesson.title)
+                            }
+                            Text(verbatim: progress).font(.footnote)
+                                .foregroundStyle(insideDisclosure ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.secondary))
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     .accessibilityLabel(Text(verbatim: other.lesson.title))
                     .accessibilityValue(Text(verbatim: progress))
+                    .accessibilityAddTraits(insideDisclosure && store.plan?.id == other.id ? .isSelected : [])
                 }
             }
         }
@@ -1091,6 +1121,15 @@ private struct TodayView: View {
                 Text(store.t("Come back tomorrow, or revisit a word whenever you like.", "明天再来，或随时回顾想复习的单词。")).foregroundStyle(.secondary)
                 studyLink(store.t("Review mistakes", "复习错误"), presentation: .inline) { MistakesView() }
             }
+            #if os(iOS)
+            if let assignment = store.assignment {
+                if !plan.remainingWords.isEmpty {
+                    LearnMoreTodayButton(assignment: assignment, remaining: plan.remainingWords.count)
+                } else {
+                    LaterWordPracticeEntry(plan: plan, assignment: assignment)
+                }
+            }
+            #endif
         }
     }
     private func activityPlan(_ plan: DayPlan) -> some View {
@@ -1150,8 +1189,9 @@ private struct TodayView: View {
             let next = store.nextWordIndex(in: plan) + 1
             return store.t("Resume word \(next)", "继续第 \(next) 个单词")
         case .verbs:
-            let next = store.nextVerbIndex(in: plan) + 1
-            return store.t("Resume form \(next)", "继续第 \(next) 个变位")
+            let (number, checked) = verbResume(in: plan)
+            return checked ? store.t("See feedback for form \(number)", "查看第 \(number) 个变位的反馈")
+                : store.t("Resume form \(number)", "继续第 \(number) 个变位")
         case .text: return store.t("Continue lesson text", "继续课程文本")
         case .reading: return store.t("Continue daily reading", "继续每日阅读")
         }
@@ -1162,11 +1202,20 @@ private struct TodayView: View {
             let next = store.nextWordIndex(in: plan) + 1
             return store.t("Pick up at word \(next) of \(plan.words.count).", "从第 \(next) 个单词继续，共 \(plan.words.count) 个。")
         case .verbs:
-            let next = store.nextVerbIndex(in: plan) + 1
-            return store.t("Pick up at form \(next) of \(plan.prompts.count).", "从第 \(next) 个变位继续，共 \(plan.prompts.count) 个。")
+            let (number, checked) = verbResume(in: plan)
+            return checked ? store.t("Review your answer to form \(number) of \(plan.prompts.count).",
+                                     "回顾第 \(number) 个变位的答案，共 \(plan.prompts.count) 个。")
+                : store.t("Pick up at form \(number) of \(plan.prompts.count).", "从第 \(number) 个变位继续，共 \(plan.prompts.count) 个。")
         case .text: return plan.lesson.text.title
         case .reading: return store.reading?.title ?? ""
         }
+    }
+
+    private func verbResume(in plan: DayPlan) -> (number: Int, checked: Bool) {
+        guard let assignment = store.assignment,
+              let prompt = store.verbPracticePrompt(in: assignment),
+              let index = plan.prompts.firstIndex(of: prompt) else { return (store.nextVerbIndex(in: plan) + 1, false) }
+        return (index + 1, store.verbAnswer(prompt) != nil)
     }
 }
 @MainActor
@@ -1280,12 +1329,98 @@ private struct LearnMoreTodayButton: View {
                 Label(store.t("Learn more today", "今天多学一点"), systemImage: "plus")
             }
             .buttonStyle(.bordered)
+            #if os(iOS)
+            .accessibilityIdentifier("today.learn-more")
+            #endif
             Text(store.t("Add the remaining \(remaining) words from this lesson. Your daily goal won’t change.",
                          "添加本课剩余 \(remaining) 个单词，不更改每日目标。"))
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
 }
+
+#if os(iOS)
+private struct LaterWordPracticeEntry: View {
+    @EnvironmentObject private var store: StudyStore
+    let plan: DayPlan
+    let assignment: StudyAssignment
+
+    var body: some View {
+        let practice = store.laterWordPractice(in: assignment)
+        VStack(alignment: .leading, spacing: 6) {
+            if let message = store.laterPracticeUnavailable {
+                Text(message).foregroundStyle(.secondary)
+            } else if let practice, practice.next != nil {
+                let title = practice.reviewedCount == 0 ? store.t("Learn more today", "今天多学一点")
+                    : store.t("Resume extra practice", "继续额外练习")
+                studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
+                    Label(title, systemImage: "plus")
+                }
+                .buttonStyle(.bordered)
+                .accessibilityIdentifier("today.learn-more")
+                Text(store.t("All \(plan.words.count) lesson words are assigned. Practice words from later lessons separately.",
+                             "本课 \(plan.words.count) 个单词已全部分配。可单独练习后续课程的单词。"))
+                    .foregroundStyle(.secondary)
+            } else if let practice, practice.reviewedCount > 0 {
+                Text(store.t("Extra practice complete · \(practice.reviewedCount) words reviewed",
+                             "额外练习已完成 · 已复习 \(practice.reviewedCount) 个单词"))
+            } else {
+                Text(store.t("All \(plan.words.count) lesson words are assigned. There are no new words in later lessons.",
+                             "本课 \(plan.words.count) 个单词已全部分配。后续课程没有新单词可练习。"))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .font(.subheadline)
+    }
+}
+
+private struct LaterWordPracticeView: View {
+    @EnvironmentObject private var store: StudyStore
+    let assignment: StudyAssignment
+
+    var body: some View {
+        if store.isCurrent(assignment), let message = store.laterPracticeUnavailable {
+            ContentUnavailableView(store.t("Extra practice unavailable", "额外练习暂不可用"),
+                                   systemImage: "exclamationmark.triangle", description: Text(message))
+        } else if let practice = store.laterWordPractice(in: assignment) {
+            if let card = practice.next {
+                WordDetail(word: card.word, practiceLesson: card.lessonTitle)
+                    .id(card.word.id)
+                    .safeAreaInset(edge: .bottom, spacing: 0) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(store.t("Extra practice · \(practice.reviewedCount) of \(practice.cards.count) reviewed",
+                                         "额外练习 · 已复习 \(practice.reviewedCount) 个，共 \(practice.cards.count) 个"))
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .accessibilityIdentifier("practice.progress")
+                            Button {
+                                store.reviewLaterWord(card.word.id, in: assignment)
+                            } label: {
+                                Text(practice.reviewedCount + 1 == practice.cards.count
+                                     ? store.t("Review and finish", "复习并完成") : store.t("Review and continue", "复习并继续"))
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.large)
+                            .accessibilityIdentifier("practice.review")
+                        }
+                        .padding(12)
+                        .background(.bar)
+                    }
+            } else {
+                ContentUnavailableView(store.t("Extra practice complete", "额外练习已完成"),
+                                       systemImage: "checkmark.circle",
+                                       description: Text(store.t("\(practice.reviewedCount) words reviewed. Your lesson plan is unchanged.",
+                                                                 "已复习 \(practice.reviewedCount) 个单词。学习计划不变。")))
+            }
+        } else {
+            ContentUnavailableView(store.t("Practice is no longer available", "额外练习已不可用"),
+                                   systemImage: "rectangle.on.rectangle",
+                                   description: Text(store.t("Return to Today to see what’s available.", "请返回今日学习查看可用练习。")))
+        }
+    }
+}
+#endif
+
 struct SpeechButtons: View {
     enum Style {
         case prompt
@@ -1571,6 +1706,7 @@ private struct StopPronunciationOnExit: ViewModifier {
 struct WordDetail: View {
     let word: Word
     var dismissWordCardHint: (() -> Void)?
+    var practiceLesson: String?
     #if os(iOS)
     var onDailyScroll: ((DailyCardScrollGeometry) -> Void)?
     #endif
@@ -1602,6 +1738,16 @@ struct WordDetail: View {
         let wordTarget = PronunciationTarget(scope: playbackScope, excerpt: 0)
         let exampleTarget = PronunciationTarget(scope: playbackScope, excerpt: 1)
         return List {
+            if let practiceLesson {
+                Section {
+                    Text(practiceLesson)
+                    Text(store.t("Saved on this device. Doesn’t count toward Today or complete a later lesson.",
+                                 "仅保存在此设备。不计入今日进度，也不会完成后续课程。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text(store.t("Extra practice", "额外练习"))
+                }
+            }
             Section {
                 #if os(macOS)
                 VStack(alignment: .leading, spacing: 10) {
@@ -1620,7 +1766,7 @@ struct WordDetail: View {
                 #endif
                 reviewHint()
                 SpeechButtons(text: word.prompt, target: wordTarget)
-                saveWordButton
+                if practiceLesson == nil { saveWordButton }
             }
             #if os(macOS)
             .controlSize(.large)
@@ -1825,6 +1971,9 @@ struct DailyWordView: View {
                 #endif
             }
             .id(plan.id)
+            #if os(iOS)
+            .onChange(of: plan.id) { _, _ in index = nil }
+            #endif
         } else { NoDayView() }
     }
 
@@ -1900,9 +2049,17 @@ struct DailyWordView: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint(store.t("Adds words without changing your daily goal.", "添加单词不会更改每日目标。"))
+                let canPracticeLater = remaining == 0 && store.laterWordPractice(in: assignment)?.next != nil
+                let laterPractice = studyNavigationLink(.button, destination: { LaterWordPracticeView(assignment: assignment) }) {
+                    Image(systemName: "plus.circle")
+                        .frame(minWidth: 44, minHeight: 44)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(store.t("Practice words from later lessons", "练习后续课程的单词"))
+                .accessibilityHint(store.t("Opens extra practice without changing today's plan.", "打开额外练习，不更改今日计划。"))
+                .accessibilityIdentifier("word-cards.later-practice")
                 let review = Button {
-                    reviewAndAdvance(plan: plan, assignment: assignment, current: current)
-                    revealControls()
+                    if reviewAndAdvance(plan: plan, assignment: assignment, current: current) { revealControls() }
                 } label: {
                     HStack(spacing: 6) {
                         Text(store.t("Review", "复习"))
@@ -1927,7 +2084,7 @@ struct DailyWordView: View {
                         progress
                         Spacer(minLength: 4)
                         if !complete || !last { review.fixedSize(horizontal: true, vertical: false) }
-                        if remaining > 0 { more }
+                        if remaining > 0 { more } else if canPracticeLater { laterPractice }
                     }
                     VStack(spacing: 4) {
                         HStack {
@@ -1935,7 +2092,7 @@ struct DailyWordView: View {
                             Spacer()
                             progress
                             Spacer()
-                            if remaining > 0 { more }
+                            if remaining > 0 { more } else if canPracticeLater { laterPractice }
                         }
                         if !complete || !last { review }
                     }
@@ -1952,18 +2109,19 @@ struct DailyWordView: View {
     }
     #endif
 
-    private func reviewAndAdvance(plan: DayPlan, assignment: StudyAssignment, current: Int) {
-        guard store.isCurrent(assignment) else { return }
-        store.review(plan.words[current], in: assignment)
+    @discardableResult
+    private func reviewAndAdvance(plan: DayPlan, assignment: StudyAssignment, current: Int) -> Bool {
+        guard store.review(plan.words[current], in: assignment) else { return false }
         dismissedQuickStartHint = true
         index = min(current + 1, plan.words.count - 1)
+        return true
     }
 
     @ViewBuilder private func cardFooter(plan: DayPlan, assignment: StudyAssignment, current: Int) -> some View {
         let previous = Button(store.t("Previous", "上一个")) { index = max(0, current - 1) }.disabled(current == 0)
         let count = Text("\(current + 1) / \(plan.words.count)").monospacedDigit()
         let next = Button(store.t("Reviewed · Next", "已复习 · 下一个")) {
-            reviewAndAdvance(plan: plan, assignment: assignment, current: current)
+            _ = reviewAndAdvance(plan: plan, assignment: assignment, current: current)
         }.buttonStyle(.borderedProminent)
         #if os(macOS)
         macStudyActionRow { previous; count; next }

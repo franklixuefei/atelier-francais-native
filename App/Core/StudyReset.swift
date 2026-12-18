@@ -18,8 +18,10 @@ struct StudyResetStateFile {
     let url: URL
 
     func load() throws -> StudyResetState {
-        guard FileManager.default.fileExists(atPath: url.path) else { return StudyResetState() }
-        return try JSONDecoder().decode(StudyResetState.self, from: Data(contentsOf: url))
+        do { return try JSONDecoder().decode(StudyResetState.self, from: Data(contentsOf: url)) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return StudyResetState()
+        }
     }
 
     func save(_ state: StudyResetState) throws {

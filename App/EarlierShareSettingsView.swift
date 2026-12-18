@@ -134,6 +134,7 @@ struct EarlierShareSettingsView: View {
             Button(store.t("Stop checking", "停止检查"), role: .destructive) {
                 account.dismissEarlierShare(control)
             }
+            .disabled(account.earlierSharePendingControl != control)
             Button(store.t("Cancel", "取消"), role: .cancel) {}
         } message: { _ in
             Text(store.t("This does not confirm or repeat the Share. Unconfirmed earlier work stays on this device.",

@@ -4,7 +4,11 @@ import Network
 import SwiftUI
 #if os(macOS)
 import AppKit
+#elseif os(iOS)
+import UIKit
+#endif
 
+#if os(macOS)
 @MainActor
 final class MacSettingsReviewLifetime: ObservableObject {
     @Published private(set) var owner = UUID()
@@ -64,7 +68,7 @@ final class AccountController: ObservableObject {
     private var resetTask: Task<Void, Never>?
     private var resetOperationID: UUID?
     private weak var store: StudyStore?
-    private var accountChecksInFlight = 0
+    @Published private var accountChecksInFlight = 0
     private var pending: Task<Void, Never>?
     private var verificationGeneration = UUID()
     private var syncPreferenceGeneration = UUID()
@@ -78,8 +82,26 @@ final class AccountController: ObservableObject {
     private var accountObservation: AnyCancellable?
     #if os(macOS)
     private var applicationActivationObservation: AnyCancellable?
+    #elseif os(iOS)
+    private var protectedDataObservation: AnyCancellable?
     #endif
     private let configurationOverride: Bool?
+    private let relaunchConsentStore: SyncRelaunchConsentStore?
+    enum RelaunchStatus: Equatable {
+        case none, checking, waiting, guestChanged, saving, sessionOnly, withdrawing, withdrawalFailed
+
+        var blocksSetup: Bool {
+            switch self {
+            case .checking, .waiting, .guestChanged, .withdrawing, .withdrawalFailed: true
+            case .none, .saving, .sessionOnly: false
+            }
+        }
+    }
+    @Published private(set) var relaunchStatus: RelaunchStatus = .none
+    private var shouldCheckRememberedConsent = true
+    private var relaunchAdoptionID: UUID?
+    private var relaunchWriteFence: SyncRelaunchConsentStore.WriteFence?
+    private var retryRelaunchAfterAccountCheck = false
     private let defaults: UserDefaults
     private let notifications: NotificationCenter
     private let dispatchAccountEvent: @Sendable (@escaping AccountEventDelivery) -> Void
@@ -88,6 +110,7 @@ final class AccountController: ObservableObject {
     private let now: () -> ContinuousClock.Instant
     private let coursePayloadWorker = CoursePayloadWorker()
     let earlierShare = EarlierShareFlow()
+    private var earlierShareObservation: AnyCancellable?
     private static let legacySyncPreferenceKey = "privateSyncEnabled"
     private static let consentScopeKey = "privateSyncConsentScopeID"
     private static let learnerKey = "learner"
@@ -103,9 +126,63 @@ final class AccountController: ObservableObject {
         fileprivate let boundary: SyncBoundary
     }
 
-    var earlierShareAvailable: Bool {
+    private var hasEarlierShareAuthority: Bool {
         enabled && ready && store?.syncing == false && !checkingStudyReset && resetOffer == nil &&
-            pendingSyncOptIn == nil && learnerOffer == nil
+            pendingSyncOptIn == nil && learnerOffer == nil && !checkingAccounts && !relaunchStatus.blocksSetup &&
+            relaunchStatus != .saving
+    }
+
+    var earlierShareAvailable: Bool { hasEarlierShareAuthority && !earlierShare.isBusy }
+
+    private var hasEarlierShareReview: Bool {
+        if case .idle = earlierShare.stage { return false }
+        return true
+    }
+
+    private var hasICloudOperation: Bool {
+        checkingAccounts || checkingStudyReset || pendingSyncOptIn != nil || earlierShare.isBusy ||
+            store?.syncing == true || relaunchStatus == .saving
+    }
+
+    private var hasICloudReview: Bool { learnerOffer != nil || resetOffer != nil || hasEarlierShareReview }
+
+    private var canStartICloudReview: Bool {
+        store != nil && !hasICloudOperation && !hasICloudReview && !relaunchStatus.blocksSetup
+    }
+
+    var hasUnresolvedSavedChoice: Bool {
+        configured && ((relaunchConsentStore != nil && shouldCheckRememberedConsent) || relaunchStatus.blocksSetup)
+    }
+
+    var iCloudActionFeedback: String? {
+        guard let store else { return nil }
+        switch relaunchStatus {
+        case .withdrawing:
+            return store.t("Wait for Atelier to remove the saved sync choice.", "请等待 Atelier 移除已保存的同步选择。")
+        case .withdrawalFailed:
+            return store.t("Retry turning off sync before resetting progress or reviewing another iCloud action.",
+                           "请先重试关闭同步，再重置进度或查看其他 iCloud 操作。")
+        case .checking:
+            return store.t("Checking the saved iCloud study profile. Wait or turn off sync.",
+                           "正在检查已保存的 iCloud 学习档案。请稍候，或关闭同步。")
+        case .waiting, .guestChanged:
+            return store.t("Check iCloud to reopen the saved study profile, or turn off sync first.",
+                           "请检查 iCloud 以重新打开已保存的学习档案，或先关闭同步。")
+        default: break
+        }
+        if hasUnresolvedSavedChoice {
+            return store.t("Checking for a saved iCloud study profile…", "正在检查是否有已保存的 iCloud 学习档案…")
+        }
+        if earlierShare.isBusy {
+            return store.t("Wait for the current earlier-work check or Share to finish.", "请等待当前较早学习记录的检查或分享完成。")
+        }
+        if hasICloudOperation {
+            return store.t("Wait for the current iCloud operation to finish.", "请等待当前 iCloud 操作完成。")
+        }
+        if hasICloudReview {
+            return store.t("Finish or cancel the open iCloud review first.", "请先完成或取消已打开的 iCloud 确认。")
+        }
+        return nil
     }
 
     var earlierSharePendingControl: EarlierSharePendingControl? {
@@ -129,7 +206,11 @@ final class AccountController: ObservableObject {
         let boundary = syncBoundary(for: store)
         do {
             let resetState = try store.loadStudyResetState()
-            guard resetState.awaitingChoice == nil, resetState.attemptedReset == nil else { return nil }
+            guard resetState.awaitingChoice == nil, resetState.attemptedReset == nil else {
+                store.syncMessage = store.t("Resolve the pending progress reset before reviewing earlier work.",
+                                            "请先处理待确认的进度重置，再查看较早的学习记录。")
+                return nil
+            }
             let (curriculum, apple) = try appleCatalog(for: store)
             return EarlierShareFlow.Live(store: store, client: client, scope: scope, member: membership,
                                          worker: coursePayloadWorker, curriculum: curriculum, apple: apple,
@@ -141,7 +222,7 @@ final class AccountController: ObservableObject {
                                                membership: membership, profileIDFor: self.profileID(for:))
             }, isCurrent: { [weak self] in
                 guard let self else { return false }
-                return self.earlierShareAvailable && self.canSync(scope) && self.membership == membership &&
+                return self.hasEarlierShareAuthority && self.canSync(scope) && self.membership == membership &&
                     self.syncBoundary(for: store) == boundary
             })
         } catch {
@@ -217,6 +298,7 @@ final class AccountController: ObservableObject {
 
     init(client: AtelierCloudClient? = nil, lifecycle: LearnerRecordLifecycle? = nil, configured: Bool? = nil,
          defaults: UserDefaults = .standard,
+         relaunchConsentStore: SyncRelaunchConsentStore? = nil,
          notifications: NotificationCenter = .default,
          dispatchAccountEvent: @escaping @Sendable (@escaping AccountEventDelivery) -> Void = { delivery in
              Task { await delivery() }
@@ -227,17 +309,28 @@ final class AccountController: ObservableObject {
         self.client = client
         self.lifecycle = lifecycle
         configurationOverride = configured
+        self.relaunchConsentStore = relaunchConsentStore
         self.defaults = defaults
         self.notifications = notifications
         self.dispatchAccountEvent = dispatchAccountEvent
         self.clientFactory = clientFactory
         self.networkUpdates = networkUpdates ?? Self.systemNetworkUpdates
         self.now = now
+        earlierShareObservation = earlierShare.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
     deinit { networkObservation?.cancel() }
     var enabled: Bool { membership != nil }
     var learnerAction: LearnerActionControl? { learnerOffer?.control }
-    var canReviewRemoval: Bool { configured && ready && cloudScope != nil && lifecycle != nil && pendingSyncOptIn == nil }
+    var canReviewRemoval: Bool {
+        configured && ready && cloudScope != nil && lifecycle != nil && canStartICloudReview
+    }
+
+    var canRememberSync: Bool { relaunchConsentStore != nil }
+    var checkingAccounts: Bool { accountChecksInFlight != 0 }
+    var canCheckICloudFromSettings: Bool {
+        configured && store != nil && !hasICloudOperation && !hasICloudReview &&
+            relaunchStatus != .checking && relaunchStatus != .withdrawing && relaunchStatus != .withdrawalFailed
+    }
 
     var configured: Bool {
         if let configurationOverride { return configurationOverride }
@@ -256,11 +349,18 @@ final class AccountController: ObservableObject {
         }
         #if os(macOS)
         observeApplicationActivation()
+        #elseif os(iOS)
+        let dispatch = dispatchAccountEvent
+        protectedDataObservation = notifications.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+            .sink { @Sendable [weak self] _ in
+                dispatch { [weak self] in await self?.retryRelaunchIfIdle() }
+            }
         #endif
         defaults.removeObject(forKey: Self.legacySyncPreferenceKey)
         hasPreviousSyncChoice = hasLegacyPreference
         if store.scope == "guest" { onGuestReady() }
-        await refresh()
+        let launchCheck = Task { [weak self] in await self?.refresh() }
+        await launchCheck.value
     }
 
     private func startClientIfNeeded() throws {
@@ -283,15 +383,18 @@ final class AccountController: ObservableObject {
     }
 
     var canEnableSync: Bool {
-        ready && cloudScope != nil && lifecycle != nil && store != nil
+        ready && cloudScope != nil && lifecycle != nil && store != nil &&
+            !relaunchStatus.blocksSetup
     }
+
+    private var canStartSyncSetup: Bool { !enabled && canEnableSync && canStartICloudReview }
 
     var syncSettingsPresentation: SyncSettingsPresentation {
         let control = syncPreferenceControl
         if let pendingSyncOptIn {
             return .verifying(cancelID: pendingSyncOptIn.decision)
         }
-        return .preference(isOn: enabled, isAvailable: enabled || canEnableSync, control: control)
+        return .preference(isOn: enabled, isAvailable: enabled || canStartSyncSetup, control: control)
     }
 
     var syncSetupPresentation: SyncSetupPresentation? {
@@ -309,19 +412,17 @@ final class AccountController: ObservableObject {
         guard configured, let store, control.decision == syncPreferenceGeneration else { return nil }
         if !value {
             // Withdrawal belongs to this decision, even if verification has fallen back to guest.
-            revokeSyncDecision()
-            return nil
+            guard relaunchStatus != .withdrawing else { return nil }
+            return revokeSyncDecision()
         }
-        guard control.profile == store.generation, pendingSyncOptIn == nil,
-              !enabled, canEnableSync else { return nil }
+        guard control.profile == store.generation, canStartSyncSetup else { return nil }
         return reviewLearnerRecord(forRemoval: false)
     }
 
     @discardableResult
     func reviewLearnerRecord(forRemoval: Bool, settingsReviewOwner: UUID? = nil) -> Task<Void, Never>? {
-        guard let lifecycle, let scope = cloudScope, let store, ready, pendingSyncOptIn == nil,
-              !earlierShare.isBusy, !checkingStudyReset else { return nil }
-        guard forRemoval || !enabled else { return nil }
+        guard forRemoval ? canReviewRemoval : canStartSyncSetup,
+              let lifecycle, let scope = cloudScope, let store else { return nil }
         return startLearnerAction(scope: scope, store: store, setupID: forRemoval ? nil : UUID(),
                                   removalReviewOwner: forRemoval ? settingsReviewOwner : nil) { current in
             do {
@@ -339,12 +440,17 @@ final class AccountController: ObservableObject {
         }
     }
 
+    func canConfirmLearnerAction(_ control: LearnerActionControl) -> Bool {
+        guard lifecycle != nil, let store, let offer = learnerOffer, offer.control == control, ready,
+              !hasICloudOperation, !hasEarlierShareReview, resetOffer == nil, !relaunchStatus.blocksSetup,
+              cloudScope == offer.scope, syncBoundary(for: store) == offer.boundary else { return false }
+        return !enabled || (control.action != .prepare && control.action != .activate && control.action != .join)
+    }
+
     @discardableResult
     func confirmLearnerAction(_ control: LearnerActionControl) -> Task<Void, Never>? {
-        guard let lifecycle, let store, let offer = learnerOffer, offer.control == control, pendingSyncOptIn == nil,
-              !earlierShare.isBusy, !checkingStudyReset,
-              cloudScope == offer.scope, ready, syncBoundary(for: store) == offer.boundary else { return nil }
-        if control.action == .remove { revokeSyncDecision() }
+        guard canConfirmLearnerAction(control), let lifecycle, let store, let offer = learnerOffer else { return nil }
+        let withdrawal = control.action == .remove ? revokeSyncDecision() : nil
         let scope = offer.scope
         return startLearnerAction(scope: scope, store: store, setupID: offer.setupID, setupAction: control.action) { current in
             do {
@@ -359,6 +465,8 @@ final class AccountController: ObservableObject {
                                                 scope: scope, store: store, current: current)
                 case .remove:
                     guard let observed = offer.observation else { throw CloudFailure.revisionMismatch }
+                    await withdrawal?.value
+                    guard current(), self.relaunchStatus != .withdrawalFailed else { return }
                     await self.membershipChange?.value
                     guard current() else { return }
                     try await self.removeLearner(observed, lifecycle: lifecycle, scope: scope, store: store, current: current)
@@ -448,8 +556,7 @@ final class AccountController: ObservableObject {
     }
 
     func forgetUnconfirmedResult(_ control: LearnerActionControl) {
-        guard let offer = learnerOffer, offer.control == control, control.action == .recover,
-              let store, cloudScope == offer.scope, ready, syncBoundary(for: store) == offer.boundary else { return }
+        guard control.action == .recover, canConfirmLearnerAction(control), let offer = learnerOffer, let store else { return }
         do {
             guard try readJournal(for: offer.scope, store: store)?.id == offer.journalID else { throw CloudFailure.revisionMismatch }
             try saveJournal(nil, for: offer.scope, store: store)
@@ -470,11 +577,15 @@ final class AccountController: ObservableObject {
         learnerOffer = nil
     }
 
-    private func revokeSyncDecision() {
+    @discardableResult
+    private func revokeSyncDecision(message: String? = nil) -> Task<Void, Never>? {
         discardPendingOptIn()
         cancelResetAction()
         earlierShare.invalidate()
         syncPreferenceGeneration = UUID()
+        shouldCheckRememberedConsent = false
+        relaunchWriteFence?.invalidate()
+        relaunchWriteFence = nil
         endMembership()
         approvedScope = nil
         pending?.cancel()
@@ -483,13 +594,60 @@ final class AccountController: ObservableObject {
         queuedSync = nil
         reconnectRetry = nil
         clearLegacyPreference()
-        if let store {
-            store.syncMessage = hasPreviousSyncChoice
-                ? store.t("Sync is off. The old sync choice could not be removed.",
-                          "同步已关闭，但未能移除旧的同步选择。")
-                : store.t("Sync is off. Study stays in this local profile.",
-                          "同步已关闭，学习记录仍保留在此本地档案中。")
+        guard let store else { return nil }
+        let off = message ?? (hasPreviousSyncChoice
+            ? store.t("Sync is off. The old sync choice could not be removed.",
+                      "同步已关闭，但未能移除旧的同步选择。")
+            : store.t("Sync is off. Study stays in this local profile.", "同步已关闭，学习记录仍保留在此本地档案中。"))
+        guard let relaunchConsentStore else {
+            store.syncMessage = off
+            return nil
         }
+        let decision = syncPreferenceGeneration
+        relaunchStatus = .withdrawing
+        store.syncMessage = store.t("Sync stopped. Keep Atelier open while it removes the saved choice.",
+                                    "同步已停止。请保持 Atelier 打开，等待移除已保存的选择。")
+        let operation = relaunchConsentStore.revoke(in: store.syncRelaunchDirectory)
+        return Task { [weak self, weak store] in
+            let result = await operation.result
+            guard let self, let store, self.syncPreferenceGeneration == decision,
+                  self.relaunchStatus == .withdrawing else { return }
+            switch result {
+            case .success:
+                self.relaunchStatus = .none
+                store.syncMessage = off
+            case .failure:
+                self.relaunchStatus = .withdrawalFailed
+                store.syncMessage = store.t("Sync stopped for this session. Keep Atelier open and retry turning it off to remove the saved choice.",
+                                            "本次同步已停止。请保持 Atelier 打开并重试关闭同步，以移除已保存的选择。")
+            }
+        }
+    }
+
+    private func rememberConsent(_ membership: LearnerSyncMembership, store: StudyStore) async {
+        guard let relaunchConsentStore else { return }
+        let decision = syncPreferenceGeneration
+        let epoch = store.epoch
+        let fence = SyncRelaunchConsentStore.WriteFence()
+        relaunchWriteFence = fence
+        relaunchStatus = .saving
+        defer { if relaunchWriteFence === fence { relaunchWriteFence = nil } }
+        do {
+            let profile = try store.markSyncRelaunchProfile()
+            try await relaunchConsentStore.save(.init(membership: membership, profile: profile, epoch: epoch),
+                                                in: store.syncRelaunchDirectory, fence: fence).value
+            guard syncPreferenceGeneration == decision, self.membership == membership else { return }
+            relaunchStatus = store.epoch == epoch && store.scope == profileID(for: membership) ? .none : .sessionOnly
+        } catch {
+            guard syncPreferenceGeneration == decision, self.membership == membership else { return }
+            relaunchStatus = .sessionOnly
+        }
+    }
+
+    private func relaunchWaiting(_ store: StudyStore) {
+        relaunchStatus = .waiting
+        store.syncMessage = store.t("iCloud sync is paused until this device can verify your saved choice. Guest study stays separate.",
+                                    "需验证此设备上保存的选择后才会恢复 iCloud 同步。访客学习保持独立。")
     }
 
     private func present(_ observed: LearnerRecordObservation, forRemoval: Bool, scope: CloudScope, store: StudyStore) {
@@ -730,6 +888,7 @@ final class AccountController: ObservableObject {
         let leaving = membership ?? adopting
         membership = nil
         adopting = nil
+        relaunchAdoptionID = nil
         if let leaving, let client {
             _ = queueMembershipChange { await client.endMembership(scopeID: leaving.scopeID, key: leaving.key) }
         }
@@ -822,6 +981,9 @@ final class AccountController: ObservableObject {
             pendingSyncOptIn = nil
             lifecycleTask = nil
             store.error = nil
+            let decision = syncPreferenceGeneration
+            await rememberConsent(member, store: store)
+            guard !Task.isCancelled, syncPreferenceGeneration == decision, membership == member, canSync(scope) else { return }
             await sync()
         } catch {
             if currentProfile() {
@@ -859,6 +1021,10 @@ final class AccountController: ObservableObject {
 
     private func loadBase(from store: StudyStore, membership: LearnerSyncMembership) throws -> SyncBase? {
         guard let bytes = try store.loadSyncBase() else { return nil }
+        return try readBase(bytes, membership: membership)
+    }
+
+    private func readBase(_ bytes: Data, membership: LearnerSyncMembership) throws -> SyncBase {
         let base = try JSONDecoder().decode(SyncBase.self, from: bytes)
         guard base.schemaVersion == CloudProjection.appleCourseSchema else { throw SyncError.newerSchema }
         guard membership.covers(.init(payload: base.payload, schemaVersion: CloudProjection.appleCourseSchema,
@@ -887,7 +1053,9 @@ final class AccountController: ObservableObject {
             if store.scope != "guest" {
                 do { try store.activate("guest") } catch { store.error = error.localizedDescription }
             }
-            store.syncMessage = store.t("Checking iCloud · guest study is available", "正在检查 iCloud · 仍可使用访客模式学习")
+            if relaunchStatus != .withdrawalFailed && relaunchStatus != .withdrawing {
+                store.syncMessage = store.t("Checking iCloud · guest study is available", "正在检查 iCloud · 仍可使用访客模式学习")
+            }
         }
     }
 
@@ -916,7 +1084,7 @@ final class AccountController: ObservableObject {
         guard let store, accountChecksInFlight == 0, !store.syncing, pendingSyncOptIn == nil, learnerOffer == nil,
               !checkingStudyReset, resetOffer == nil, !earlierShare.isBusy, case .idle = earlierShare.stage else { return }
         // Ordinary sync checks the current account without superseding consent or an explicit action.
-        if !ready {
+        if !ready || relaunchStatus == .waiting {
             await checkAccounts()
         } else if enabled {
             await sync()
@@ -926,7 +1094,7 @@ final class AccountController: ObservableObject {
 
     func accountNotification() async {
         accountChecksInFlight += 1
-        defer { accountChecksInFlight -= 1 }
+        defer { finishAccountCheck() }
         invalidateLocalAccount()
         let token = verificationGeneration
         if let client { await queueMembershipChange { await client.invalidateAccount() }.value }
@@ -934,49 +1102,101 @@ final class AccountController: ObservableObject {
         await refresh()
     }
     func refresh(reconnecting expectedScope: CloudScope? = nil) async {
-        guard configured, store != nil, !earlierShare.isBusy else { return }
+        guard configured, store != nil, !earlierShare.isBusy, relaunchStatus != .checking else { return }
         discardPendingOptIn()
         cancelResetAction()
         earlierShare.invalidate()
         await checkAccounts(reconnecting: expectedScope)
     }
 
-    private func checkAccounts(reconnecting expectedScope: CloudScope? = nil) async {
+    func checkICloudFromSettings() async {
+        guard canCheckICloudFromSettings else { return }
+        discardPendingOptIn()
+        cancelResetAction()
+        earlierShare.invalidate()
+        await checkAccounts(fromSettings: true)
+    }
+
+    private func checkAccounts(reconnecting expectedScope: CloudScope? = nil, fromSettings: Bool = false) async {
         guard let store else { return }
         accountChecksInFlight += 1
-        defer { accountChecksInFlight -= 1 }
+        defer { finishAccountCheck() }
         do {
             try startClientIfNeeded()
             observeAccountNotifications()
         } catch {
+            if shouldCheckRememberedConsent, relaunchConsentStore != nil { relaunchWaiting(store) }
             store.error = error.localizedDescription
             return
         }
-        await verifyAccounts(reconnecting: expectedScope)
+        await verifyAccounts(reconnecting: expectedScope, fromSettings: fromSettings)
     }
 
-    private func verifyAccounts(reconnecting expectedScope: CloudScope? = nil) async {
-        guard let client, let store else { return }
+    private func verifyAccounts(reconnecting expectedScope: CloudScope? = nil, fromSettings: Bool) async {
+        guard let client, let store, relaunchStatus != .checking else { return }
         let previousScope = approvedScope
         if previousScope != nil, waitingForNetworkRetry(store) { return }
         let reconnectAtStart = reconnectGeneration
         let token = UUID()
         verificationGeneration = token
-        let boundary = syncBoundary(for: store)
+        var boundary = syncBoundary(for: store)
         syncOperation?.cancel()
         reconnectRetry = nil
         ready = false
+        let guestEdit = store.editGeneration
+        var remembered: SyncRelaunchConsent?
+        defer {
+            if verificationGeneration == token, relaunchStatus == .checking {
+                if remembered != nil, store.editGeneration != guestEdit {
+                    relaunchStatus = .guestChanged
+                    store.syncMessage = store.t("Guest study is still open. Check iCloud when you’re ready to resume the saved profile.",
+                                                "访客学习仍保持打开。准备好返回已保存的档案时，请检查 iCloud。")
+                } else {
+                    relaunchWaiting(store)
+                }
+            }
+        }
+        if shouldCheckRememberedConsent, !enabled, let relaunchConsentStore, relaunchStatus != .guestChanged || fromSettings {
+            relaunchStatus = .checking
+            store.syncMessage = store.t("Checking the saved iCloud choice… Guest study stays separate.",
+                                        "正在检查已保存的 iCloud 选择…访客学习保持独立。")
+            do {
+                let consent = try await relaunchConsentStore.load(in: store.syncRelaunchDirectory).value
+                guard !Task.isCancelled, syncBoundary(for: store) == boundary else { return }
+                remembered = consent
+                if consent == nil {
+                    shouldCheckRememberedConsent = false
+                    relaunchStatus = .none
+                }
+            } catch {
+                guard !Task.isCancelled, syncBoundary(for: store) == boundary else { return }
+                switch error {
+                case SyncRelaunchConsentStore.Failure.invalidGrant, SyncRelaunchConsentStore.Failure.noInstallationIdentity:
+                    let withdrawal = requireNewConsent(store)
+                    boundary = syncBoundary(for: store)
+                    await withdrawal?.value
+                    guard !Task.isCancelled, syncBoundary(for: store) == boundary else { return }
+                default:
+                    iCloudStatus = store.t("Waiting for secure storage on this device", "正在等待本设备的安全存储")
+                    return
+                }
+            }
+        }
         do {
             await membershipChange?.value
-            guard token == verificationGeneration else { return }
+            guard !Task.isCancelled, token == verificationGeneration,
+                  remembered == nil || syncBoundary(for: store) == boundary else { return }
             let state = try await client.refreshAccount(storeID: Self.storeID)
-            guard token == verificationGeneration else { return }
+            guard !Task.isCancelled, token == verificationGeneration else { return }
             let current = syncBoundary(for: store) == boundary
             if expectedScope != nil, !current || !enabled { return }
             iCloudStatus = cloudLabel(state.iCloud, store: store)
             if let scope = state.scope {
                 if let approvedScope, approvedScope != scope {
                     revokeSyncDecision()
+                } else if relaunchStatus == .guestChanged, let cloudScope, cloudScope != scope {
+                    await revokeSyncDecision()?.value
+                    guard !Task.isCancelled, token == verificationGeneration else { return }
                 }
                 if let expectedScope, expectedScope != scope {
                     store.error = CloudFailure.accountChanged.localizedDescription
@@ -989,6 +1209,11 @@ final class AccountController: ObservableObject {
                     displayedAccountScopeID = nil
                 }
                 ready = true
+                if current, let remembered, relaunchStatus == .checking {
+                    await resumeRememberedMembership(remembered, scope: scope, store: store, boundary: boundary, guestEdit: guestEdit)
+                    return
+                }
+                if relaunchStatus.blocksSetup { return }
                 store.syncMessage = canSync(scope)
                     ? store.t("iCloud verified · syncing…", "iCloud 已验证，正在同步…")
                     : store.t("Sync is off. Set up iCloud sync to get started.", "同步已关闭。可在设置中开启 iCloud 同步。")
@@ -997,14 +1222,19 @@ final class AccountController: ObservableObject {
                       isRetryableConnectivityFailure(CloudFailure.iCloudUnavailable(state.iCloud), since: reconnectAtStart) {
                 deferUntilReconnect(.verify(previousScope), for: store, since: reconnectAtStart)
             } else {
-                if enabled, state.iCloud == .noAccount || state.iCloud == .restricted { revokeSyncDecision() }
+                let lostAccount = state.iCloud == .noAccount || state.iCloud == .restricted
+                let withdrawal = current && (enabled || relaunchStatus == .checking || relaunchStatus == .guestChanged) && lostAccount
+                    ? revokeSyncDecision() : nil
                 cloudScope = nil
-                if state.iCloud == .noAccount || state.iCloud == .restricted {
+                if lostAccount {
                     if store.scope != "guest" { try store.activate("guest") }
                     displayedAccountScopeID = nil
                 }
-                store.syncMessage = store.t("iCloud sync is unavailable · guest study is available",
-                                            "iCloud 同步不可用 · 仍可使用访客模式学习")
+                if let withdrawal { await withdrawal.value; return }
+                if !relaunchStatus.blocksSetup {
+                    store.syncMessage = store.t("iCloud sync is unavailable · guest study is available",
+                                                "iCloud 同步不可用 · 仍可使用访客模式学习")
+                }
             }
         } catch {
             guard token == verificationGeneration else { return }
@@ -1016,9 +1246,126 @@ final class AccountController: ObservableObject {
                                                                     for: store, since: reconnectAtStart) {
                 return
             }
+            if relaunchStatus.blocksSetup { return }
             store.syncMessage = "Not synced · account verification failed; existing offline work is preserved"
             store.error = error.localizedDescription
         }
+    }
+
+    private func resumeRememberedMembership(_ consent: SyncRelaunchConsent, scope: CloudScope, store: StudyStore,
+                                            boundary: SyncBoundary, guestEdit: UUID) async {
+        let member = consent.membership
+        let profileID = profileID(for: member)
+        guard let client, let lifecycle, let relaunchConsentStore, !Task.isCancelled,
+              store.scope == "guest", syncBoundary(for: store) == boundary else { return }
+        let adoption = UUID()
+        func current() -> Bool {
+            !Task.isCancelled && relaunchStatus == .checking && ready && cloudScope == scope &&
+                syncBoundary(for: store) == boundary && store.editGeneration == guestEdit
+        }
+        do {
+            guard member.scopeID == scope.id, member.iCloudAccountID == scope.iCloudAccountID,
+                  member.key == Self.learnerKey else {
+                throw SyncRelaunchConsentStore.Failure.invalidGrant
+            }
+            guard current() else { return }
+            let local = try await store.readSyncRelaunchProfile(profileID, consent: consent).value
+            guard current() else { return }
+            let (curriculum, apple) = try appleCatalog(for: store)
+            let base = try readBase(local.base, membership: member)
+            guard let accepted = try await decodeBase(base, membership: member, curriculum: curriculum, apple: apple),
+                  try Self.epoch(of: accepted) == consent.epoch else {
+                throw SyncRelaunchConsentStore.Failure.invalidGrant
+            }
+            guard current() else { return }
+            let observation = try await lifecycle.observe(key: member.key, scope: scope)
+            guard current() else { return }
+            guard case .active(let active) = observation, member.covers(active.versionedRecord),
+                  active.versionedRecord.revision.identity != nil,
+                  active.schemaVersion == CloudProjection.appleCourseSchema else {
+                throw SyncRelaunchConsentStore.Failure.invalidGrant
+            }
+            let remote = try await coursePayloadWorker.checked(active.versionedRecord, membership: member,
+                                                               curriculum: curriculum, apple: apple).replica
+            guard current() else { return }
+            guard try Self.epoch(of: remote) == consent.epoch else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+            try Self.checkHistory(accepted, remainsIn: remote)
+            _ = try CloudProjection.receive(remote, curriculum: curriculum, local: local.replica,
+                                            schemaVersion: CloudProjection.appleCourseSchema, apple: apple)
+            let rechecked = try await relaunchConsentStore.load(in: store.syncRelaunchDirectory).value
+            guard current() else { return }
+            guard rechecked == consent else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+            let latest = try await store.readSyncRelaunchProfile(profileID, consent: consent).value
+            guard current() else { return }
+            guard latest == local else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+            _ = try await client.verifyCurrent(scope: scope)
+            guard current() else { return }
+            relaunchAdoptionID = adoption
+            adopting = member
+            await queueMembershipChange { await client.adopt(member) }.value
+            guard current(), relaunchAdoptionID == adoption, adopting == member else {
+                if relaunchAdoptionID == adoption { endMembership() }
+                return
+            }
+            do {
+                try store.activateSyncRelaunchProfile(profileID, verified: latest)
+            } catch {
+                if store.scope != "guest" {
+                    endMembership()
+                    let withdrawal = requireNewConsent(store)
+                    do { try store.activate("guest") } catch { store.error = error.localizedDescription }
+                    await withdrawal?.value
+                    return
+                }
+                throw error
+            }
+            displayedAccountScopeID = scope.id
+            syncPreferenceGeneration = UUID()
+            approvedScope = scope
+            membership = member
+            adopting = nil
+            relaunchAdoptionID = nil
+            shouldCheckRememberedConsent = false
+            relaunchStatus = .none
+            await sync()
+        } catch {
+            if relaunchAdoptionID == adoption { endMembership() }
+            guard current() else { return }
+            switch error {
+            case is CancellationError: return
+            case CloudFailure.accountChanged, CloudFailure.iCloudUnavailable(.noAccount), CloudFailure.iCloudUnavailable(.restricted):
+                invalidateLocalAccount()
+            case SyncRelaunchConsentStore.Failure.invalidGrant, SyncRelaunchConsentStore.Failure.noInstallationIdentity,
+                 is DecodingError, is ContentError, CloudFailure.revisionMismatch, CloudFailure.malformedRecord,
+                 SyncError.newerSchema:
+                await requireNewConsent(store)?.value
+            case let localError as CocoaError where localError.code == .fileNoSuchFile || localError.code == .fileReadNoSuchFile:
+                await requireNewConsent(store)?.value
+            default:
+                relaunchWaiting(store)
+            }
+        }
+    }
+
+    private func requireNewConsent(_ store: StudyStore) -> Task<Void, Never>? {
+        revokeSyncDecision(message: store.t("The saved choice no longer matches the verified study profile. Set up iCloud sync to continue.",
+                                           "保存的选择已与验证过的学习档案不符。如需继续，请重新设置 iCloud 同步。"))
+    }
+
+    private func retryRelaunchIfIdle() async {
+        guard relaunchStatus == .waiting || relaunchStatus == .checking else { return }
+        guard accountChecksInFlight == 0 else {
+            retryRelaunchAfterAccountCheck = true
+            return
+        }
+        await checkAccounts()
+    }
+
+    private func finishAccountCheck() {
+        accountChecksInFlight -= 1
+        guard accountChecksInFlight == 0, retryRelaunchAfterAccountCheck else { return }
+        retryRelaunchAfterAccountCheck = false
+        Task { [weak self] in await self?.retryRelaunchIfIdle() }
     }
     private static func systemNetworkUpdates() -> AsyncStream<Bool> {
         AsyncStream(Bool.self) { updates in
@@ -1042,7 +1389,10 @@ final class AccountController: ObservableObject {
         networkAvailable = available
         guard reconnected else { return nil }
         reconnectGeneration &+= 1
-        guard let retry = reconnectRetry else { return nil }
+        guard let retry = reconnectRetry else {
+            guard relaunchStatus == .waiting || relaunchStatus == .checking else { return nil }
+            return Task { [weak self] in await self?.retryRelaunchIfIdle() }
+        }
         reconnectRetry = nil
         return retryOnReconnect(retry)
     }
@@ -1302,10 +1652,9 @@ final class AccountController: ObservableObject {
         let observation = try await lifecycle.observe(key: member.key, scope: scope)
         try checkContext()
         if case .ended = member.status(in: observation) {
-            revokeSyncDecision()
+            revokeSyncDecision(message: store.t("This iCloud sync membership has ended. Offline work remains on this device.",
+                                                "此 iCloud 同步资格已结束，离线学习记录仍保留在此设备。"))
             store.error = nil
-            store.syncMessage = store.t("This iCloud sync membership has ended. Offline work remains on this device.",
-                                        "此 iCloud 同步资格已结束，离线学习记录仍保留在此设备。")
             throw CancellationError()
         }
     }
@@ -1393,10 +1742,16 @@ extension AccountController {
         resetOffer?.reviewOwner.map { $0 == owner } ?? true
     }
 
-    var canResetStudyLocally: Bool { !enabled && pendingSyncOptIn == nil && resetOffer == nil && !checkingStudyReset }
+    var canResetStudyLocally: Bool {
+        !enabled && !hasUnresolvedSavedChoice && canStartICloudReview
+    }
+
+    func canConfirmLocalReset(generation: UUID, epoch: String, from control: SyncPreferenceControl) -> Bool {
+        canResetStudyLocally && control == syncPreferenceControl && store?.generation == generation && store?.epoch == epoch
+    }
 
     func resetStudyLocally(generation: UUID, epoch: String, from control: SyncPreferenceControl) {
-        guard canResetStudyLocally, control == syncPreferenceControl, let store, store.epoch == epoch else { return }
+        guard canConfirmLocalReset(generation: generation, epoch: epoch, from: control), let store else { return }
         store.resetProgress(expectedGeneration: generation)
     }
 
@@ -1439,10 +1794,13 @@ extension AccountController {
         checkingStudyReset = false
     }
 
+    var canReviewSharedReset: Bool {
+        ready && canStartICloudReview && client != nil && cloudScope.map(canSync) == true
+    }
+
     @discardableResult
     func reviewSharedReset(settingsReviewOwner: UUID? = nil) -> Task<Void, Never>? {
-        guard let store, let scope = cloudScope, let member = membership, let client,
-              ready, canSync(scope), !store.syncing, !checkingStudyReset, !earlierShare.isBusy, pendingSyncOptIn == nil else { return nil }
+        guard canReviewSharedReset, let store, let scope = cloudScope, let member = membership, let client else { return nil }
         earlierShare.invalidate()
         let boundary = syncBoundary(for: store)
         resetOffer = nil
@@ -1481,10 +1839,15 @@ extension AccountController {
         }
     }
 
+    func canConfirmProgressReset(_ control: ProgressResetControl) -> Bool {
+        guard let store, let offer = resetOffer, offer.control == control else { return false }
+        return resetStillCurrent(offer, store: store) && !hasICloudOperation && learnerOffer == nil &&
+            !hasEarlierShareReview && !relaunchStatus.blocksSetup
+    }
+
     @discardableResult
     func confirmProgressReset(_ control: ProgressResetControl) -> Task<Void, Never>? {
-        guard let store, let offer = resetOffer, offer.control == control, resetStillCurrent(offer, store: store),
-              !store.syncing, !checkingStudyReset, !earlierShare.isBusy else { return nil }
+        guard canConfirmProgressReset(control), let store, let offer = resetOffer else { return nil }
         earlierShare.invalidate()
         resetOffer = nil
         if control.kind == .stopChecking {
@@ -1523,12 +1886,15 @@ extension AccountController {
         resetOffer = nil
     }
 
+    func canStayOfflineAfterReset(_ control: ProgressResetControl) -> Bool {
+        guard let store, let offer = resetOffer, offer.control == control, control.kind != .publish else { return false }
+        return resetStillCurrent(offer, store: store)
+    }
+
     func stayOfflineAfterReset(_ control: ProgressResetControl) {
-        guard let store, let offer = resetOffer, offer.control == control, control.kind != .publish,
-              resetStillCurrent(offer, store: store) else { return }
-        revokeSyncDecision()
-        store.syncMessage = store.t("Sync is off. Your earlier work stays on this device.",
-                                    "同步已关闭，较早的学习记录仍保留在此设备。")
+        guard canStayOfflineAfterReset(control), let store else { return }
+        revokeSyncDecision(message: store.t("Sync is off. Your earlier work stays on this device.",
+                                            "同步已关闭，较早的学习记录仍保留在此设备。"))
     }
 
     private func publishStudyReset(_ offer: ResetOffer, store: StudyStore) async throws {
@@ -1870,13 +2236,27 @@ struct AccountSettingsView: View {
                              "请在各台设备上使用同一个 iCloud 账户。开启同步会打开独立的 iCloud 学习档案，不会迁移访客学习记录或旧档案。")).font(.footnote)
                 Text(store.t("Only language, appearance, playback speed, built-in path/goals, built-in lesson progress and saved built-in word IDs sync. Notes, imports, lookup history, raw answers/drafts and personalized passage bodies stay on this device.",
                              "仅同步语言、外观、朗读速度、内置路径与目标、内置课程进度和内置收藏词的标识。笔记、导入内容、查词历史、原始答案与草稿、个性化文章内容仅在此设备保存。")).font(.footnote)
-                Text(store.t("Sync starts off each time you reopen Atelier. Turning it back on does not upload earlier changes this device has not confirmed as synced. A write already sent to iCloud can still finish.",
-                             "每次重新打开 Atelier 时，同步默认关闭。重新开启同步不会上传本设备尚未确认已同步的旧更改。已发送到 iCloud 的写入仍可能完成。")).font(.footnote)
+                Text(account.canRememberSync
+                     ? store.t("Atelier remembers your choice on this installation when secure storage is available. If you turn sync off, turning it back on won't automatically upload earlier changes. A write already sent to iCloud can still finish.",
+                               "安全存储可用时，Atelier 会在本次安装中记住你的选择。关闭同步后再开启，不会自动上传较早的更改。已发往 iCloud 的写入仍可能完成。")
+                     : store.t("Sync starts off each time you reopen Atelier. Turning it back on does not upload earlier changes this device has not confirmed as synced. A write already sent to iCloud can still finish.",
+                               "每次重新打开 Atelier 时，同步默认关闭。重新开启同步不会上传本设备尚未确认已同步的旧更改。已发送到 iCloud 的写入仍可能完成。")).font(.footnote)
+                if account.canRememberSync {
+                    #if os(macOS)
+                    Text(store.t("Restoring both Atelier’s data and its saved Keychain item from an older backup on this Mac may also restore your old sync choice. Recheck this setting after that kind of restore.",
+                                 "如果在同一台 Mac 上从较早的备份同时恢复 Atelier 数据及其钥匙串项目，旧的同步选择也可能恢复。此类恢复后请检查此设置。")).font(.footnote)
+                    #else
+                    Text(store.t("A device passcode is required to remember sync. If the choice can’t be saved securely, sync stays on only until you quit.",
+                                 "记住同步选择需要设备密码。如果无法安全保存选择，同步仅在本次使用期间开启。")).font(.footnote)
+                    #endif
+                }
                 Text(store.t("Checking for sync or removal may read the existing iCloud study record. Checking alone does not enable sync or merge progress.",
                              "检查同步或删除选项时，可能会读取现有的 iCloud 学习记录。仅检查不会开启同步或合并进度。")).font(.footnote)
                 switch account.syncSettingsPresentation {
                 case .verifying(let cancelID):
-                    ProgressView(store.t("Checking iCloud…", "正在检查 iCloud…"))
+                    ProgressView(account.relaunchStatus == .withdrawing
+                                 ? store.t("Removing saved sync choice…", "正在移除已保存的同步选择…")
+                                 : store.t("Checking iCloud…", "正在检查 iCloud…"))
                         .accessibilityIdentifier("sync.opt-in.verifying")
                     Button(store.t("Cancel", "取消")) {
                         account.cancelSyncOptIn(cancelID)
@@ -1893,6 +2273,18 @@ struct AccountSettingsView: View {
                             account.setEnabled(value, from: control)
                         }))
                         .accessibilityIdentifier("sync.preference")
+                    } else if account.relaunchStatus == .checking {
+                        ProgressView(store.t("Checking saved sync choice…", "正在检查已保存的同步选择…"))
+                            .accessibilityIdentifier("sync.relaunch.checking")
+                        Button(store.t("Turn off sync", "关闭同步")) { account.setEnabled(false, from: control) }
+                    } else if account.relaunchStatus == .waiting || account.relaunchStatus == .guestChanged {
+                        LabeledContent(store.t("Sync with iCloud", "与 iCloud 同步"), value: store.t("Paused", "已暂停"))
+                        Button(store.t("Turn off sync", "关闭同步")) { account.setEnabled(false, from: control) }
+                    } else if account.relaunchStatus == .withdrawing {
+                        ProgressView(store.t("Removing saved sync choice…", "正在移除已保存的同步选择…"))
+                    } else if account.relaunchStatus == .withdrawalFailed {
+                        LabeledContent(store.t("Sync with iCloud", "与 iCloud 同步"), value: store.t("Stopped for this session", "本次同步已停止"))
+                        Button(store.t("Retry turning off sync", "重试关闭同步")) { account.setEnabled(false, from: control) }
                     } else {
                         LabeledContent(store.t("Sync with iCloud", "与 iCloud 同步"), value: store.t("Off", "已关闭"))
                         Button(store.t("Set Up iCloud Sync", "设置 iCloud 同步")) {
@@ -1908,14 +2300,26 @@ struct AccountSettingsView: View {
                         }
                         .accessibilityIdentifier("sync.remove-previous-choice")
                     }
-                    if !account.ready {
-                        Button(store.t("Check iCloud", "检查 iCloud")) { Task { await account.refresh() } }
-                    } else {
-                        Button(store.t("Sync now", "立即同步")) { Task { await account.refresh() } }
-                            .disabled(!isOn || store.syncing)
+                    if account.relaunchStatus != .checking && account.relaunchStatus != .withdrawing &&
+                        account.relaunchStatus != .withdrawalFailed {
+                        if account.checkingAccounts && !account.ready {
+                            ProgressView(store.t("Checking iCloud…", "正在检查 iCloud…"))
+                        } else if !account.ready || account.relaunchStatus == .waiting || account.relaunchStatus == .guestChanged {
+                            Button(store.t("Check iCloud", "检查 iCloud")) { Task { await account.checkICloudFromSettings() } }
+                                .disabled(!account.canCheckICloudFromSettings)
+                        } else {
+                            Button(store.t("Sync now", "立即同步")) { Task { await account.checkICloudFromSettings() } }
+                                .disabled(!isOn || !account.canCheckICloudFromSettings)
+                        }
                     }
                     if store.syncing { ProgressView() }
                     Text(store.syncMessage).font(.footnote)
+                    if account.relaunchStatus == .saving {
+                        ProgressView(store.t("Saving this device’s sync choice…", "正在保存本设备的同步选择…"))
+                    } else if account.relaunchStatus == .sessionOnly {
+                        Text(store.t("Sync is on for this session only. Atelier could not save the choice securely.",
+                                     "同步仅在本次使用期间开启。Atelier 未能安全保存该选择。")).font(.footnote)
+                    }
                     earlierWork
                     if isOn { EarlierShareSettingsView(flow: account.earlierShare, reviewOwner: reviewOwner) }
                     if let control = account.learnerAction {
@@ -1927,6 +2331,9 @@ struct AccountSettingsView: View {
                             account.reviewLearnerRecord(forRemoval: true, settingsReviewOwner: reviewOwner)
                         }
                         .disabled(!account.canReviewRemoval)
+                        if !account.canReviewRemoval, let reason = account.iCloudActionFeedback, !account.hasUnresolvedSavedChoice {
+                            Text(reason).font(.footnote).foregroundStyle(.secondary)
+                        }
                     }
                 }
 
@@ -1965,10 +2372,17 @@ struct AccountSettingsView: View {
         Button(content.title, role: control.action == .remove ? .destructive : nil) {
             account.confirmLearnerAction(control)
         }
+        .disabled(!account.canConfirmLearnerAction(control))
         if control.action == .recover {
             Button(store.t("Dismiss unconfirmed result", "关闭未确认的结果")) {
                 account.forgetUnconfirmedResult(control)
             }
+            .disabled(!account.canConfirmLearnerAction(control))
+        }
+        if !account.canConfirmLearnerAction(control) {
+            Text(store.t("This iCloud action can’t continue right now. Wait for the current check or cancel the review.",
+                         "当前无法继续此 iCloud 操作。请等待当前检查完成，或取消此次确认。"))
+                .font(.footnote).foregroundStyle(.secondary)
         }
         Button(store.t("Cancel", "取消")) { account.cancelLearnerOffer(control) }
     }

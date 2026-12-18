@@ -17,6 +17,20 @@ struct FrenchPronunciationTests {
         }
     }
 
+    @Test func manualRefreshReportsEmptyUnchangedAndUpdatedWithoutChangingExplicitSelection() throws {
+        let driver = FakeSpeechDriver(voices: [france, canada])
+        let speech = FrenchPronunciation(automaticVoicePolicy: try francePolicy, driver: driver)
+        speech.selectVoice(identifier: canada.id)
+        #expect(speech.refreshVoices() == .unchanged)
+        driver.voices = [english]
+        #expect(speech.refreshVoices() == .noneInstalled)
+        #expect(speech.selectedVoiceID == canada.id)
+        driver.voices = [premiumFrance]
+        #expect(speech.refreshVoices() == .updated(count: 1))
+        #expect(speech.selectedVoiceID == canada.id)
+        #expect(speech.voiceAvailability == .selectedVoiceUnavailable(identifier: canada.id))
+    }
+
     @Test func thomasMetadataAndBestInstalledVariantWinWithoutIdentifierPinning() throws {
         let standard = FrenchVoice(id: "platform-A", name: "Thomas", language: "fr-FR", quality: .standard)
         let enhanced = FrenchVoice(id: "platform-B", name: "Thomas", language: "fr-FR", quality: .enhanced)

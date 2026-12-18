@@ -62,8 +62,13 @@ struct SettingsView: View {
     @ScaledMetric(relativeTo: .body) private var goalFieldWidth = 104.0
     @State private var vocabulary: String?
     @State private var conjugation: String?
+    @State private var goalEditorID = UUID()
     @State private var goalInputErrors: [DailyGoal: DailyGoal.InputError] = [:]
-    @State private var savedTiming: StudyStore.GoalTiming?
+    @State private var goalFeedback: GoalFeedback?
+    #if os(iOS)
+    @State private var savedPath: PathConfirmation?
+    @State private var pendingPath: PendingPath?
+    #endif
     @State private var syncSetupID: UUID?
     @FocusState private var focusedGoal: DailyGoal?
     var reviewOwner: UUID? = nil
@@ -85,16 +90,13 @@ struct SettingsView: View {
                     Text(store.t("Light", "浅色")).tag("light")
                     Text(store.t("Dark", "深色")).tag("dark")
                 }
-                Picker(store.usesAppleCourseRecord ? store.t("Usual study path", "常用学习路径")
-                       : store.t("Next study day's path", "下个学习日的路径"),
-                       selection: Binding(get: { store.pathID }, set: store.selectPath)) {
+                Picker(pathTitle, selection: pathSelection) {
                     ForEach(store.availablePaths) { path in Text(store.pathLabel(path)).tag(path.id) }
                 }
-                Text(store.usesAppleCourseRecord
-                     ? store.t("This sets your usual path. It does not choose between shared next lessons. Imported paths stay on this device.",
-                               "此设置用于选择常用路径，不会替你选择共享的下节课。导入的路径仅保存在本机。")
-                     : store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。"))
-                    .font(.footnote).foregroundStyle(.secondary)
+                pathFeedback
+                #if os(iOS)
+                if currentPendingPath == nil { ChooseNextLessonLink() }
+                #endif
             }
             AppleNextLessonSection()
             Section {
@@ -183,6 +185,11 @@ struct SettingsView: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             if focusedGoal != nil { focusedGoalSaveBar }
         }
+        .onChange(of: store.nextLessonContext) { _, _ in
+            pendingPath = nil
+            savedPath = nil
+            goalFeedback = nil
+        }
         #endif
         .onChange(of: store.scope) { _, _ in clearGoalDrafts() }
         .onDisappear { speechPreparation.stop(speech) }
@@ -245,6 +252,12 @@ struct SettingsView: View {
                         .accessibilityHidden(true)
                 }
                 Text(detail)
+                if case .confirmation(let control) = setup.step, !account.canConfirmLearnerAction(control) {
+                    Text(store.t("This check is no longer ready to confirm. Wait or cancel and try again.",
+                                 "当前无法确认此次检查。请等待，或取消后重试。"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Text(store.t("Sync is off. Guest study stays on this device.",
                              "同步仍未开启。访客学习记录保留在此设备。"))
                     .font(.footnote)
@@ -264,6 +277,7 @@ struct SettingsView: View {
                 Button(primary) { account.confirmLearnerAction(control) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("sync.opt-in.sheet.confirm")
+                    .disabled(!account.canConfirmLearnerAction(control))
             }
         }
 
@@ -306,7 +320,7 @@ struct SettingsView: View {
         }
     }
 
-    var backup: JSONDocument<Replica> { JSONDocument(value: archivedBackup ?? store.replica) }
+    var backup: JSONDocument<Replica> { JSONDocument(value: store.backupReplica(archivedBackup ?? store.replica)) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
     }
@@ -358,27 +372,56 @@ struct SettingsView: View {
         goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
         goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
         Button(saveGoalsTitle, action: saveGoals).disabled(!hasGoalDraft)
-        if let savedTiming, !hasGoalDraft {
-            Label(confirmation(for: savedTiming), systemImage: "checkmark.circle")
+        #if os(iOS)
+        if let plan = store.plan {
+            let timing = if let target = store.nextDayTarget(for: .vocabulary, comparedTo: plan) {
+                store.t("\(plan.words.count) word cards assigned today. Goal of \(target) applies next study day.",
+                        "今日已分配 \(plan.words.count) 张单词卡。\(target) 张的目标从下个学习日生效。")
+            } else {
+                store.t("Today: \(plan.words.count) word cards assigned from this lesson.",
+                        "今日已从本课分配 \(plan.words.count) 张单词卡。")
+            }
+            Text(timing)
                 .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("settings.goals.assigned-today")
+        }
+        #endif
+        if let goalFeedback, !hasGoalDraft {
+            Label(confirmation(for: goalFeedback), systemImage: goalFeedback.symbol)
+                .font(.footnote).foregroundStyle(.secondary)
+                .accessibilityIdentifier("goals.result")
         } else if let goalValidationMessage {
             Text(goalValidationMessage).font(.footnote).foregroundStyle(.red)
         }
     }
 
-    private func confirmation(for timing: StudyStore.GoalTiming) -> String {
-        switch timing {
-        case .today:
+    private enum GoalFeedback {
+        case unchanged, saved(StudyStore.GoalTiming)
+
+        var symbol: String {
+            switch self {
+            case .unchanged: "info.circle"
+            case .saved: "checkmark.circle"
+            }
+        }
+    }
+
+    private func confirmation(for feedback: GoalFeedback) -> String {
+        switch feedback {
+        case .unchanged:
+            store.t("Goals are unchanged.", "学习目标未更改。")
+        case .saved(.today):
             store.t("Saved and applied to today’s plan", "已保存，今日计划已更新")
-        case .nextStudyDay:
+        case .saved(.nextStudyDay):
             store.t("Saved for the next study day", "已保存，下个学习日生效")
-        case .todayWithExtraVocabulary:
+        case .saved(.todayWithExtraVocabulary):
             store.t("Goals saved. Today still includes the extra words you added.",
                     "目标已保存。今日计划仍保留你额外添加的单词。")
         }
     }
 
     private func goalField(_ goal: DailyGoal, draft: Binding<String?>, title: String) -> some View {
+        let editorID = goalEditorID
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 12))
@@ -390,8 +433,11 @@ struct SettingsView: View {
             TextField("", text: Binding(
                 get: { draft.wrappedValue ?? String(store.goal(goal)) },
                 set: {
+                    // A dismissed native field may deliver its last edit after saving.
+                    guard editorID == goalEditorID else { return }
+                    guard goalFeedback == nil || $0 != String(store.goal(goal)) else { return }
                     draft.wrappedValue = $0
-                    savedTiming = nil
+                    goalFeedback = nil
                     if goalInputErrors[goal] != nil { _ = validateGoalDraft($0, for: goal) }
                 }
             ))
@@ -402,6 +448,7 @@ struct SettingsView: View {
             .frame(maxWidth: goalFieldWidth)
             .accessibilityLabel(Text(verbatim: title))
             .focused($focusedGoal, equals: goal)
+            .id(editorID)
             #if os(iOS)
             .keyboardType(.numberPad)
             #endif
@@ -420,9 +467,14 @@ struct SettingsView: View {
             return
         }
         do {
+            #if os(iOS)
+            let timing = try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal, preserveStartedDay: true)
+            #else
             let timing = try store.saveGoals(vocabulary: wordGoal, conjugation: verbGoal)
-            clearGoalDrafts()
-            savedTiming = timing
+            #endif
+            let feedback = timing.map(GoalFeedback.saved) ?? .unchanged
+            clearGoalDrafts(feedback: feedback)
+            AccessibilityNotification.Announcement(confirmation(for: feedback)).post()
         } catch {
             store.error = error.localizedDescription
         }
@@ -439,17 +491,161 @@ struct SettingsView: View {
         }
     }
 
-    private func clearGoalDrafts() {
+    private func clearGoalDrafts(feedback: GoalFeedback? = nil) {
+        goalEditorID = UUID()
+        goalFeedback = feedback
+        focusedGoal = nil
         vocabulary = nil
         conjugation = nil
         goalInputErrors = [:]
-        savedTiming = nil
-        focusedGoal = nil
     }
+
+    private var pathTitle: String {
+        #if os(iOS)
+        store.t("Study path", "学习路径")
+        #else
+        store.usesAppleCourseRecord ? store.t("Usual study path", "常用学习路径")
+            : store.t("Next study day's path", "下个学习日的路径")
+        #endif
+    }
+
+    private var pathHelp: String {
+        #if os(iOS)
+        let result = pathConfirmationMessage == nil ? nil : savedPath?.result
+        if store.usesAppleCourseRecord {
+            if store.isBundledPath(store.pathID) {
+                return store.t("Shared next lessons take priority over your study path. Resolve conflicting lesson choices separately.",
+                               "已选的共享课程优先于学习路径。若下节课选项冲突，请单独处理。")
+            }
+            return store.t("This path is local to this device. Shared lesson choices are kept separately.",
+                           "此路径仅在本设备使用。共享课程选项单独保留。")
+        }
+        if result == .nextStudyDay {
+            return store.t("Applies from the next study day.", "从下个学习日生效。")
+        }
+        return store.t("Choose a path, then choose when to start it.", "选择学习路径后，再选择何时开始。")
+        #else
+        store.usesAppleCourseRecord
+            ? store.t("This sets your usual path. It does not choose between shared next lessons. Imported paths stay on this device.",
+                      "此设置用于选择常用路径，不会替你选择共享的下节课。导入的路径仅保存在本机。")
+            : store.t("Path changes take effect on your next study day.", "路径更改从下个学习日生效。")
+        #endif
+    }
+
+    @ViewBuilder private var pathFeedback: some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 6) {
+            if let pending = currentPendingPath,
+               let path = store.availablePaths.first(where: { $0.id == pending.id }) {
+                Text(store.t("When should \(store.pathLabel(path)) start?", "何时开始「\(store.pathLabel(path))」？"))
+                    .font(.subheadline.weight(.semibold))
+                Text(store.t("Starting today keeps your other lesson and its progress. Starting next study day keeps Today as it is.",
+                             "今天开始不会丢失原课程或进度。从下个学习日开始则不更改今日课程。"))
+                    .font(.footnote).foregroundStyle(.secondary)
+                if store.usesAppleCourseRecord {
+                    Text(store.t("This does not replace a shared next lesson or resolve conflicting choices.",
+                                 "此操作不会替换共享的下节课，也不会解决课程选项冲突。"))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                Button(store.t("Start today", "今天开始")) { applyPath(pending, timing: .today) }
+                    .buttonStyle(.bordered).accessibilityIdentifier("settings.path-start-today")
+                Button(store.t("Start next study day", "下个学习日开始")) { applyPath(pending, timing: .nextStudyDay) }
+                    .buttonStyle(.bordered).accessibilityIdentifier("settings.path-start-next")
+                Button(store.t("Cancel", "取消")) { pendingPath = nil }
+                    .buttonStyle(.borderless)
+            } else if let message = pathConfirmationMessage {
+                Label(message, systemImage: "checkmark.circle")
+                    .font(.subheadline)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("settings.path-saved")
+            }
+            if currentPendingPath == nil {
+                Text(pathHelp).font(.footnote).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        #else
+        Text(pathHelp).font(.footnote).foregroundStyle(.secondary)
+        #endif
+    }
+
+    private var pathSelection: Binding<String> {
+        #if os(iOS)
+        let context = store.nextLessonContext
+        return Binding(get: { currentPendingPath?.id ?? store.pathID }, set: { id in
+            guard context == store.nextLessonContext else { return }
+            savedPath = nil
+            pendingPath = id == store.pathID ? nil : PendingPath(id: id, previous: store.pathID, context: context)
+            if pendingPath != nil {
+                AccessibilityNotification.Announcement(store.t("Choose when to start this path.", "请选择何时开始此路径。")).post()
+            }
+        })
+        #else
+        Binding(get: { store.pathID }, set: { _ = store.selectPath($0) })
+        #endif
+    }
+
+    #if os(iOS)
+    private struct PendingPath {
+        let id: String
+        let previous: String
+        let context: StudyStore.NextLessonContext
+    }
+
+    private struct PathConfirmation {
+        let id: String
+        let context: StudyStore.NextLessonContext
+        let result: StudyStore.PathChange
+        let defaultPath: String
+        let nextChoices: [String]?
+    }
+
+    private var currentPendingPath: PendingPath? {
+        guard let pendingPath, pendingPath.previous == store.pathID,
+              pendingPath.context == store.nextLessonContext else { return nil }
+        return pendingPath
+    }
+
+    private func applyPath(_ pending: PendingPath, timing: StudyStore.PathTiming) {
+        savedPath = nil
+        guard let result = store.changeStudyPath(pending.id, timing: timing, from: pending.context,
+                                                expectedPath: pending.previous) else { return }
+        pendingPath = nil
+        savedPath = PathConfirmation(id: pending.id, context: pending.context, result: result,
+                                     defaultPath: store.pathID, nextChoices: observedNextChoices)
+        if let message = pathConfirmationMessage { AccessibilityNotification.Announcement(message).post() }
+    }
+
+    private var observedNextChoices: [String]? {
+        guard case .success(let choices) = Result(catching: { try store.appleNextChoices() }) else { return nil }
+        return choices?.observed ?? []
+    }
+
+    private var pathConfirmationMessage: String? {
+        guard let savedPath, savedPath.defaultPath == store.pathID, savedPath.context == store.nextLessonContext,
+              store.error == nil, let choices = savedPath.nextChoices, choices == observedNextChoices,
+              let path = store.availablePaths.first(where: { $0.id == savedPath.id }) else { return nil }
+        let name = store.pathLabel(path)
+        switch savedPath.result {
+        case .today, .todayKeepingNextLesson:
+            guard store.plan?.pathID == savedPath.id else { return nil }
+            if savedPath.result == .todayKeepingNextLesson {
+                return store.t("Started \(name) today. Your selected next lesson is unchanged.",
+                               "今日已开始「\(name)」。已选的下节课不变。")
+            }
+            return store.t("Started \(name) today. Your other plans are still in Today.",
+                           "今日已开始「\(name)」。其他计划仍保留在今日学习。")
+        case .nextStudyDay:
+            return store.t("\(name) saved. Today’s lesson is unchanged.",
+                           "已保存「\(name)」。今日课程不变。")
+        }
+    }
+    #endif
 
     private struct VoiceSelectionControls: View {
         @EnvironmentObject private var store: StudyStore
         @Environment(FrenchPronunciation.self) private var speech
+        @State private var refresh: (result: FrenchPronunciation.VoiceRefreshResult, voices: [FrenchVoice])?
 
         var body: some View {
             Picker(store.t("Installed voice", "已安装语音"), selection: Binding(get: {
@@ -481,7 +677,28 @@ struct SettingsView: View {
                     downloadInstructions
                 }
             }
-            Button(store.t("Refresh installed voices", "刷新已安装语音")) { speech.refreshVoices() }
+            Button(store.t("Refresh installed voices", "刷新已安装语音")) {
+                let result = speech.refreshVoices()
+                refresh = (result, speech.availableVoices)
+                AccessibilityNotification.Announcement(refreshMessage(result)).post()
+            }
+            if let refresh, refresh.voices == speech.availableVoices {
+                Text(refreshMessage(refresh.result))
+                    .font(.footnote).foregroundStyle(.secondary)
+                    .accessibilityIdentifier("voices.refresh-result")
+            }
+        }
+
+        private func refreshMessage(_ result: FrenchPronunciation.VoiceRefreshResult) -> String {
+            switch result {
+            case .noneInstalled:
+                store.t("No installed French voices found.", "未找到已安装的法语语音。")
+            case .unchanged:
+                store.t("The installed French voice list is unchanged.", "已安装的法语语音列表未变化。")
+            case .updated(let count):
+                store.t("Voice list updated. Installed French voices: \(count).",
+                        "语音列表已更新。已安装 \(count) 个法语语音。")
+            }
         }
 
         @ViewBuilder private var downloadInstructions: some View {

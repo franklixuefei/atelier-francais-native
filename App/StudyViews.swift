@@ -195,8 +195,8 @@ struct DrillView: View {
                         Text(checked.expected).font(.title3)
                         Text(word.example.plain)
                         Button(store.t("Next", "下一个")) {
-                            guard generation == store.generation, assignment.map(store.isCurrent) != false else { return }
-                            store.set(drillKey + "/index", cardIndex + 1)
+                            guard store.advanceCheckedDrill(sessionKey: drillKey, index: cardIndex,
+                                                           generation: generation, in: assignment) else { return }
                             given = store.read(drillKey + "/draft/\(cardIndex + 1)", fallback: "")
                         }.buttonStyle(.borderedProminent)
                     } else {

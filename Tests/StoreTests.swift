@@ -2,6 +2,107 @@ import XCTest
 @testable import AtelierCore
 
 final class StoreTests: XCTestCase {
+    @MainActor func testFailedWritesDoNotReportReviewDrillOrCompanionSuccess() throws {
+        let suite = "AtelierRetry-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
+        let assignment = try XCTUnwrap(store.assignment)
+        let word = try XCTUnwrap(store.plan?.words.first)
+        let prompt = try XCTUnwrap(store.plan?.prompts.first)
+        let verb = try XCTUnwrap(store.curriculum?.verbs.first { $0.id == prompt.verbID })
+        let key = assignment.drillPrefix + "recall"
+        let draft = "mon essai"
+        XCTAssertTrue(store.set(key + "/draft/0", draft))
+        XCTAssertFalse(store.advanceCheckedDrill(sessionKey: key, index: 0, generation: store.generation, in: assignment))
+        store.checkDrillAnswer(word, given: draft, sessionKey: key, index: 0, in: assignment)
+        let record = CompanionRecord(volume: 1, lesson: "1", title: "Notes", pages: "", notes: "", audioURL: "", words: [])
+        let recordKey = "companion/\(record.id)"
+        XCTAssertTrue(store.set(recordKey, record))
+        store.draftVerbAnswer(draft, for: prompt, in: assignment)
+        let original = store.replica.entries
+        let file = directory.appendingPathComponent("\(StudyStore.digest("guest")).json")
+        let backup = directory.appendingPathComponent("preserved.json")
+        try FileManager.default.moveItem(at: file, to: backup)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+
+        XCTAssertFalse(store.review(word))
+        XCTAssertFalse(store.answer(prompt, given: draft, verb: verb))
+        XCTAssertEqual(store.verbPracticePrompt(in: assignment), prompt)
+        XCTAssertNil(store.verbAnswer(prompt))
+        XCTAssertFalse(store.advanceCheckedDrill(sessionKey: key, index: 0, generation: store.generation, in: assignment))
+        var edited = record
+        edited.notes = "Keep this draft"
+        XCTAssertFalse(store.set(recordKey, edited))
+        XCTAssertFalse(store.delete(recordKey))
+        XCTAssertEqual(store.replica.entries, original)
+        XCTAssertEqual(store.read(key + "/draft/0", fallback: ""), draft)
+        XCTAssertEqual(store.read(assignment.workKey(.verbs, item: "draft/\(prompt.id)"), fallback: ""), draft)
+        XCTAssertEqual(store.companionRecords.map(\.title), ["Notes"])
+        XCTAssertNotNil(store.error)
+
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: backup, to: file)
+        XCTAssertTrue(store.review(word), "The current action's result is independent of an earlier error")
+        XCTAssertTrue(store.answer(prompt, given: draft, verb: verb))
+        XCTAssertTrue(store.advanceCheckedDrill(sessionKey: key, index: 0, generation: store.generation, in: assignment))
+        XCTAssertFalse(store.advanceCheckedDrill(sessionKey: key, index: 0, generation: store.generation, in: assignment))
+        XCTAssertTrue(store.set(recordKey, edited))
+        XCTAssertTrue(store.delete(recordKey))
+        XCTAssertTrue(store.companionRecords.isEmpty)
+        let saved = store.replica.entries
+        XCTAssertNil(try store.saveGoals(vocabulary: store.goal(.vocabulary), conjugation: store.goal(.conjugation),
+                                         preserveStartedDay: true))
+        XCTAssertEqual(store.replica.entries, saved, "Retyping the active goals isn't a save")
+    }
+
+    @MainActor func testDailyVerbFeedbackPinsExactPromptAcrossReopenSkipsGapsAndCompletes() throws {
+        let suite = "AtelierVerbFeedback-\(UUID().uuidString)"
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer {
+            try? FileManager.default.removeItem(at: directory)
+            defaults.removePersistentDomain(forName: suite)
+        }
+        let store = StudyStore(directory: directory, defaults: defaults)
+        let assignment = try XCTUnwrap(store.assignment)
+        let plan = try XCTUnwrap(store.plan)
+        let first = plan.prompts[0]
+        let second = plan.prompts[1]
+        let last = try XCTUnwrap(plan.prompts.last)
+        let verbs = try XCTUnwrap(store.curriculum?.verbs)
+        let firstVerb = try XCTUnwrap(verbs.first { $0.id == first.verbID })
+        let secondVerb = try XCTUnwrap(verbs.first { $0.id == second.verbID })
+        XCTAssertFalse(store.answer(first, given: " ", verb: firstVerb))
+        XCTAssertTrue(store.answer(second, given: "held answer", verb: secondVerb))
+        XCTAssertTrue(store.answer(first, given: firstVerb.spoken(first.person), verb: firstVerb))
+        XCTAssertEqual(store.verbPracticePrompt(in: assignment), first)
+        let restored = StudyStore(directory: directory, defaults: defaults)
+        let current = try XCTUnwrap(restored.assignment)
+        XCTAssertEqual(restored.verbPracticePrompt(in: current), first)
+        XCTAssertEqual(restored.verbAnswer(first)?.given, firstVerb.spoken(first.person))
+        XCTAssertEqual(restored.nextVerbPracticePrompt(after: first, in: current), plan.prompts[2])
+        restored.continueVerbPractice(after: first, in: current)
+        XCTAssertEqual(restored.verbPracticePrompt(in: current), plan.prompts[2])
+        let lastVerb = try XCTUnwrap(verbs.first { $0.id == last.verbID })
+        XCTAssertTrue(restored.answer(last, given: lastVerb.spoken(last.person), verb: lastVerb))
+        XCTAssertEqual(restored.nextVerbPracticePrompt(after: last, in: current), plan.prompts[2], "Visit remaining gaps")
+        for prompt in plan.prompts.dropFirst(2).dropLast() {
+            let verb = try XCTUnwrap(verbs.first { $0.id == prompt.verbID })
+            XCTAssertTrue(restored.answer(prompt, given: verb.spoken(prompt.person), verb: verb))
+        }
+        let completed = try XCTUnwrap(restored.verbPracticePrompt(in: current))
+        XCTAssertTrue(restored.completed(.verbs))
+        XCTAssertNil(restored.nextVerbPracticePrompt(after: completed, in: current))
+        let state = restored.replica.entries
+        restored.continueVerbPractice(after: completed, in: current)
+        XCTAssertEqual(restored.replica.entries, state)
+    }
+
     @MainActor func testGuestLessonPreviewTracksThePersistedNextChoiceWithoutChangingToday() async throws {
         let suite = "AtelierGuestNextLesson-\(UUID().uuidString)"
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(suite)
