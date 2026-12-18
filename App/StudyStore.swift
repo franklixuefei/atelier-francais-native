@@ -47,6 +47,7 @@ final class StudyStore: ObservableObject {
     func backupReplica(_ snapshot: Replica) -> Replica {
         var copy = snapshot
         copy.entries.removeValue(forKey: Self.relaunchProfileKey)
+        copy.entries.removeValue(forKey: Self.offlineCopyKey)
         return copy
     }
 
@@ -124,6 +125,7 @@ final class StudyStore: ObservableObject {
     }
 
     nonisolated private static let offlineScopePrefix = "icloud-local-copy-v1/"
+    nonisolated private static let offlineCopyKey = "local-study/source"
     var isPreviousProgressCopy: Bool { scope.hasPrefix(Self.offlineScopePrefix) }
 
     nonisolated private static func offlineRoot(in directory: URL) -> URL {
@@ -169,7 +171,8 @@ final class StudyStore: ObservableObject {
             guard id.allSatisfy("0123456789abcdef".contains) else { return nil }
             do {
                 let source = try previousProgressSource(id, in: directory, accountScope: accountScope, curriculum: curriculum, apple: apple)
-                guard source.original != current, offlineScopePrefix + id != current else { return nil }
+                guard (source.choice.hasOfflineCopy || source.original != current),
+                      offlineScopePrefix + id != current else { return nil }
                 return source.choice
             } catch {
                 // Individual files may be unverified, private to another account, or damaged. Never list them.
@@ -183,6 +186,14 @@ final class StudyStore: ObservableObject {
         let original: String
         let snapshot: Replica
         let practice: Data?
+        let sourceEpoch: String
+    }
+
+    private struct OfflineCopyOrigin: Codable, Equatable {
+        let token: UUID
+        let accountScope: String
+        let source: String
+        let epoch: String
     }
 
     nonisolated private static func previousFileBytes(_ url: URL) throws -> Data? {
@@ -210,37 +221,49 @@ final class StudyStore: ObservableObject {
         let local = try JSONDecoder().decode(Replica.self, from: bytes)
         try validate(local)
         let epoch = try StudyResetPolicy.epoch(in: local)
-        guard local.entries[transitionBaseKey] == nil, local.entries[localResetKey] == nil,
+        guard local.entries[transitionBaseKey] == nil,
               try EarlierShareEvidenceFile(root: directory, name: digest(original + "/" + epoch)).load() == nil
         else { throw ContentError.invalid }
-        let (acknowledged, _) = try CourseRecordPayload.checkedPayload(record, curriculum: curriculum, apple: apple, local: local)
-        let active = "study/\(epoch)/"
-        let hold = try appleRejoinHold(in: local, scope: original, epoch: epoch)
-        let acknowledgedPlans = acknowledged.entries.filter { $0.key.hasPrefix(active + "plan/") }.mapValues(\.stamp)
-        // A matching plan stamp must come from the verified base or from this exact profile's enrollment hold.
-        guard try StudyResetPolicy.epoch(in: acknowledged) == epoch,
-              local.entries.contains(where: { key, entry in
-                  key.hasPrefix(active + "plan/") && entry.value != nil &&
-                      (acknowledgedPlans[key] == entry.stamp || hold?.stamps[key] == entry.stamp)
-              }) else { throw ContentError.invalid }
 
         let copy = offlineScopePrefix + id
+        let folder = offlineFolder(copy, in: directory)
         let copyBytes = try previousFileBytes(profileFile(copy, in: directory))
-        if copyBytes == nil, FileManager.default.fileExists(atPath: offlineFolder(copy, in: directory).path) {
-            throw ContentError.invalid
+        let sealBytes = try previousFileBytes(folder.appendingPathComponent("source.json"))
+        var snapshot: Replica
+        let sourceEpoch: String
+        if let copyBytes, let sealBytes {
+            let origin = try JSONDecoder().decode(OfflineCopyOrigin.self, from: sealBytes)
+            snapshot = try JSONDecoder().decode(Replica.self, from: copyBytes)
+            try validate(snapshot)
+            guard origin.accountScope == accountScope, origin.source == original,
+                  origin.epoch == "initial" || UUID(uuidString: origin.epoch)?.uuidString == origin.epoch,
+                  try snapshot.get(offlineCopyKey, as: OfflineCopyOrigin.self) == origin,
+                  try EarlierShareEvidenceFile(root: directory, name: digest(original + "/" + origin.epoch)).load() == nil
+            else { throw ContentError.invalid }
+            // Copies have their own progress period. A later Reset of either profile does not bind it to a new source.
+            _ = try CourseRecordPayload.checkedPayload(record, curriculum: curriculum, apple: apple)
+            sourceEpoch = origin.epoch
+        } else {
+            guard copyBytes == nil, sealBytes == nil, !FileManager.default.fileExists(atPath: folder.path),
+                  local.entries[localResetKey] == nil else { throw ContentError.invalid }
+            let (acknowledged, _) = try CourseRecordPayload.checkedPayload(record, curriculum: curriculum, apple: apple, local: local)
+            let active = "study/\(epoch)/"
+            let hold = try appleRejoinHold(in: local, scope: original, epoch: epoch)
+            let acknowledgedPlans = acknowledged.entries.filter { $0.key.hasPrefix(active + "plan/") }.mapValues(\.stamp)
+            // A matching plan stamp binds this original to the verified base or to its exact enrollment hold.
+            guard try StudyResetPolicy.epoch(in: acknowledged) == epoch,
+                  local.entries.contains(where: { key, entry in
+                      key.hasPrefix(active + "plan/") && entry.value != nil &&
+                          (acknowledgedPlans[key] == entry.stamp || hold?.stamps[key] == entry.stamp)
+                  }) else { throw ContentError.invalid }
+            snapshot = local
+            sourceEpoch = epoch
         }
-        var snapshot = try copyBytes.map { try JSONDecoder().decode(Replica.self, from: $0) } ?? local
-        try validate(snapshot)
         let displayPrefix = "study/\(try StudyResetPolicy.epoch(in: snapshot))"
         snapshot.entries = snapshot.entries.filter { key, _ in
             !key.hasPrefix("apple-sync/") && (!key.hasPrefix("study/") || key.hasPrefix(displayPrefix + "/"))
         }
-        let plans: [DayPlan] = try snapshot.entries.keys.filter { $0.hasPrefix(displayPrefix + "/plan/") }.compactMap { key in
-            guard let plan: DayPlan = try snapshot.get(key), key == "\(displayPrefix)/plan/\(plan.id)",
-                  try snapshot.get(PlanMarker.retired.key(displayPrefix, plan.id), as: Bool.self) != true else { return nil }
-            return plan
-        }
-        guard let plan = plans.max(by: { ($0.date, $0.id) < ($1.date, $1.id) }) else { throw ContentError.invalid }
+        guard let plan = try previousSelectedPlan(in: snapshot, study: displayPrefix) else { throw ContentError.invalid }
         let path = try apple.paths[plan.pathID] ?? snapshot.get("course/path/\(plan.pathID)", as: LearningPath.self)
         let wordReviews = try plan.words.filter {
             try snapshot.get("\(displayPrefix)/work/\(plan.id)/vocab/\($0.id)", as: Bool.self) == true
@@ -249,8 +272,46 @@ final class StudyStore: ObservableObject {
         if let practice { _ = try JSONDecoder().decode([LaterWordPractice.Key: Set<String>].self, from: practice) }
         return PreviousProgressSource(choice: .init(id: id, date: plan.date, lesson: plan.lesson.title, path: path?.label,
                                                     wordReviews: wordReviews, hasOfflineCopy: copyBytes != nil,
-                                                    files: [baseBytes, bytes, copyBytes, practice].map { $0.map(digest) }),
-                                      original: original, snapshot: snapshot, practice: practice)
+                                                    files: [baseBytes, bytes, copyBytes, sealBytes, practice].map { $0.map(digest) }),
+                                      original: original, snapshot: snapshot, practice: practice, sourceEpoch: sourceEpoch)
+    }
+
+    nonisolated private static func previousSelectedPlan(in snapshot: Replica, study: String) throws -> DayPlan? {
+        let plans: [DayPlan] = try snapshot.entries.keys.filter { $0.hasPrefix(study + "/plan/") }.compactMap { key in
+            guard let plan: DayPlan = try snapshot.get(key), key == "\(study)/plan/\(plan.id)" else { return nil }
+            return plan
+        }
+        for date in Set(plans.map(\.date)).sorted(by: >) {
+            let alternatives = plans.filter { $0.date == date }
+            let active = try alternatives.filter { try snapshot.get(PlanMarker.retired.key(study, $0.id), as: Bool.self) != true }
+            func selected(_ key: String) throws -> DayPlan? {
+                guard let id: String = try snapshot.get("\(study)/\(key)/\(date)") else { return nil }
+                return alternatives.first(where: { $0.id == id })
+            }
+            func hasStudy(_ plan: DayPlan) throws -> Bool {
+                try snapshot.get("\(study)/touched/\(plan.id)", as: Bool.self) == true ||
+                    snapshot.entries["\(study)/last/\(plan.id)"]?.value != nil ||
+                    snapshot.entries.values.contains { recordsWork($0, in: plan, study: study) }
+            }
+            let official = try selected("officialSelection")
+            let retained = try selected("localSelection")
+            let usual = try selected("selected")
+            let candidate: DayPlan?
+            if let official, BundledCourseCatalog.owns(official.pathID), try active.contains(official) || hasStudy(official) {
+                candidate = official
+            } else if let retained, try hasStudy(retained) {
+                candidate = retained
+            } else if let usual, try active.contains(usual) || hasStudy(usual) {
+                candidate = usual
+            } else {
+                candidate = active.count == 1 ? active.first : nil
+            }
+            if let candidate {
+                return try PlanMarker.hasExtraWords(in: snapshot, study: study, planID: candidate.id)
+                    ? candidate.extendingVocabulary() : candidate
+            }
+        }
+        return nil
     }
 
     func openPreviousProgress(_ choice: PreviousProgress, accountScope: String, curriculum: Curriculum,
@@ -258,7 +319,9 @@ final class StudyStore: ObservableObject {
         let latest = try Self.previousProgressSource(choice.id, in: directory, accountScope: accountScope,
                                                      curriculum: curriculum, apple: apple)
         let target = Self.offlineScopePrefix + choice.id
-        guard latest.choice == choice, latest.original != scope, target != scope else { throw StoreError.accountChanged }
+        guard latest.choice == choice, (choice.hasOfflineCopy || latest.original != scope),
+              target != scope else { throw StoreError.accountChanged }
+        var snapshot = latest.snapshot
         if !choice.hasOfflineCopy {
             let root = Self.offlineRoot(in: directory)
             let manager = FileManager.default
@@ -266,7 +329,10 @@ final class StudyStore: ObservableObject {
             let staging = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try manager.createDirectory(at: staging, withIntermediateDirectories: false)
             do {
-                try JSONEncoder().encode(latest.snapshot).write(to: staging.appendingPathComponent("study.json"), options: .atomic)
+                let origin = OfflineCopyOrigin(token: UUID(), accountScope: accountScope, source: latest.original, epoch: latest.sourceEpoch)
+                try snapshot.set(Self.offlineCopyKey, origin, device: device)
+                try JSONEncoder().encode(origin).write(to: staging.appendingPathComponent("source.json"), options: .atomic)
+                try JSONEncoder().encode(snapshot).write(to: staging.appendingPathComponent("study.json"), options: .atomic)
                 if let practice = latest.practice { try practice.write(to: staging.appendingPathComponent("word-practice.json"), options: .atomic) }
                 try manager.moveItem(at: staging, to: Self.offlineFolder(target, in: directory))
             } catch {
@@ -274,7 +340,7 @@ final class StudyStore: ObservableObject {
                 throw error
             }
         }
-        showPreviousLocalProfile(target, snapshot: latest.snapshot)
+        showPreviousLocalProfile(target, snapshot: snapshot)
     }
 
     func returnFromPreviousProgressToGuest() throws {
@@ -694,7 +760,7 @@ final class StudyStore: ObservableObject {
         var recordedWork = false
         if let plan {
             recordedWork = copy.entries.values.contains {
-                replica.entries[$0.key] != $0 && recordsWork($0, in: plan, study: prefix)
+                replica.entries[$0.key] != $0 && Self.recordsWork($0, in: plan, study: prefix)
             }
             if recordedWork, (try copy.get("\(prefix)/touched/\(plan.id)", as: Bool.self)) != true {
                 try copy.set("\(prefix)/touched/\(plan.id)", true, device: device)
@@ -1554,7 +1620,7 @@ final class StudyStore: ObservableObject {
 
     private func hasRecordedWork(in plan: DayPlan) -> Bool {
         read("\(prefix)/touched/\(plan.id)", fallback: false) ||
-            replica.entries.values.contains { recordsWork($0, in: plan, study: prefix) }
+            replica.entries.values.contains { Self.recordsWork($0, in: plan, study: prefix) }
     }
 
     private func hasOpenedActivity(in plan: DayPlan) -> Bool {
@@ -1565,7 +1631,7 @@ final class StudyStore: ObservableObject {
         hasRecordedWork(in: plan) || (usesAppleCourseRecord && hasOpenedActivity(in: plan))
     }
 
-    private func recordsWork(_ entry: Entry, in plan: DayPlan, study: String) -> Bool {
+    nonisolated private static func recordsWork(_ entry: Entry, in plan: DayPlan, study: String) -> Bool {
         guard let data = entry.value else { return false }
         let key = entry.key
         let work = "\(study)/work/\(plan.id)/"

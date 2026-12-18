@@ -122,8 +122,6 @@ struct EarlierShareSettingsView: View {
                 case .select(let selection): picker(selection)
                 case .review(let review): confirmation(review)
                 }
-            } else {
-                start
             }
             if case .idle = flow.stage {
                 let noWork = store.t("There is no earlier shared-course work to review.", "没有可查看的较早共享课程记录。")
@@ -132,7 +130,7 @@ struct EarlierShareSettingsView: View {
                     Text(flow.message ?? store.t("Review earlier changes before sharing.", "分享前请查看较早的更改。"))
                 }
                 .font(.footnote).foregroundStyle(.secondary)
-            } else if let message = flow.message {
+            } else if (flow.reviewOwner == nil || flow.reviewOwner == reviewOwner), let message = flow.message, !flow.isBusy {
                 Text(message).font(.footnote)
             }
         }
@@ -179,7 +177,8 @@ struct EarlierShareSettingsView: View {
     }
 
     private var activity: String? {
-        flow.isBusy ? store.t("Checking earlier study work", "正在检查较早的学习记录") : nil
+        if flow.isPublishing { return store.t("Sharing selected changes", "正在分享已选更改") }
+        return flow.isBusy ? store.t("Checking earlier study work", "正在检查较早的学习记录") : nil
     }
 
     @ViewBuilder private func picker(_ selection: EarlierShareFlow.Selection) -> some View {
@@ -219,10 +218,13 @@ struct EarlierShareSettingsView: View {
                 Text(title).font(.footnote).foregroundStyle(.secondary)
             }
         }
-        Button(store.t("Share these changes", "分享这些更改")) {
+        Button {
             if let live = account.earlierShareAuthority() { flow.confirm(review.id, live: live) }
+        } label: {
+            SettingsActivityLabel(store.t("Share these changes", "分享这些更改"), activity: activity)
         }
         .disabled(review.rows.isEmpty || !account.earlierShareAvailable)
+        .accessibilityValue(activity ?? "")
         Button(store.t("Back to selection", "返回选择")) { flow.back(review.id) }
             .disabled(flow.isBusy)
         Button(store.t("Cancel", "取消")) { flow.cancel(review.id) }

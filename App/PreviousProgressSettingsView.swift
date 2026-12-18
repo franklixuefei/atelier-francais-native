@@ -18,6 +18,8 @@ struct PreviousProgressSettingsView: View {
         }
         Button(title) { showing = true }
             .disabled(!account.canReviewPreviousProgress)
+            .accessibilityHint(account.enabled ? "" : store.t("If unavailable, check iCloud in Settings first.",
+                                                               "若不可用，请先在设置中检查 iCloud。"))
             .sheet(isPresented: $showing, onDismiss: { account.cancelPreviousProgress(in: owner) }) {
                 PreviousProgressReviewSheet(owner: owner, title: title)
             }
@@ -25,9 +27,9 @@ struct PreviousProgressSettingsView: View {
             Text(store.t("Turn off sync and wait for it to finish before opening a local copy.",
                          "要打开本地副本，请先关闭同步并等待完成。"))
                 .font(.footnote).foregroundStyle(.secondary)
-        } else if !account.ready {
-            Text(store.t("Verify this device’s iCloud account in Settings to find its earlier copies.",
-                         "请先在设置中验证此设备的 iCloud 账户，再查找该账户较早的副本。"))
+        } else {
+            Text(store.t("Finding earlier copies requires a verified iCloud account. This doesn’t turn on sync.",
+                         "查找较早的副本需要验证 iCloud 账户，但不会开启同步。"))
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -37,8 +39,14 @@ private struct PreviousProgressReviewSheet: View {
     @EnvironmentObject private var store: StudyStore
     @EnvironmentObject private var account: AccountController
     @Environment(\.dismiss) private var dismiss
+    @State private var selection: Selection?
     let owner: UUID
     let title: String
+
+    private struct Selection {
+        let reviewID: UUID
+        let choice: StudyStore.PreviousProgress
+    }
 
     private var state: AccountController.PreviousProgressState? { account.previousProgressState(in: owner) }
 
@@ -48,16 +56,29 @@ private struct PreviousProgressReviewSheet: View {
                 Section {
                     switch state {
                     case .choices(let reviewID, let rows):
-                        if rows.isEmpty {
+                        if let selection, selection.reviewID == reviewID, rows.contains(selection.choice) {
+                            confirmation(selection, opening: false)
+                        } else if rows.isEmpty {
                             Text(store.t("No verified earlier progress was found on this device.",
                                          "未在此设备上找到已验证的较早进度。"))
-                        }
-                        ForEach(rows) { row in
-                            PreviousProgressChoiceRow(choice: row, context: context(row), localOnly: localOnly) { choice in
-                                Task { if await account.openPreviousProgress(choice, from: reviewID, in: owner) { dismiss() } }
+                        } else {
+                            Text(localOnly).font(.footnote).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                            ForEach(rows) { row in
+                                Button {
+                                    selection = Selection(reviewID: reviewID, choice: row)
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 4) {
+                                        Text(row.lesson)
+                                        Text(context(row)).font(.subheadline).foregroundStyle(.secondary)
+                                    }
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
-                    case .checking, .opening:
+                    case .opening:
+                        if let selection { confirmation(selection, opening: true) }
+                    case .checking:
                         ProgressView(store.t("Verifying this device and its local progress…", "正在验证此设备及其本地进度…"))
                     case nil:
                         Text(store.t("Close and reopen this review if the account or profile changed.",
@@ -73,8 +94,6 @@ private struct PreviousProgressReviewSheet: View {
                                      "此副本已更改或无法读取。请关闭后重新查看副本。"))
                     }
 
-                } header: {
-                    Text(localOnly)
                 }
             }
             .navigationTitle(title)
@@ -96,38 +115,34 @@ private struct PreviousProgressReviewSheet: View {
                 "使用独立的本地副本学习。同步保持关闭，其他档案仍会保留。重新加入 iCloud 时不会上传此副本中的内容。")
     }
 
+    @ViewBuilder private func confirmation(_ selection: Selection, opening: Bool) -> some View {
+        let activity = opening ? store.t("Verifying and opening local progress", "正在验证并打开本地进度") : nil
+        VStack(alignment: .leading, spacing: 6) {
+            Text(store.t("Open this local copy?", "要打开此本地副本吗？"))
+                .font(.headline).accessibilityAddTraits(.isHeader)
+            Text(selection.choice.lesson)
+            Text(context(selection.choice)).font(.subheadline).foregroundStyle(.secondary)
+            Text(localOnly).font(.footnote).foregroundStyle(.secondary)
+        }
+        .fixedSize(horizontal: false, vertical: true)
+        Button {
+            Task {
+                if await account.openPreviousProgress(selection.choice, from: selection.reviewID, in: owner) { dismiss() }
+            }
+        } label: {
+            SettingsActivityLabel(store.t("Open local copy", "打开本地副本"), activity: activity)
+        }
+        .disabled(opening)
+        .accessibilityValue(activity ?? "")
+        Button(store.t("Cancel", "取消"), role: .cancel) { self.selection = nil }
+            .disabled(opening)
+    }
+
     private func context(_ choice: StudyStore.PreviousProgress) -> String {
         let reviews = choice.wordReviews == 1
             ? store.t("1 word reviewed", "已复习 1 个词")
             : store.t("\(choice.wordReviews) words reviewed", "已复习 \(choice.wordReviews) 个词")
         let copy = choice.hasOfflineCopy ? store.t("Local copy", "本地副本") : nil
         return [choice.path?.text(store.language), choice.date, reviews, copy].compactMap { $0 }.joined(separator: " · ")
-    }
-}
-
-private struct PreviousProgressChoiceRow: View {
-    @EnvironmentObject private var store: StudyStore
-    @State private var confirming = false
-    let choice: StudyStore.PreviousProgress
-    let context: String
-    let localOnly: String
-    let open: (StudyStore.PreviousProgress) -> Void
-
-    var body: some View {
-        Button {
-            confirming = true
-        } label: {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(choice.lesson)
-                Text(context).font(.subheadline).foregroundStyle(.secondary)
-            }
-        }
-        .alert(store.t("Open this local copy?", "要打开此本地副本吗？"),
-               isPresented: $confirming, presenting: choice) { shown in
-            Button(store.t("Cancel", "取消"), role: .cancel) {}
-            Button(store.t("Open local copy", "打开本地副本")) { open(shown) }
-        } message: { shown in
-            Text(shown.lesson + "\n" + context + "\n\n" + localOnly)
-        }
     }
 }

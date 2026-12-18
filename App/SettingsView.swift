@@ -712,29 +712,6 @@ struct SettingsView: View {
                     .accessibilityIdentifier("voices.refresh-result")
             }
             .font(.footnote).foregroundStyle(.secondary)
-            .task(id: refreshRequest) {
-                guard let request = refreshRequest, refreshing else { return }
-                await Task.yield()
-                guard !Task.isCancelled, refreshRequest == request else { return }
-                let result = speech.refreshVoices()
-                refresh = (result, speech.availableVoices)
-                refreshing = false
-                acknowledged = true
-                AccessibilityNotification.Announcement(refreshMessage(result)).post()
-                do {
-                    try await Task.sleep(for: .milliseconds(500))
-                    if refreshRequest == request { acknowledged = false }
-                } catch is CancellationError {
-                    return
-                } catch {
-                    acknowledged = false
-                }
-            }
-            .onDisappear {
-                refreshRequest = nil
-                refreshing = false
-                acknowledged = false
-            }
         }
 
         private var refreshButton: some View {
@@ -760,6 +737,23 @@ struct SettingsView: View {
             #endif
             .accessibilityIdentifier("voices.refresh")
             .accessibilityValue(refreshing ? store.t("Checking installed voices", "正在检查已安装语音") : "")
+            .task(id: refreshRequest) {
+                guard let request = refreshRequest, refreshing else { return }
+                await Task.yield()
+                guard !Task.isCancelled, refreshRequest == request else { return }
+                let result = speech.refreshVoices()
+                refresh = (result, speech.availableVoices)
+                refreshing = false
+                acknowledged = true
+                AccessibilityNotification.Announcement(refreshMessage(result)).post()
+                guard (try? await Task.sleep(for: .milliseconds(500))) != nil, refreshRequest == request else { return }
+                acknowledged = false
+            }
+            .onDisappear {
+                refreshRequest = nil
+                refreshing = false
+                acknowledged = false
+            }
         }
 
         #if os(iOS)

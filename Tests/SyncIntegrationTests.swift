@@ -998,6 +998,7 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(try mac.store.loadStudyResetState(), resetState)
         let writes = await mac.transport.saveAttempts
         XCTAssertEqual(writes, 0)
+
     }
 
     @MainActor func testMacClosedSettingsReleasesShareSelectionAndReview() async throws {
@@ -1017,6 +1018,7 @@ final class SyncIntegrationTests: XCTestCase {
 
         await flow.review(live, settingsReviewOwner: first)?.value
         guard case .select = flow.stage else { return XCTFail("Expected a Share selection.") }
+        XCTAssertNil(flow.review(live, settingsReviewOwner: replacement), "Another Settings window cannot replace this selection.")
         await assertMacActivationReads(0, on: mac)
         account.settingsReviewDidClose(first)
         if case .select = flow.stage { XCTFail("The abandoned Share selection is still presented.") }
@@ -1045,6 +1047,27 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertFalse(mac.store.earlierShareEvidence.exists)
         let writes = await mac.transport.saveAttempts
         XCTAssertEqual(writes, 0)
+
+        await flow.review(live, settingsReviewOwner: first)?.value
+        guard case .select(let finalSelection) = flow.stage else { return XCTFail("Expected another Share selection.") }
+        await flow.reviewSelection(Set(finalSelection.rows.map(\.id)), draftID: finalSelection.id, live: live)?.value
+        guard case .review(let finalReview) = flow.stage else { return XCTFail("Expected another final Share review.") }
+        await mac.transport.pauseAccountCheck()
+        let publishing = try XCTUnwrap(flow.confirm(finalReview.id, live: live))
+        await mac.transport.waitForPausedAccountCheck()
+        XCTAssertTrue(flow.isPublishing)
+        if case .review(let heldReview) = flow.stage {
+            XCTAssertEqual(heldReview.id, finalReview.id)
+        } else {
+            XCTFail("The confirmed review controls should stay in place while the write checks.")
+        }
+        account.settingsReviewDidClose(first)
+        XCTAssertTrue(flow.isPublishing, "Closing Settings cannot cancel an already confirmed Share.")
+        await mac.transport.resumeAccountCheck()
+        await publishing.value
+        XCTAssertFalse(flow.isPublishing)
+        let writesAfterConfirm = await mac.transport.saveAttempts
+        XCTAssertEqual(writesAfterConfirm, writes + 1)
     }
 
     @MainActor func testMacActivationDoesNotQueueDuringSyncOrDisplaceResetAndShareReviews() async throws {
@@ -2434,12 +2457,76 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(source.rate, 1.5)
         let countsAfterOffline = await f.transport.lifecycleCounts()
         XCTAssertEqual(countsAfterOffline, cloudCounts, "Only account checks, never cloud study reads or writes.")
+        let export = try source.readableStudyExport(expectedGeneration: source.generation).prepare()
+        XCTAssertTrue(String(decoding: try export.contents(), as: UTF8.self).contains(oldPlan.lesson.title))
         await discoverAndJoin(sender)
         XCTAssertEqual(source.scope, newScope)
         XCTAssertEqual(source.theme, "dark")
         XCTAssertNotEqual(source.rate, 1.5)
         let afterJoin = await f.transport.record
         XCTAssertEqual(afterJoin, newRecord, "Rejoining cannot publish any edits from the offline copy.")
+        XCTAssertThrowsError(try export.contents()) { XCTAssertTrue($0 is CancellationError) }
+    }
+
+    @MainActor func testPreviousCopyUsesSelectedExpandedPlanAndRejectsSubstitutedReplica() async throws {
+        let f = AppleCourseFixture()
+        defer { f.cleanup() }
+        _ = try await f.seed()
+        let (source, sender) = try f.install()
+        await f.optIn(source, sender)
+        let original = source.scope
+        let plan = try XCTUnwrap(source.plan)
+        source.review(try XCTUnwrap(plan.words.first))
+        await sender.sync()
+        await sender.setEnabled(false, from: sender.syncPreferenceControl)?.value
+        let assignment = try XCTUnwrap(source.assignment)
+        XCTAssertNotNil(source.learnMoreToday(in: assignment))
+        source.review(try XCTUnwrap(source.plan?.words.last))
+        var alternative = plan
+        alternative.id = "zz-unselected-plan"
+        alternative.lesson.title = "An unselected lesson"
+        try source.commit { try $0.set("\(source.prefix)/plan/\(alternative.id)", alternative, device: source.device) }
+        try source.activate("guest")
+        let directory = source.syncRelaunchDirectory
+        let owner = UUID()
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let review, let rows) = sender.previousProgressState(in: owner) else { return XCTFail("Missing review") }
+        let row = try XCTUnwrap(rows.first)
+        XCTAssertEqual(row.lesson, plan.lesson.title)
+        XCTAssertEqual(row.wordReviews, 2, "The added word belongs to the selected plan, not the alternative.")
+        let opened = await sender.openPreviousProgress(row, from: review, in: owner)
+        XCTAssertTrue(opened)
+        let target = directory.appendingPathComponent("EarlierStudyCopies/\(StudyStore.digest(source.scope))/study.json")
+        source.resetProgress(expectedGeneration: source.generation)
+        let copyEpoch = source.epoch
+        let saved = try Data(contentsOf: target)
+        sender.returnFromPreviousProgressToGuest()
+        XCTAssertEqual(source.scope, "guest")
+
+        try source.activate(original)
+        source.resetProgress(expectedGeneration: source.generation)
+        try source.activate("guest")
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let laterReview, let laterRows) = sender.previousProgressState(in: owner) else { return XCTFail("Missing renewed review") }
+        let laterCopy = try XCTUnwrap(laterRows.first, "A previously verified copy survives independent local Resets.")
+        XCTAssertTrue(laterCopy.hasOfflineCopy)
+        let guest = directory.appendingPathComponent(StudyStore.digest("guest") + ".json")
+        try Data(contentsOf: guest).write(to: target, options: .atomic)
+        let substituted = await sender.openPreviousProgress(laterCopy, from: laterReview, in: owner)
+        XCTAssertFalse(substituted, "A valid replica at the same path does not inherit the offline copy's provenance.")
+        XCTAssertEqual(source.scope, "guest")
+        sender.cancelPreviousProgress(in: owner)
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(_, let rejected) = sender.previousProgressState(in: owner) else { return XCTFail("Missing renewed review") }
+        XCTAssertTrue(rejected.isEmpty)
+        sender.cancelPreviousProgress(in: owner)
+
+        try saved.write(to: target, options: .atomic)
+        await sender.reviewPreviousProgress(in: owner)
+        guard case .choices(let restoredReview, let visible) = sender.previousProgressState(in: owner) else { return XCTFail("Missing restored review") }
+        let rebound = await sender.openPreviousProgress(try XCTUnwrap(visible.first), from: restoredReview, in: owner)
+        XCTAssertTrue(rebound)
+        XCTAssertEqual(source.epoch, copyEpoch)
     }
 
     @MainActor func testPreviousProgressRejectsForeignAccountMissingOrCorruptFilesAndClosedReview() async throws {

@@ -96,7 +96,7 @@ struct StudyResetSettingsView: View {
                          : store.t("This reset no longer applies to the current study profile. Cancel and check the profile before trying again.",
                                    "此次重置不再适用于当前学习档案。请先取消，并在重试前检查档案。"))
                 }
-                if !account.canResetStudyLocally, let reason = account.iCloudActionFeedback { status(reason) }
+                if !account.canResetStudyLocally, !account.isCheckingOrSyncing, let reason = account.iCloudActionFeedback { status(reason) }
                 Text(store.t("A local reset does not enable iCloud sync or change progress on another device.",
                              "本地重置不会开启 iCloud 同步，也不会更改其他设备的进度。"))
                     .font(.footnote).foregroundStyle(.secondary)
