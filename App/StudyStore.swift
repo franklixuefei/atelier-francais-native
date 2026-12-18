@@ -1578,6 +1578,52 @@ final class StudyStore: ObservableObject {
         } catch { self.error = error.localizedDescription }
     }
 
+    struct MistakeGroup: Identifiable {
+        let word: Word
+        let lastAnswer: String
+        fileprivate let records: [Entry]
+        fileprivate let generation: UUID
+        fileprivate let studyPrefix: String
+
+        var id: String { word.id }
+        var count: Int { records.count }
+    }
+
+    var mistakeGroups: [MistakeGroup] {
+        let records = replica.entries.values.filter { $0.key.hasPrefix("\(prefix)/mistake/") && $0.value != nil }
+            .compactMap { entry -> (Entry, Word, String)? in
+                guard let answer = read(entry.key, fallback: Optional<DrillAnswer>.none), let word = answer.word else { return nil }
+                return (entry, word, answer.given)
+            }
+        return Dictionary(grouping: records, by: { $0.1.id }).values.compactMap { group in
+            let sorted = group.sorted {
+                $0.0.stamp == $1.0.stamp ? $0.0.key < $1.0.key : $0.0.stamp < $1.0.stamp
+            }
+            guard let (_, word, given) = sorted.last else { return nil }
+            return MistakeGroup(word: word, lastAnswer: given, records: sorted.map(\.0), generation: generation,
+                                studyPrefix: prefix)
+        }.sorted { $0.count == $1.count ? $0.id < $1.id : $0.count > $1.count }
+    }
+
+    @discardableResult
+    func removeMistakeGroup(_ group: MistakeGroup) -> Bool {
+        guard group.generation == generation, group.studyPrefix == prefix,
+              mistakeGroups.first(where: { $0.id == group.id })?.records == group.records else {
+            error = t("That mistake history has changed. Choose the row again.", "这条错误记录已变更。请重新选择该行。")
+            return false
+        }
+        do {
+            try commit { replica in
+                for entry in group.records { replica.delete(entry.key, device: device) }
+            }
+            return true
+        } catch {
+            self.error = t("Could not remove those mistakes. The records were kept.",
+                           "无法移除这些错误。错误记录已保留。")
+            return false
+        }
+    }
+
     func advanceCheckedDrill(sessionKey: String, index: Int, generation: UUID, in context: StudyAssignment?) -> Bool {
         guard self.generation == generation, index >= 0, index < Int.max,
               context.map({ isCurrent($0) && sessionKey.hasPrefix($0.drillPrefix) }) != false else { return false }

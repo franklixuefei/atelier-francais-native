@@ -448,6 +448,53 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(try Data(contentsOf: path), corrupt)
     }
 
+    @MainActor func testRemovingAMistakeGroupKeepsOtherWordsAndDrillAnswers() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierMistakeRemoval-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        let assignment = try XCTUnwrap(store.assignment)
+        let words = try XCTUnwrap(store.plan?.words)
+        let first = words[0], second = words[1]
+        let recall = assignment.drillPrefix + "recall"
+        let dictation = assignment.drillPrefix + "dictation"
+        store.checkDrillAnswer(first, given: "old answer", sessionKey: recall, index: 0, in: assignment)
+        let stale = try XCTUnwrap(store.mistakeGroups.first)
+        store.checkDrillAnswer(second, given: "another word", sessionKey: recall, index: 1, in: assignment)
+        store.checkDrillAnswer(first, given: "new answer", sessionKey: dictation, index: 0, in: assignment)
+        let current = try XCTUnwrap(store.mistakeGroups.first { $0.id == first.id })
+        XCTAssertEqual(current.count, 2)
+        XCTAssertEqual(current.lastAnswer, "new answer")
+        XCTAssertFalse(store.removeMistakeGroup(stale))
+
+        let path = directory.appendingPathComponent("\(StudyStore.digest("guest")).json")
+        let preserved = directory.appendingPathComponent("preserved.json")
+        let original = store.replica.entries
+        try FileManager.default.moveItem(at: path, to: preserved)
+        try FileManager.default.createDirectory(at: path, withIntermediateDirectories: false)
+        XCTAssertFalse(store.removeMistakeGroup(current))
+        XCTAssertEqual(store.replica.entries, original)
+        XCTAssertEqual(store.mistakeGroups.first?.count, 2)
+        try FileManager.default.removeItem(at: path)
+        try FileManager.default.moveItem(at: preserved, to: path)
+        XCTAssertTrue(store.removeMistakeGroup(current))
+        XCTAssertEqual(store.mistakeGroups.map(\.id), [second.id])
+        XCTAssertEqual(store.read(recall + "/answer/0", fallback: Optional<DrillAnswer>.none)?.given, "old answer")
+        XCTAssertEqual(store.read(dictation + "/answer/0", fallback: Optional<DrillAnswer>.none)?.given, "new answer")
+        XCTAssertFalse(store.completed(.vocab))
+
+        let reopened = StudyStore(directory: directory)
+        let context = try XCTUnwrap(reopened.assignment)
+        XCTAssertEqual(reopened.mistakeGroups.map(\.id), [second.id])
+        XCTAssertFalse(reopened.removeMistakeGroup(current), "A stale row from the prior view generation cannot delete")
+        reopened.checkDrillAnswer(first, given: "new miss", sessionKey: context.drillPrefix + "sprint", index: 0, in: context)
+        let new = try XCTUnwrap(reopened.mistakeGroups.first { $0.id == first.id })
+        XCTAssertEqual(new.count, 1)
+        XCTAssertEqual(new.lastAnswer, "new miss")
+        _ = try reopened.activate("other-offline-profile")
+        XCTAssertFalse(reopened.removeMistakeGroup(new))
+        XCTAssertTrue(reopened.mistakeGroups.isEmpty)
+    }
+
     @MainActor func testUntouchedGoalsChangeTodayWithoutChangingLessonOrPathPosition() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

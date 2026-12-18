@@ -366,29 +366,43 @@ struct DrillView: View {
 struct MistakesView: View {
     @EnvironmentObject private var store: StudyStore
     var body: some View {
+        let mistakes = store.mistakeGroups
         List {
             if mistakes.isEmpty { Text(store.t("No recorded mistakes yet.", "暂无错误记录。")) }
-            ForEach(mistakes, id: \.word.id) { item in
-                studyLink { WordDetail(word: item.word) } label: {
-                    VStack(alignment: .leading) {
-                        Text(item.word.prompt)
-                        Text("\(item.count) " + store.t("misses", "次错误")).foregroundStyle(.secondary)
-                        Text(store.t("Last answer: ", "最近答案：") + item.answer)
+            ForEach(mistakes) { item in
+                HStack(spacing: 8) {
+                    studyLink { WordDetail(word: item.word) } label: {
+                        VStack(alignment: .leading) {
+                            Text(item.word.prompt)
+                            Text(store.t(item.count == 1 ? "1 miss" : "\(item.count) misses", "\(item.count) 次错误"))
+                                .foregroundStyle(.secondary)
+                            Text(store.t("Last answer: ", "最近答案：") + item.lastAnswer)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                        .contentShape(Rectangle())
+                    }
+                    Button(role: .destructive) {
+                        store.removeMistakeGroup(item)
+                    } label: {
+                        Image(systemName: "trash")
+                            .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text(verbatim: store.t("Delete mistakes for \(item.word.prompt)", "删除 \(item.word.prompt) 的错误记录")))
+                    .accessibilityIdentifier("mistakes.remove")
+                }
+                .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                    Button(role: .destructive) {
+                        store.removeMistakeGroup(item)
+                    } label: {
+                        Label(store.t("Delete", "删除"), systemImage: "trash")
                     }
                 }
             }
         }
         .studyLibraryMeasure()
         .navigationTitle(store.t("Mistake review", "错误复习"))
-    }
-    var mistakes: [(word: Word, count: Int, answer: String)] {
-        let answers: [DrillAnswer] = store.replica.entries.keys.filter { $0.hasPrefix("\(store.prefix)/mistake/") }
-            .compactMap { store.read($0, fallback: Optional<DrillAnswer>.none) }
-        let groups = Dictionary(grouping: answers.filter { $0.word != nil }, by: { $0.word!.id })
-        return groups.values.compactMap { group in
-            guard let last = group.last, let word = last.word else { return nil }
-            return (word, group.count, last.given)
-        }.sorted { $0.count > $1.count }
     }
 }
 struct SearchView: View {
