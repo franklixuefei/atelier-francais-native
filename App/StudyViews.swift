@@ -68,7 +68,7 @@ struct VocabularyView: View {
     private func drillLink(_ mode: String) -> some View {
         studyLink { DrillView(mode: mode) } label: {
             StudyLinkLabel(title: DrillWording.title(mode, store: store),
-                           detail: DrillWording.instruction(mode, store: store))
+                           detail: DrillWording.launchDescription(mode, store: store))
         }
     }
 
@@ -173,9 +173,15 @@ struct StudyLibraryMeasure: ViewModifier {
         switch mode {
         case "dictation": store.t("Dictation", "听写")
         case "sprint": store.t("Earlier typed sprint", "旧版打字冲刺")
-        case WordSprintRound.mode: store.t("Word sprint · untimed", "单词冲刺 · 不限时")
+        case WordSprintRound.mode: store.t("Word sprint", "单词冲刺")
         default: store.t("Text recall", "文字回忆")
         }
+    }
+
+    static func launchDescription(_ mode: String, store: StudyStore) -> String {
+        guard mode == WordSprintRound.mode else { return instruction(mode, store: store) }
+        return store.t("Pick the meaning from shuffled choices. No timer; see your score at the end.",
+                       "从打乱的选项中选出释义。不计时，结束后查看得分。")
     }
 
     static func instruction(_ mode: String, store: StudyStore) -> String {
