@@ -336,4 +336,74 @@ final class StudyTests: XCTestCase {
         course.verbs[0].presentTranslations = [Translation(en: "Incomplete", zh: "不完整")]
         XCTAssertThrowsError(try course.validate())
     }
+
+    func testEnglishConjugationDisambiguatesBothSecondPersonsWithAuthoredSenses() throws {
+        let course = try Curriculum.load()
+        let informal = Verb.Person.secondSingular.rawValue
+        let pluralOrFormal = Verb.Person.secondPlural.rawValue
+        for verb in course.verbs {
+            let one = try XCTUnwrap(course.presentTranslation(for: verb, person: informal, language: "en"))
+            let many = try XCTUnwrap(course.presentTranslation(for: verb, person: pluralOrFormal, language: "en"))
+            XCTAssertNotEqual(one, many, verb.infinitive)
+            XCTAssertTrue(one.hasPrefix("You (informal singular) "), verb.infinitive)
+            XCTAssertTrue(many.hasPrefix("You (plural or formal singular) "), verb.infinitive)
+            for person in Verb.Person.allCases {
+                let i = person.rawValue
+                XCTAssertEqual(course.presentTranslation(for: verb, person: i, language: "zh"), verb.presentTranslation(i)?.zh)
+                if i != informal && i != pluralOrFormal {
+                    XCTAssertEqual(course.presentTranslation(for: verb, person: i, language: "en"), verb.presentTranslation(i)?.en)
+                }
+            }
+        }
+        let succeed = try XCTUnwrap(course.verbs.first { $0.infinitive == "réussir" })
+        XCTAssertEqual(course.presentTranslation(for: succeed, person: informal, language: "en"), "You (informal singular) succeed")
+        XCTAssertEqual(course.presentTranslation(for: succeed, person: pluralOrFormal, language: "en"), "You (plural or formal singular) succeed")
+        XCTAssertEqual(succeed.spoken(pluralOrFormal), "vous réussissez")
+        let prendre = try XCTUnwrap(course.verbs.first { $0.infinitive == "prendre" })
+        XCTAssertEqual(course.presentTranslation(for: prendre, person: pluralOrFormal, language: "en"),
+                       "You (plural or formal singular) take / have (food or drink)")
+        var newVerb = prendre
+        newVerb.id = "new-tutoring-verb"
+        newVerb.infinitive = "enseigner"
+        newVerb.presentEnglishAddress = ["teach", "give instruction"]
+        XCTAssertEqual(course.presentTranslation(for: newVerb, person: informal, language: "en"),
+                       "You (informal singular) teach / give instruction")
+        newVerb.presentEnglishAddress = nil
+        XCTAssertEqual(course.presentTranslation(for: newVerb, person: informal, language: "en"), prendre.presentTranslation(informal)?.en)
+    }
+
+    func testEnglishGrammarGenderLabelsFollowOnlyExplicitGlossaryAnnotations() throws {
+        var course = try Curriculum.load()
+        let index = try XCTUnwrap(course.grammar.firstIndex { $0.id == "gender" })
+        let note = course.grammar[index]
+        XCTAssertEqual(note.examples[0].plain, "le marché, la gare")
+        XCTAssertEqual(course.grammarExampleTranslation(in: note, index: 0, language: "en"), "the market (m), the station (f)")
+        XCTAssertEqual(course.grammarExampleTranslation(in: note, index: 0, language: "zh"), "市场（阳），火车站（阴）")
+        XCTAssertEqual(course.grammarExampleTranslation(in: note, index: 1, language: "en"), "a friend (m), a friend (f)")
+
+        course.grammar[index].englishGenderExamples = [
+            EnglishGenderExample(example: 0, terms: [.init(wordID: "original/a2-01:gare", meaning: "the train station")])
+        ]
+        XCTAssertEqual(course.grammarExampleTranslation(in: course.grammar[index], index: 0, language: "en"), "the train station (f)")
+        course.grammar[index].englishGenderExamples = [
+            EnglishGenderExample(example: 0, terms: [.init(wordID: "missing-reference", meaning: "unknown")])
+        ]
+        XCTAssertThrowsError(try course.validate())
+    }
+
+    func testSprintDistractorsAvoidOverlappingMeaningsInBothLanguages() throws {
+        let target = try XCTUnwrap(try Curriculum.load().words.first)
+        var en = target, zh = target, distinct = target
+        en.id = "same-english"; en.meaning.zh = "另一个释义"
+        zh.id = "same-chinese"; zh.meaning.en = "unrelated meaning"
+        distinct.id = "distinct"; distinct.meaning = Translation(en: "an entirely different expression", zh: "特别的表达")
+        var generator = SystemRandomNumberGenerator()
+        let round = WordSprintRound(words: [target], pool: [en, zh, distinct].map(WordSprintRound.Choice.init),
+                                    using: &generator)
+        XCTAssertEqual(Set(try XCTUnwrap(round.questions[target.id]).map(\.id)), [target.id, distinct.id])
+        XCTAssertEqual(round.questions.count, 1, "Distractors never become targets")
+        let noAlternative = WordSprintRound(words: [target], pool: [en, zh].map(WordSprintRound.Choice.init),
+                                            using: &generator)
+        XCTAssertEqual(noAlternative.questions[target.id]?.map(\.id), [target.id])
+    }
 }

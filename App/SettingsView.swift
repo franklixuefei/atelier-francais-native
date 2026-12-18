@@ -104,8 +104,8 @@ struct SettingsView: View {
             } header: {
                 Text(store.t("Daily goals", "每日目标"))
             } footer: {
-                Text(store.t("New goals apply today if you haven’t started studying, otherwise on your next study day. Each lesson uses only its own words and forms.",
-                             "尚未开始学习时，目标今日生效；否则下个学习日生效。每课只分配该课已有的单词和动词变位。"))
+                Text(store.t("Changes apply today if you haven’t started studying, otherwise on your next study day.",
+                             "尚未开始学习时，新上限今日生效；否则下个学习日生效。"))
             }
 
             #if os(macOS)
@@ -113,7 +113,7 @@ struct SettingsView: View {
             #endif
             Section(store.t("Native French pronunciation", "原生法语发音")) {
                 HStack {
-                    Text(store.t("Requested playback speed", "请求的朗读速度"))
+                    Text(store.t("Saved playback speed", "已保存的朗读速度"))
                     Spacer()
                     SpeechSpeedPicker()
                 }
@@ -154,6 +154,10 @@ struct SettingsView: View {
                     archivedBackup = nil
                     exporting = true
                 }
+                ReadableStudyExportButton()
+                Text(store.t("Readable JSON is for viewing, not restoring. It covers the open profile’s current study progress and includes checked answers. It isn’t encrypted; share it carefully. The study backup keeps its original format.",
+                             "可读 JSON 用于查看，不能恢复数据。它包含当前档案的学习进度及已检查的答案。文件未加密，请谨慎分享。学习备份仍使用原有格式。"))
+                    .font(.footnote).foregroundStyle(.secondary)
                 if store.hasLocalResetArchive {
                     Button(store.t("Export latest archived local study", "导出最近存档的本地学习记录")) {
                         do {
@@ -164,6 +168,7 @@ struct SettingsView: View {
                     }
                 }
                 StudyResetSettingsView(reviewOwner: reviewOwner)
+                if account.configured { PreviousProgressSettingsView(reviewOwner: reviewOwner) }
             }
             Section(store.t("Native-port limits", "原生版本限制")) {
                 Text(store.t("New text-only JSON packs are supported. ZIP/audio imports, course revision replacement, browser-state migration and erase-all-data are not implemented. Companion JSON uses the native schema, not the web export schema.",
@@ -304,8 +309,8 @@ struct SettingsView: View {
                      store.t("Prepare Record", "准备记录"))
                 case .activate:
                     (store.t("Start sync with an empty record?", "从空白记录开始同步？"),
-                     store.t("Start Sync opens a separate iCloud study profile. Cancel leaves the prepared empty record in iCloud.",
-                             "开始同步会打开独立的 iCloud 学习档案。取消不会删除 iCloud 中已准备好的空白记录。"),
+                     store.emptySyncStartMessage + " " + store.t("Cancel leaves the prepared empty record in iCloud.",
+                                                                 "取消会保留 iCloud 中已准备好的空白记录。"),
                      store.t("Start Sync", "开始同步"))
                 case .join:
                     (store.t("Join this iCloud study profile?", "加入此 iCloud 学习档案？"),
@@ -369,23 +374,40 @@ struct SettingsView: View {
     #endif
 
     @ViewBuilder private var dailyGoalFields: some View {
-        goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily vocabulary", "每日单词"))
-        goalField(.conjugation, draft: $conjugation, title: store.t("Daily conjugation", "每日动词变位"))
+        goalField(.vocabulary, draft: $vocabulary, title: store.t("Daily word maximum", "每日单词上限"))
+        goalField(.conjugation, draft: $conjugation, title: store.t("Daily verb form maximum", "每日动词变位上限"))
+        Text(store.t("These are upper limits, not quotas. Each day uses one lesson and assigns fewer words or verb forms if that lesson has fewer.",
+                     "这些数字是上限，不是必做数量。每天学习一课；如果该课的单词或动词变位不足上限，就会少分配一些。"))
+            .font(.footnote).foregroundStyle(.secondary)
         Button(saveGoalsTitle, action: saveGoals).disabled(!hasGoalDraft)
-        #if os(iOS)
         if let plan = store.plan {
-            let timing = if let target = store.nextDayTarget(for: .vocabulary, comparedTo: plan) {
-                store.t("\(plan.words.count) word cards assigned today. Goal of \(target) applies next study day.",
-                        "今日已分配 \(plan.words.count) 张单词卡。\(target) 张的目标从下个学习日生效。")
-            } else {
-                store.t("Today: \(plan.words.count) word cards assigned from this lesson.",
-                        "今日已从本课分配 \(plan.words.count) 张单词卡。")
+            let words = plan.words.count, forms = plan.prompts.count
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.t(words == 1 ? "Today: 1 word card assigned from this lesson."
+                             : "Today: \(words) word cards assigned from this lesson.",
+                             "今日已从本课分配 \(words) 张单词卡。"))
+                    .accessibilityIdentifier("settings.goals.assigned-today")
+                if let note = DailyGoal.vocabulary.assignmentLimitNote(in: plan, store: store) {
+                    Text(verbatim: note)
+                }
+                if let pending = DailyGoal.vocabulary.nextDayMaximumLabel(in: plan, store: store) {
+                    Text(verbatim: pending)
+                }
             }
-            Text(timing)
-                .font(.footnote).foregroundStyle(.secondary)
-                .accessibilityIdentifier("settings.goals.assigned-today")
+            .font(.footnote).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text(store.t(forms == 1 ? "Today: 1 verb form assigned from this lesson."
+                             : "Today: \(forms) verb forms assigned from this lesson.",
+                             "今日已从本课分配 \(forms) 个动词变位。"))
+                if let note = DailyGoal.conjugation.assignmentLimitNote(in: plan, store: store) {
+                    Text(verbatim: note)
+                }
+                if let pending = DailyGoal.conjugation.nextDayMaximumLabel(in: plan, store: store) {
+                    Text(verbatim: pending)
+                }
+            }
+            .font(.footnote).foregroundStyle(.secondary)
         }
-        #endif
         if let goalFeedback, !hasGoalDraft {
             Label(confirmation(for: goalFeedback), systemImage: goalFeedback.symbol)
                 .font(.footnote).foregroundStyle(.secondary)
@@ -646,6 +668,9 @@ struct SettingsView: View {
         @EnvironmentObject private var store: StudyStore
         @Environment(FrenchPronunciation.self) private var speech
         @State private var refresh: (result: FrenchPronunciation.VoiceRefreshResult, voices: [FrenchVoice])?
+        @State private var refreshRequest: UUID?
+        @State private var refreshing = false
+        @State private var acknowledged = false
 
         var body: some View {
             Picker(store.t("Installed voice", "已安装语音"), selection: Binding(get: {
@@ -677,17 +702,72 @@ struct SettingsView: View {
                     downloadInstructions
                 }
             }
-            Button(store.t("Refresh installed voices", "刷新已安装语音")) {
-                let result = speech.refreshVoices()
-                refresh = (result, speech.availableVoices)
-                AccessibilityNotification.Announcement(refreshMessage(result)).post()
-            }
-            if let refresh, refresh.voices == speech.availableVoices {
-                Text(refreshMessage(refresh.result))
-                    .font(.footnote).foregroundStyle(.secondary)
+            refreshButton
+            ZStack(alignment: .leading) {
+                Text(refreshMessage(.unchanged)).hidden().accessibilityHidden(true)
+                Text(refreshMessage(.noneInstalled)).hidden().accessibilityHidden(true)
+                Text(refreshMessage(.updated(count: speech.availableVoices.count))).hidden().accessibilityHidden(true)
+                Text(refresh.flatMap { $0.voices == speech.availableVoices ? refreshMessage($0.result) : nil }
+                     ?? store.t("Check for changes to installed French voices.", "检查已安装的法语语音有无变化。"))
                     .accessibilityIdentifier("voices.refresh-result")
             }
+            .font(.footnote).foregroundStyle(.secondary)
         }
+
+        private var refreshButton: some View {
+            Button {
+                guard !refreshing else { return }
+                acknowledged = false
+                refreshing = true
+                refreshRequest = UUID()
+            } label: {
+                HStack {
+                    Text(store.t("Refresh installed voices", "刷新已安装语音"))
+                    Spacer(minLength: 8)
+                    Image(systemName: acknowledged ? "checkmark.circle.fill" : "arrow.clockwise")
+                        .frame(width: 24).accessibilityHidden(true)
+                }
+                #if os(iOS)
+                .frame(minHeight: 44)
+                #endif
+                .contentShape(Rectangle())
+            }
+            #if os(iOS)
+            .buttonStyle(VoiceRefreshRowStyle(acknowledged: acknowledged))
+            #endif
+            .accessibilityIdentifier("voices.refresh")
+            .accessibilityValue(refreshing ? store.t("Checking installed voices", "正在检查已安装语音") : "")
+            .task(id: refreshRequest) {
+                guard let request = refreshRequest, refreshing else { return }
+                await Task.yield()
+                guard !Task.isCancelled, refreshRequest == request else { return }
+                let result = speech.refreshVoices()
+                refresh = (result, speech.availableVoices)
+                refreshing = false
+                acknowledged = true
+                AccessibilityNotification.Announcement(refreshMessage(result)).post()
+                guard (try? await Task.sleep(for: .milliseconds(500))) != nil, refreshRequest == request else { return }
+                acknowledged = false
+            }
+            .onDisappear {
+                refreshRequest = nil
+                refreshing = false
+                acknowledged = false
+            }
+        }
+
+        #if os(iOS)
+        private struct VoiceRefreshRowStyle: ButtonStyle {
+            let acknowledged: Bool
+
+            func makeBody(configuration: Configuration) -> some View {
+                configuration.label
+                    .foregroundStyle(.tint)
+                    .background(.tint.opacity(configuration.isPressed ? 0.18 : acknowledged ? 0.10 : 0),
+                                in: RoundedRectangle(cornerRadius: 8))
+            }
+        }
+        #endif
 
         private func refreshMessage(_ result: FrenchPronunciation.VoiceRefreshResult) -> String {
             switch result {

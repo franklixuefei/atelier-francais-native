@@ -97,16 +97,18 @@ private struct CourseDownloadsView: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.vertical, 12)
                 Button { refreshID += 1 } label: {
-                    Text(store.t("Refresh list", "刷新列表"))
+                    let activity = refreshing ? store.t("Checking for courses", "正在检查课程") : nil
+                    SettingsActivityLabel(store.t("Refresh list", "刷新列表"), activity: activity)
                         .courseBrowserRowTarget()
                 }
                 .disabled(refreshing || requested != nil)
+                .accessibilityValue(refreshing ? store.t("Checking for courses", "正在检查课程") : "")
                 #if !os(macOS)
                 refreshStatus
                 #endif
             }
             #if os(macOS)
-            if refreshing || refreshNotice != nil {
+            if refreshNotice != nil {
                 Section {
                     VStack(alignment: .leading, spacing: 6) {
                         refreshStatus
@@ -129,11 +131,15 @@ private struct CourseDownloadsView: View {
                                 .accessibilityElement(children: .combine)
                         } else {
                             Button { requested = entry } label: {
-                                packRow(title: title, status: requested?.id == entry.id
-                                    ? store.t("Downloading…", "正在下载…") : nil)
-                                    .courseBrowserRowTarget()
+                                HStack {
+                                    packRow(title: title, status: nil)
+                                    Spacer()
+                                    DelayedActivityIndicator(active: requested?.id == entry.id)
+                                }
+                                .courseBrowserRowTarget()
                             }
                             .disabled(requested != nil)
+                            .accessibilityValue(requested?.id == entry.id ? store.t("Downloading", "正在下载") : "")
                         }
                     }
                     if catalog.packs.isEmpty { Text(store.t("No courses are available to download.", "没有可下载的课程。")) }
@@ -159,9 +165,7 @@ private struct CourseDownloadsView: View {
     }
 
     @ViewBuilder private var refreshStatus: some View {
-        if refreshing {
-            Text(store.t("Checking for courses…", "正在检查课程…")).foregroundStyle(.secondary)
-        } else if let refreshNotice {
+        if let refreshNotice {
             Text(refreshNotice)
                 #if os(macOS)
                 .fontWeight(.semibold)
@@ -611,7 +615,7 @@ struct DailyVerbView: View {
                     if let answer {
                         Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
                         let translation = answer.expected == verb.spoken(prompt.person)
-                            ? verb.presentTranslation(prompt.person)?.text(store.language) : nil
+                            ? store.curriculum?.presentTranslation(for: verb, person: prompt.person, language: store.language) : nil
                         SpokenPhrase(text: answer.expected, translation: translation).id(prompt)
                     } else {
                         Button(store.t("Check", "检查")) { check(prompt, verb: verb, given: given.wrappedValue, in: assignment) }
@@ -696,7 +700,7 @@ struct VerbPractice: View {
                 if let checkedAnswer {
                     Text(verb.accepts(checkedAnswer, person: person) ? store.t("Correct", "正确")
                          : store.t("Compare your answer:", "比较你的答案："))
-                    SpokenPhrase(text: verb.spoken(person), translation: verb.presentTranslation(person)?.text(store.language))
+                    SpokenPhrase(text: verb.spoken(person), translation: translation(person))
                         .id(person)
                     Button(store.t("Next person", "下一个人称")) { person = (person + 1) % 6; given = ""; self.checkedAnswer = nil }
                 } else {
@@ -705,13 +709,17 @@ struct VerbPractice: View {
                 }
             }
             Section(store.t("Present indicative", "直陈式现在时")) {
-                ForEach(0..<6, id: \.self) { person in
-                    SpokenPhrase(text: verb.spoken(person), translation: verb.presentTranslation(person)?.text(store.language))
+                ForEach(verb.present.indices, id: \.self) { person in
+                    SpokenPhrase(text: verb.spoken(person), translation: translation(person))
                 }
             }
             Text(store.t("Independent practice does not change today's progress.", "独立练习不会改变今日进度。")).font(.footnote).foregroundStyle(.secondary)
         }.navigationTitle(verb.infinitive)
             .pronunciationToolbar()
+    }
+
+    private func translation(_ person: Int) -> String? {
+        store.curriculum?.presentTranslation(for: verb, person: person, language: store.language)
     }
 
     private func feedback(for checked: String) -> String {
@@ -757,8 +765,9 @@ struct GrammarDetail: View {
                 ForEach(Array(note.body.enumerated()), id: \.offset) { _, paragraph in Text(paragraph.text(store.language)) }
             }
             Section(store.t("Examples", "例句")) {
-                ForEach(Array(note.examples.enumerated()), id: \.offset) { _, example in
-                    SpokenPhrase(text: example.plain, translation: example.translation(store.language))
+                ForEach(Array(note.examples.enumerated()), id: \.offset) { index, example in
+                    SpokenPhrase(text: example.plain, translation: store.curriculum?.grammarExampleTranslation(
+                        in: note, index: index, language: store.language) ?? example.translation(store.language))
                 }
             }
             Section(store.t("Your 你好法语 reference", "你的你好法语参考")) {

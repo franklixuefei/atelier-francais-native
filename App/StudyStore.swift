@@ -1,6 +1,7 @@
 import Combine
 import CryptoKit
 import Foundation
+import AtelierCloud
 import AtelierSpeech
 
 @MainActor
@@ -17,7 +18,15 @@ final class StudyStore: ObservableObject {
     @Published private(set) var offersQuickStart = false
     @Published private var laterWordReviews: [LaterWordPractice.Key: Set<String>] = [:]
     @Published private var laterPracticeReadError: Error?
-    private(set) var generation = UUID()
+    @Published private(set) var recentSearches: [String] = []
+    @Published private(set) var recentSearchesUnavailable = false
+    private var readableExportFence = ReadableStudyExport.ProfileFence()
+    private(set) var generation = UUID() {
+        didSet {
+            readableExportFence.invalidate()
+            readableExportFence = ReadableStudyExport.ProfileFence()
+        }
+    }
     private(set) var editGeneration = UUID()
     private var writable = false
     let device: String
@@ -38,7 +47,17 @@ final class StudyStore: ObservableObject {
     func backupReplica(_ snapshot: Replica) -> Replica {
         var copy = snapshot
         copy.entries.removeValue(forKey: Self.relaunchProfileKey)
+        copy.entries.removeValue(forKey: Self.offlineCopyKey)
         return copy
+    }
+
+    func readableStudyExport(expectedGeneration: UUID) throws -> ReadableStudyExport {
+        guard expectedGeneration == generation else { throw CancellationError() }
+        guard writable, let curriculum else { throw StoreError.unwritable }
+        let appleCourseProfile = try replica.get(Self.appleCourseProfileKey, as: Bool.self)
+        return ReadableStudyExport(replica: replica, legacyPaths: curriculum.paths,
+            officialPaths: bundledCourses?.paths ?? [], verbs: curriculum.verbs, officialPathKey: Self.officialPathKey,
+            usesAppleCourseRecord: scope != "guest" && appleCourseProfile == true, exportedAt: now(), fence: readableExportFence)
     }
 
     func markSyncRelaunchProfile() throws -> UUID {
@@ -95,6 +114,256 @@ final class StudyStore: ObservableObject {
         try activate(id, initialOfficialPath: nil, existingReplica: verified.replica)
     }
 
+    struct PreviousProgress: Identifiable, Equatable, Sendable {
+        let id: String
+        let date: String
+        let lesson: String
+        let path: Translation?
+        let wordReviews: Int
+        let hasOfflineCopy: Bool
+        fileprivate let files: [String?]
+    }
+
+    nonisolated private static let offlineScopePrefix = "icloud-local-copy-v1/"
+    nonisolated private static let offlineCopyKey = "local-study/source"
+    var isPreviousProgressCopy: Bool { scope.hasPrefix(Self.offlineScopePrefix) }
+
+    nonisolated private static func offlineRoot(in directory: URL) -> URL {
+        directory.appendingPathComponent("EarlierStudyCopies", isDirectory: true)
+    }
+
+    nonisolated private static func offlineFolder(_ scope: String, in directory: URL) -> URL {
+        offlineRoot(in: directory).appendingPathComponent(digest(scope), isDirectory: true)
+    }
+
+    nonisolated private static func profileFile(_ scope: String, in directory: URL) -> URL {
+        if scope.hasPrefix(offlineScopePrefix) { return offlineFolder(scope, in: directory).appendingPathComponent("study.json") }
+        return directory.appendingPathComponent("\(digest(scope)).json")
+    }
+
+    nonisolated private static func practiceFile(_ scope: String, in directory: URL) -> URL {
+        if scope.hasPrefix(offlineScopePrefix) { return offlineFolder(scope, in: directory).appendingPathComponent("word-practice.json") }
+        return directory.appendingPathComponent("\(digest(scope))-word-practice.json")
+    }
+
+    func canLeaveForPreviousProgress(accountScope: String) throws -> Bool {
+        guard try loadLifecycleJournal(accountScope: accountScope) == nil else { return false }
+        guard scope.hasPrefix("icloud-member-v1/") else { return true }
+        return try loadStudyResetState() == StudyResetState() && earlierShareEvidence.load() == nil
+    }
+
+    func reviewPreviousProgress(accountScope: String, curriculum: Curriculum, apple: CloudProjection.AppleCatalog) async throws -> [PreviousProgress] {
+        let directory = directory, current = scope
+        return try await Task.detached(priority: .userInitiated) {
+            try Self.previousProgressFiles(in: directory, accountScope: accountScope, excluding: current,
+                                           curriculum: curriculum, apple: apple)
+        }.value
+    }
+
+    nonisolated private static func previousProgressFiles(in directory: URL, accountScope: String, excluding current: String,
+                                                          curriculum: Curriculum, apple: CloudProjection.AppleCatalog) throws -> [PreviousProgress] {
+        let urls = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)
+        return urls.compactMap { url -> PreviousProgress? in
+            let name = url.lastPathComponent
+            guard name.hasPrefix("base-"), url.pathExtension == "json",
+                  name.count == 74 else { return nil }
+            let id = String(name.dropFirst(5).dropLast(5))
+            guard id.allSatisfy("0123456789abcdef".contains) else { return nil }
+            do {
+                let source = try previousProgressSource(id, in: directory, accountScope: accountScope, curriculum: curriculum, apple: apple)
+                guard (source.choice.hasOfflineCopy || source.original != current),
+                      offlineScopePrefix + id != current else { return nil }
+                return source.choice
+            } catch {
+                // Individual files may be unverified, private to another account, or damaged. Never list them.
+                return nil
+            }
+        }.sorted { ($0.date, $0.id) > ($1.date, $1.id) }
+    }
+
+    private struct PreviousProgressSource {
+        let choice: PreviousProgress
+        let original: String
+        let snapshot: Replica
+        let practice: Data?
+        let sourceEpoch: String
+    }
+
+    private struct OfflineCopyOrigin: Codable, Equatable {
+        let token: UUID
+        let accountScope: String
+        let source: String
+        let epoch: String
+    }
+
+    nonisolated private static func previousFileBytes(_ url: URL) throws -> Data? {
+        do {
+            let details = try url.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
+            guard details.isRegularFile == true, details.isSymbolicLink == false,
+                  let size = details.fileSize, size > 0, size <= 32 * 1_024 * 1_024 else { throw ContentError.invalid }
+            return try Data(contentsOf: url)
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile || error.code == .fileNoSuchFile { return nil }
+    }
+
+    nonisolated private static func previousProgressSource(_ id: String, in directory: URL, accountScope: String,
+                                                           curriculum: Curriculum, apple: CloudProjection.AppleCatalog) throws -> PreviousProgressSource {
+        guard try readLifecycleJournal(at: lifecycleJournalURL(accountScope: accountScope, in: directory)) == nil,
+              let baseBytes = try previousFileBytes(directory.appendingPathComponent("base-\(id).json"))
+        else { throw ContentError.invalid }
+        let record = try JSONDecoder().decode(SyncBase.self, from: baseBytes).record()
+        guard record.revision.scopeID == accountScope, record.revision.key == "learner", record.revision.identity != nil,
+              record.hasBoundLearnerVersion, let version = record.recordVersion, let generation = record.generation
+        else { throw ContentError.invalid }
+        let original = AccountController.profileID(scopeID: accountScope, key: record.revision.key, version: version, generation: generation)
+        guard digest(original) == id, let bytes = try previousFileBytes(profileFile(original, in: directory)),
+              try StudyResetStateFile(url: directory.appendingPathComponent("reset-\(id).json")).load() == StudyResetState()
+        else { throw ContentError.invalid }
+        let local = try JSONDecoder().decode(Replica.self, from: bytes)
+        try validate(local)
+        let epoch = try StudyResetPolicy.epoch(in: local)
+        guard local.entries[transitionBaseKey] == nil,
+              try EarlierShareEvidenceFile(root: directory, name: digest(original + "/" + epoch)).load() == nil
+        else { throw ContentError.invalid }
+
+        let copy = offlineScopePrefix + id
+        let folder = offlineFolder(copy, in: directory)
+        let copyBytes = try previousFileBytes(profileFile(copy, in: directory))
+        let sealBytes = try previousFileBytes(folder.appendingPathComponent("source.json"))
+        var snapshot: Replica
+        let sourceEpoch: String
+        if let copyBytes, let sealBytes {
+            let origin = try JSONDecoder().decode(OfflineCopyOrigin.self, from: sealBytes)
+            snapshot = try JSONDecoder().decode(Replica.self, from: copyBytes)
+            try validate(snapshot)
+            guard origin.accountScope == accountScope, origin.source == original,
+                  origin.epoch == "initial" || UUID(uuidString: origin.epoch)?.uuidString == origin.epoch,
+                  try snapshot.get(offlineCopyKey, as: OfflineCopyOrigin.self) == origin,
+                  try EarlierShareEvidenceFile(root: directory, name: digest(original + "/" + origin.epoch)).load() == nil
+            else { throw ContentError.invalid }
+            // Copies have their own progress period. A later Reset of either profile does not bind it to a new source.
+            _ = try CourseRecordPayload.checkedPayload(record, curriculum: curriculum, apple: apple)
+            sourceEpoch = origin.epoch
+        } else {
+            guard copyBytes == nil, sealBytes == nil, !FileManager.default.fileExists(atPath: folder.path),
+                  local.entries[localResetKey] == nil else { throw ContentError.invalid }
+            let (acknowledged, _) = try CourseRecordPayload.checkedPayload(record, curriculum: curriculum, apple: apple, local: local)
+            let active = "study/\(epoch)/"
+            let hold = try appleRejoinHold(in: local, scope: original, epoch: epoch)
+            let acknowledgedPlans = acknowledged.entries.filter { $0.key.hasPrefix(active + "plan/") }.mapValues(\.stamp)
+            // A matching plan stamp binds this original to the verified base or to its exact enrollment hold.
+            guard try StudyResetPolicy.epoch(in: acknowledged) == epoch,
+                  local.entries.contains(where: { key, entry in
+                      key.hasPrefix(active + "plan/") && entry.value != nil &&
+                          (acknowledgedPlans[key] == entry.stamp || hold?.stamps[key] == entry.stamp)
+                  }) else { throw ContentError.invalid }
+            snapshot = local
+            sourceEpoch = epoch
+        }
+        let displayPrefix = "study/\(try StudyResetPolicy.epoch(in: snapshot))"
+        snapshot.entries = snapshot.entries.filter { key, _ in
+            !key.hasPrefix("apple-sync/") && (!key.hasPrefix("study/") || key.hasPrefix(displayPrefix + "/"))
+        }
+        guard let plan = try previousSelectedPlan(in: snapshot, study: displayPrefix) else { throw ContentError.invalid }
+        let path = try apple.paths[plan.pathID] ?? snapshot.get("course/path/\(plan.pathID)", as: LearningPath.self)
+        let wordReviews = try plan.words.filter {
+            try snapshot.get("\(displayPrefix)/work/\(plan.id)/vocab/\($0.id)", as: Bool.self) == true
+        }.count
+        let practice = try previousFileBytes(practiceFile(copyBytes == nil ? original : copy, in: directory))
+        if let practice { _ = try JSONDecoder().decode([LaterWordPractice.Key: Set<String>].self, from: practice) }
+        return PreviousProgressSource(choice: .init(id: id, date: plan.date, lesson: plan.lesson.title, path: path?.label,
+                                                    wordReviews: wordReviews, hasOfflineCopy: copyBytes != nil,
+                                                    files: [baseBytes, bytes, copyBytes, sealBytes, practice].map { $0.map(digest) }),
+                                      original: original, snapshot: snapshot, practice: practice, sourceEpoch: sourceEpoch)
+    }
+
+    nonisolated private static func previousSelectedPlan(in snapshot: Replica, study: String) throws -> DayPlan? {
+        let plans: [DayPlan] = try snapshot.entries.keys.filter { $0.hasPrefix(study + "/plan/") }.compactMap { key in
+            guard let plan: DayPlan = try snapshot.get(key), key == "\(study)/plan/\(plan.id)" else { return nil }
+            return plan
+        }
+        for date in Set(plans.map(\.date)).sorted(by: >) {
+            let alternatives = plans.filter { $0.date == date }
+            let active = try alternatives.filter { try snapshot.get(PlanMarker.retired.key(study, $0.id), as: Bool.self) != true }
+            func selected(_ key: String) throws -> DayPlan? {
+                guard let id: String = try snapshot.get("\(study)/\(key)/\(date)") else { return nil }
+                return alternatives.first(where: { $0.id == id })
+            }
+            func hasStudy(_ plan: DayPlan) throws -> Bool {
+                try snapshot.get("\(study)/touched/\(plan.id)", as: Bool.self) == true ||
+                    snapshot.entries["\(study)/last/\(plan.id)"]?.value != nil ||
+                    snapshot.entries.values.contains { recordsWork($0, in: plan, study: study) }
+            }
+            let official = try selected("officialSelection")
+            let retained = try selected("localSelection")
+            let usual = try selected("selected")
+            let candidate: DayPlan?
+            if let official, BundledCourseCatalog.owns(official.pathID), try active.contains(official) || hasStudy(official) {
+                candidate = official
+            } else if let retained, try hasStudy(retained) {
+                candidate = retained
+            } else if let usual, try active.contains(usual) || hasStudy(usual) {
+                candidate = usual
+            } else {
+                candidate = active.count == 1 ? active.first : nil
+            }
+            if let candidate {
+                return try PlanMarker.hasExtraWords(in: snapshot, study: study, planID: candidate.id)
+                    ? candidate.extendingVocabulary() : candidate
+            }
+        }
+        return nil
+    }
+
+    func openPreviousProgress(_ choice: PreviousProgress, accountScope: String, curriculum: Curriculum,
+                              apple: CloudProjection.AppleCatalog) throws {
+        let latest = try Self.previousProgressSource(choice.id, in: directory, accountScope: accountScope,
+                                                     curriculum: curriculum, apple: apple)
+        let target = Self.offlineScopePrefix + choice.id
+        guard latest.choice == choice, (choice.hasOfflineCopy || latest.original != scope),
+              target != scope else { throw StoreError.accountChanged }
+        var snapshot = latest.snapshot
+        if !choice.hasOfflineCopy {
+            let root = Self.offlineRoot(in: directory)
+            let manager = FileManager.default
+            try manager.createDirectory(at: root, withIntermediateDirectories: true)
+            let staging = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            try manager.createDirectory(at: staging, withIntermediateDirectories: false)
+            do {
+                let origin = OfflineCopyOrigin(token: UUID(), accountScope: accountScope, source: latest.original, epoch: latest.sourceEpoch)
+                try snapshot.set(Self.offlineCopyKey, origin, device: device)
+                try JSONEncoder().encode(origin).write(to: staging.appendingPathComponent("source.json"), options: .atomic)
+                try JSONEncoder().encode(snapshot).write(to: staging.appendingPathComponent("study.json"), options: .atomic)
+                if let practice = latest.practice { try practice.write(to: staging.appendingPathComponent("word-practice.json"), options: .atomic) }
+                try manager.moveItem(at: staging, to: Self.offlineFolder(target, in: directory))
+            } catch {
+                if manager.fileExists(atPath: staging.path) { try manager.removeItem(at: staging) }
+                throw error
+            }
+        }
+        showPreviousLocalProfile(target, snapshot: snapshot)
+    }
+
+    func returnFromPreviousProgressToGuest() throws {
+        guard isPreviousProgressCopy, let bytes = try Self.previousFileBytes(Self.profileFile("guest", in: directory))
+        else { throw ContentError.invalid }
+        let guest = try JSONDecoder().decode(Replica.self, from: bytes)
+        try Self.validate(guest)
+        showPreviousLocalProfile("guest", snapshot: guest)
+    }
+
+    private func showPreviousLocalProfile(_ id: String, snapshot: Replica) {
+        generation = UUID()
+        onProfileChange()
+        error = nil
+        installLocalProfile(id, snapshot: snapshot)
+        writable = true
+        do { try ensureDay() }
+        catch {
+            self.error = t("The local profile is open, but today’s lesson could not be prepared.",
+                           "本地档案已打开，但无法准备今天的课程。")
+        }
+    }
+
     init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          onProfileChange: @escaping @MainActor () -> Void = {}) {
         self.defaults = defaults
@@ -133,10 +402,17 @@ final class StudyStore: ObservableObject {
     }
 
     nonisolated static func digest(_ value: String) -> String {
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
+        digest(Data(value.utf8))
     }
-    private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
-    private var laterPracticeFile: URL { directory.appendingPathComponent("\(Self.digest(scope))-word-practice.json") }
+    nonisolated private static func digest(_ bytes: Data) -> String {
+        SHA256.hash(data: bytes).map { String(format: "%02x", $0) }.joined()
+    }
+    private var file: URL { Self.profileFile(scope, in: directory) }
+    private var laterPracticeFile: URL { Self.practiceFile(scope, in: directory) }
+    private var searchHistoryDirectory: URL { directory.appendingPathComponent("LocalSearchHistory", isDirectory: true) }
+    private var searchHistoryFile: URL { searchHistoryDirectory.appendingPathComponent("\(Self.digest(scope)).json") }
+    private static let searchHistoryLimit = 20
+    private static let searchTermLimit = 1024
     @discardableResult
     func activate(_ newScope: String, initialEpoch: Entry? = nil) throws -> Entry? {
         generation = UUID()
@@ -148,22 +424,15 @@ final class StudyStore: ObservableObject {
     @discardableResult
     private func activate(_ newScope: String, initialOfficialPath: String?, initialEpoch: Entry? = nil,
                           existingReplica: Replica? = nil) throws -> Entry? {
-        writable = false
-        plan = nil
-        replica = Replica()
-        scope = newScope
-        laterWordReviews = [:]
-        laterPracticeReadError = nil
-        do { laterWordReviews = try loadLaterWordReviews() }
-        catch { laterPracticeReadError = error }
-        localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
+        installLocalProfile(newScope, snapshot: Replica())
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let existing = existingReplica != nil || FileManager.default.fileExists(atPath: file.path)
         if let existingReplica {
             replica = existingReplica
         } else if existing {
-            replica = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
-            try Self.validate(replica)
+            let snapshot = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
+            try Self.validate(snapshot)
+            replica = snapshot
         }
         writable = true
         if !existing, let initialEpoch {
@@ -176,6 +445,23 @@ final class StudyStore: ObservableObject {
         }
         try ensureDay(initialOfficialPath: existing ? nil : initialOfficialPath)
         return existing ? nil : initialEpoch
+    }
+
+    private func installLocalProfile(_ newScope: String, snapshot: Replica) {
+        writable = false
+        plan = nil
+        replica = Replica()
+        scope = newScope
+        laterWordReviews = [:]
+        laterPracticeReadError = nil
+        do { laterWordReviews = try loadLaterWordReviews() }
+        catch { laterPracticeReadError = error }
+        recentSearches = []
+        recentSearchesUnavailable = false
+        do { recentSearches = try loadSearchHistory() }
+        catch { recentSearchesUnavailable = true }
+        localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
+        replica = snapshot
     }
     nonisolated private static func validate(_ replica: Replica) throws {
         guard replica.entries.allSatisfy({ $0.key == $0.value.key && $0.value.stamp.counter >= 0 && $0.value.stamp.millis >= 0 && $0.key.utf8.count < 4096 }) else {
@@ -323,6 +609,83 @@ final class StudyStore: ObservableObject {
         }
     }
 
+    private static func searchIdentity(_ term: String) -> String {
+        term.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    private func loadSearchHistory() throws -> [String] {
+        do {
+            let data = try Data(contentsOf: searchHistoryFile)
+            guard data.count <= Self.searchHistoryLimit * Self.searchTermLimit * 6 + 64 else { throw ContentError.invalid }
+            let terms = try JSONDecoder().decode([String].self, from: data)
+            guard terms.count <= Self.searchHistoryLimit,
+                  terms.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                      && $0.utf8.count <= Self.searchTermLimit }),
+                  Set(terms.map(Self.searchIdentity)).count == terms.count else { throw ContentError.invalid }
+            return terms
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    func rememberSearch(_ query: String, generation: UUID) {
+        guard self.generation == generation else { return }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return }
+        guard term.utf8.count <= Self.searchTermLimit else {
+            error = t("This search is too long to save in recent searches.", "搜索词过长，无法保存到最近搜索。")
+            return
+        }
+        let identity = Self.searchIdentity(term)
+        let updated = [term] + recentSearches.filter { Self.searchIdentity($0) != identity }
+        saveSearchHistory(Array(updated.prefix(Self.searchHistoryLimit)), generation: generation)
+    }
+
+    func removeRecentSearch(_ term: String, generation: UUID) {
+        saveSearchHistory(recentSearches.filter { $0 != term }, generation: generation)
+    }
+
+    func clearRecentSearches(expected: [String], generation: UUID) {
+        guard self.generation == generation else { return }
+        guard expected == recentSearches else {
+            error = t("Recent searches have changed. Confirm Clear history again.", "最近搜索已更改。请重新确认清除历史。")
+            return
+        }
+        saveSearchHistory([], generation: generation)
+    }
+
+    private func saveSearchHistory(_ updated: [String], generation: UUID) {
+        guard self.generation == generation, updated != recentSearches else { return }
+        guard writable, !recentSearchesUnavailable else {
+            error = t("Recent searches couldn’t be updated. Saved searches were not changed.",
+                      "无法更新最近搜索。已保存的搜索未更改。")
+            return
+        }
+        do {
+            let onDisk = try loadSearchHistory()
+            guard onDisk == recentSearches else {
+                recentSearches = onDisk
+                error = t("Recent searches changed in another window. Try again.", "最近搜索在另一窗口中已更改。请重试。")
+                return
+            }
+            let historyDirectory = searchHistoryDirectory
+            if !FileManager.default.fileExists(atPath: historyDirectory.path) {
+                try FileManager.default.createDirectory(at: historyDirectory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            }
+            var localDirectory = historyDirectory
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try localDirectory.setResourceValues(attributes)
+            // This local file is never part of the study replica, exports, or iCloud sync.
+            try JSONEncoder().encode(updated).write(to: searchHistoryFile, options: .atomic)
+            recentSearches = updated
+        } catch {
+            self.error = t("Recent searches couldn’t be updated. Saved searches were not changed.",
+                           "无法更新最近搜索。已保存的搜索未更改。")
+        }
+    }
+
     var laterPracticeUnavailable: String? {
         guard laterPracticeReadError != nil else { return nil }
         return t("Extra practice couldn’t be loaded. Your saved reviews haven’t been changed.",
@@ -397,7 +760,7 @@ final class StudyStore: ObservableObject {
         var recordedWork = false
         if let plan {
             recordedWork = copy.entries.values.contains {
-                replica.entries[$0.key] != $0 && recordsWork($0, in: plan, study: prefix)
+                replica.entries[$0.key] != $0 && Self.recordsWork($0, in: plan, study: prefix)
             }
             if recordedWork, (try copy.get("\(prefix)/touched/\(plan.id)", as: Bool.self)) != true {
                 try copy.set("\(prefix)/touched/\(plan.id)", true, device: device)
@@ -1257,7 +1620,7 @@ final class StudyStore: ObservableObject {
 
     private func hasRecordedWork(in plan: DayPlan) -> Bool {
         read("\(prefix)/touched/\(plan.id)", fallback: false) ||
-            replica.entries.values.contains { recordsWork($0, in: plan, study: prefix) }
+            replica.entries.values.contains { Self.recordsWork($0, in: plan, study: prefix) }
     }
 
     private func hasOpenedActivity(in plan: DayPlan) -> Bool {
@@ -1268,7 +1631,7 @@ final class StudyStore: ObservableObject {
         hasRecordedWork(in: plan) || (usesAppleCourseRecord && hasOpenedActivity(in: plan))
     }
 
-    private func recordsWork(_ entry: Entry, in plan: DayPlan, study: String) -> Bool {
+    nonisolated private static func recordsWork(_ entry: Entry, in plan: DayPlan, study: String) -> Bool {
         guard let data = entry.value else { return false }
         let key = entry.key
         let work = "\(study)/work/\(plan.id)/"
@@ -1388,19 +1751,198 @@ final class StudyStore: ObservableObject {
             return false
         }
     }
+    struct DrillSession: Equatable {
+        let key: String
+        let generation: UUID
+        let assignment: StudyAssignment?
+        let deckRevision: Stamp?
+
+        func draftKey(_ index: Int) -> String { "\(key)/draft/\(index)" }
+    }
+
+    struct DrillPosition {
+        let anchor: Int
+        let index: Int
+        let previous: Int?
+        let next: Int?
+    }
+
+    func drillSession(key: String, in context: StudyAssignment?) -> DrillSession? {
+        let deck = replica.entries[key + "/deck"]
+        guard key.hasPrefix("\(prefix)/drill/"),
+              context.map({ isCurrent($0) && key.hasPrefix($0.drillPrefix) && plan?.date == studyDate }) ?? (deck?.value != nil)
+        else { return nil }
+        return DrillSession(key: key, generation: generation, assignment: context, deckRevision: deck?.stamp)
+    }
+
+    func isCurrent(_ session: DrillSession) -> Bool {
+        drillSession(key: session.key, in: session.assignment) == session
+    }
+
+    func drillWords(_ session: DrillSession) -> [Word] {
+        read(session.key + "/deck", fallback: session.assignment == nil ? [] : plan?.words ?? [])
+    }
+
+    func drillAnswer(_ index: Int, in session: DrillSession) -> DrillAnswer? {
+        read("\(session.key)/answer/\(index)", fallback: Optional<DrillAnswer>.none)
+    }
+
+    func drillPosition(in session: DrillSession, inspecting: Int? = nil) -> DrillPosition? {
+        guard isCurrent(session) else { return nil }
+        let count = drillWords(session).count
+        let anchor = read(session.key + "/index", fallback: 0)
+        guard (0...count).contains(anchor) else { return nil }
+        let visible = (0..<anchor).filter { drillAnswer($0, in: session) != nil } + [anchor]
+        guard let position = visible.firstIndex(of: inspecting ?? anchor) ?? visible.indices.last else { return nil }
+        return DrillPosition(anchor: anchor, index: visible[position],
+                             previous: position > 0 ? visible[position - 1] : nil,
+                             next: visible.indices.contains(position + 1) ? visible[position + 1] : nil)
+    }
+
+    func prepareDrill(_ session: DrillSession, mode: String) {
+        guard isCurrent(session), replica.entries[session.key + "/deck"]?.value == nil else { return }
+        do {
+            let words = drillWords(session)
+            try commit {
+                try writeDrillDeck(words, in: session, mode: mode,
+                                   pool: plan?.lesson.words.map(WordSprintRound.Choice.init) ?? [], to: &$0)
+                try $0.set(session.key + "/mode", mode, device: device)
+            }
+        } catch { self.error = t("Could not start this drill: \(error.localizedDescription)", "无法开始此练习：\(error.localizedDescription)") }
+    }
+
+    @discardableResult
+    func resetDrill(_ session: DrillSession, at anchor: Int, missedOnly: Bool = false) -> Bool {
+        guard let position = drillPosition(in: session), position.anchor == anchor else {
+            error = t("This drill has changed. Open it again before restarting.", "此练习已变更，请重新打开后再开始。")
+            return false
+        }
+        let deck = drillWords(session)
+        let words = missedOnly ? deck.enumerated().compactMap { index, word in
+            drillAnswer(index, in: session)?.correct == false ? word : nil
+        } : deck
+        guard !missedOnly || !words.isEmpty else {
+            error = t("No missed words to retry.", "没有需要重试的错误单词。")
+            return false
+        }
+        do {
+            let mode = try replica.get(session.key + "/mode", as: String.self) ?? "recall"
+            let pool: [WordSprintRound.Choice]
+            if mode == WordSprintRound.mode {
+                guard let round = try replica.get(session.key + "/sprint-round", as: WordSprintRound.self) else {
+                    throw ContentError.invalid
+                }
+                pool = round.pool
+            } else {
+                pool = []
+            }
+            try commit {
+                for field in $0.entries.keys.filter({ $0.hasPrefix(session.key + "/answer/") || $0.hasPrefix(session.key + "/draft/") }) {
+                    $0.delete(field, device: device)
+                }
+                try writeDrillDeck(words, in: session, mode: mode, pool: pool, to: &$0)
+                try $0.set(session.key + "/index", 0, device: device)
+            }
+            return true
+        } catch {
+            self.error = t("The drill could not be restarted: \(error.localizedDescription)", "无法重新开始练习：\(error.localizedDescription)")
+            return false
+        }
+    }
+
+    private func writeDrillDeck(_ words: [Word], in session: DrillSession, mode: String,
+                                pool: [WordSprintRound.Choice], to state: inout Replica) throws {
+        if mode == WordSprintRound.mode {
+            var generator = SystemRandomNumberGenerator()
+            var seen = Set<String>()
+            let deck = words.filter { seen.insert($0.id).inserted }.shuffled(using: &generator)
+            let round = WordSprintRound(words: deck, pool: pool, using: &generator)
+            try state.set(session.key + "/sprint-round", round, device: device)
+            try state.set(session.key + "/deck", deck, device: device)
+        } else {
+            try state.set(session.key + "/deck", words, device: device)
+        }
+    }
+
+    func sprintChoices(for word: Word, in session: DrillSession) -> [WordSprintRound.Choice] {
+        let round: WordSprintRound? = read(session.key + "/sprint-round", fallback: nil)
+        return round?.questions[word.id] ?? []
+    }
+
+    func checkSprintChoice(_ choiceID: String, for word: Word, index: Int, in session: DrillSession) {
+        guard session.deckRevision != nil, drillPosition(in: session)?.index == index,
+              read(session.key + "/mode", fallback: "") == WordSprintRound.mode,
+              drillWords(session).dropFirst(index).first == word else { return }
+        let choices = sprintChoices(for: word, in: session)
+        guard choices.count > 1, choices.contains(where: { $0.id == word.id }),
+              let choice = choices.first(where: { $0.id == choiceID }), drillAnswer(index, in: session) == nil else { return }
+        saveDrillAnswer(DrillAnswer(given: choice.meaning.text(language), expected: word.prompt, correct: choice.id == word.id,
+                                    word: word, chosenMeaning: choice.meaning), key: "\(session.key)/answer/\(index)")
+    }
+
     func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int, in context: StudyAssignment? = nil) {
         if let context, !isCurrent(context) || !sessionKey.hasPrefix(context.drillPrefix) { return }
-        let answerKey = "\(sessionKey)/answer/\(index)"
-        guard !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !sessionKey.hasSuffix("/" + WordSprintRound.mode),
+              !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        saveDrillAnswer(DrillAnswer(given: given, expected: word.prompt,
+                                   correct: French.normalize(word.prompt) == French.normalize(given), word: word),
+                        key: "\(sessionKey)/answer/\(index)")
+    }
+
+    private func saveDrillAnswer(_ answer: DrillAnswer, key: String) {
         do {
-            guard try replica.get(answerKey, as: DrillAnswer.self) == nil else { return }
-            let answer = DrillAnswer(given: given, expected: word.prompt,
-                                     correct: French.normalize(word.prompt) == French.normalize(given), word: word)
+            guard try replica.get(key, as: DrillAnswer.self) == nil else { return }
             try commit {
-                try $0.set(answerKey, answer, device: device)
+                try $0.set(key, answer, device: device)
                 if !answer.correct { try $0.set("\(prefix)/mistake/\(UUID().uuidString)", answer, device: device) }
             }
         } catch { self.error = error.localizedDescription }
+    }
+
+    struct MistakeGroup: Identifiable {
+        let word: Word
+        let lastAnswer: String
+        fileprivate let records: [Entry]
+        fileprivate let generation: UUID
+        fileprivate let studyPrefix: String
+
+        var id: String { word.id }
+        var count: Int { records.count }
+    }
+
+    var mistakeGroups: [MistakeGroup] {
+        let records = replica.entries.values.filter { $0.key.hasPrefix("\(prefix)/mistake/") && $0.value != nil }
+            .compactMap { entry -> (Entry, Word, String)? in
+                guard let answer = read(entry.key, fallback: Optional<DrillAnswer>.none), let word = answer.word else { return nil }
+                return (entry, word, answer.chosenMeaning?.text(language) ?? answer.given)
+            }
+        return Dictionary(grouping: records, by: { $0.1.id }).values.compactMap { group in
+            let sorted = group.sorted {
+                $0.0.stamp == $1.0.stamp ? $0.0.key < $1.0.key : $0.0.stamp < $1.0.stamp
+            }
+            guard let (_, word, given) = sorted.last else { return nil }
+            return MistakeGroup(word: word, lastAnswer: given, records: sorted.map(\.0), generation: generation,
+                                studyPrefix: prefix)
+        }.sorted { $0.count == $1.count ? $0.id < $1.id : $0.count > $1.count }
+    }
+
+    @discardableResult
+    func removeMistakeGroup(_ group: MistakeGroup) -> Bool {
+        guard group.generation == generation, group.studyPrefix == prefix,
+              mistakeGroups.first(where: { $0.id == group.id })?.records == group.records else {
+            error = t("That mistake history has changed. Choose the row again.", "这条错误记录已变更。请重新选择该行。")
+            return false
+        }
+        do {
+            try commit { replica in
+                for entry in group.records { replica.delete(entry.key, device: device) }
+            }
+            return true
+        } catch {
+            self.error = t("Could not remove those mistakes. The records were kept.",
+                           "无法移除这些错误。错误记录已保留。")
+            return false
+        }
     }
 
     func advanceCheckedDrill(sessionKey: String, index: Int, generation: UUID, in context: StudyAssignment?) -> Bool {
@@ -1582,18 +2124,70 @@ final class StudyStore: ObservableObject {
         guard let plan else { return nil }
         return read("\(prefix)/reading/\(plan.id)", fallback: plan.reading)
     }
-    func switchReading(in context: StudyAssignment? = nil) {
-        guard let context = context ?? assignment, isCurrent(context),
-              let plan, let curriculum, let current = reading, !completed(.reading) else { return }
+    struct ReadingProposal: Identifiable {
+        let id = UUID()
+        let candidate: Reading
+        fileprivate let assignment: StudyAssignment
+        fileprivate let original: Reading
+        fileprivate let selection: Entry?
+        fileprivate let seedState: Entry?
+        fileprivate let readState: Entry?
+        fileprivate let seed: Int
+    }
+
+    enum ReadingUseResult: Equatable {
+        case used, stale(String), failed(String)
+    }
+
+    func proposeReading(in context: StudyAssignment) -> ReadingProposal? {
+        guard isCurrent(context), let plan, plan.date == studyDate, let curriculum, !completed(.reading) else {
+            error = t("Today’s unread passage has changed. Return to it before trying another.",
+                      "今日未读文章已变更。请返回文章后再试另一篇。")
+            return nil
+        }
+        let readingKey = "\(context.studyPrefix)/reading/\(plan.id)"
+        let seedKey = "\(context.studyPrefix)/readingSeed/\(plan.id)"
         do {
-            let seed: Int = read("\(prefix)/readingSeed/\(plan.id)", fallback: 0) + 1
-            let next = try ReadingEngine.generate(curriculum: curriculum, level: plan.lesson.level,
-                                                 candidates: readingCandidates, seed: seed, excluding: French.normalize(current.plain))
+            let current = try replica.get(readingKey, as: Reading.self) ?? plan.reading
+            let saved = try replica.get(seedKey, as: Int.self) ?? 0
+            let (seed, overflow) = saved.addingReportingOverflow(1)
+            guard !overflow, seed >= 0 else { throw ContentError.invalid }
+            let candidate = try ReadingEngine.generate(curriculum: curriculum, level: plan.lesson.level,
+                                                       candidates: readingCandidates, seed: seed, excluding: French.normalize(current.plain))
+            return ReadingProposal(candidate: candidate, assignment: context, original: current, selection: replica.entries[readingKey],
+                                   seedState: replica.entries[seedKey], readState: replica.entries[context.workKey(.reading)],
+                                   seed: seed)
+        } catch ReadingError.noAlternative {
+            self.error = t("No different passage is available. You can keep reading this one.",
+                           "暂无不同的文章。你可以继续阅读当前这篇。")
+        } catch {
+            self.error = t("Could not prepare another passage: \(error.localizedDescription)",
+                           "无法准备另一篇文章：\(error.localizedDescription)")
+        }
+        return nil
+    }
+
+    func useReading(_ proposal: ReadingProposal) -> ReadingUseResult {
+        let context = proposal.assignment
+        let readingKey = "\(context.studyPrefix)/reading/\(context.planID)"
+        let seedKey = "\(context.studyPrefix)/readingSeed/\(context.planID)"
+        guard isCurrent(context), plan?.date == studyDate, reading == proposal.original, !completed(.reading),
+              replica.entries[readingKey] == proposal.selection, replica.entries[seedKey] == proposal.seedState,
+              replica.entries[context.workKey(.reading)] == proposal.readState else {
+            return .stale(t("Today’s unread passage has changed. Try another preview from the current passage.",
+                            "今日未读文章已变更。请从当前文章重新预览。"))
+        }
+        do {
             try commit {
-                try $0.set("\(prefix)/reading/\(plan.id)", next, device: device)
-                try $0.set("\(prefix)/readingSeed/\(plan.id)", seed, device: device)
+                try $0.set(readingKey, proposal.candidate, device: device)
+                try $0.set(seedKey, proposal.seed, device: device)
+                try $0.set("\(context.studyPrefix)/reader/\(context.planID)/reading", -1, device: device)
             }
-        } catch { self.error = error.localizedDescription }
+            return .used
+        } catch {
+            return .failed(t("Could not use that passage. The current passage is unchanged. Try again.",
+                             "无法使用该文章。当前文章未更改，请重试。"))
+        }
     }
     func resetProgress(expectedGeneration: UUID) {
         guard generation == expectedGeneration else { return }

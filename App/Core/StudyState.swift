@@ -166,11 +166,41 @@ struct LaterWordPractice {
         let lessonTitle: String
     }
 
+    enum Entry {
+        case start, resume, review
+    }
+
+    struct Position {
+        let card: Card
+        let number: Int
+        let reviewed: Bool
+        let previous: Card?
+        let next: Card?
+    }
+
     let cards: [Card]
     let reviewed: Set<String>
 
     var next: Card? { cards.first { !reviewed.contains($0.word.id) } }
     var reviewedCount: Int { cards.filter { reviewed.contains($0.word.id) }.count }
+
+    var entry: Entry? {
+        guard !cards.isEmpty else { return nil }
+        if next == nil { return .review }
+        return reviewedCount == 0 ? .start : .resume
+    }
+
+    func position(reviewing wordID: String? = nil) -> Position? {
+        let unfinished = cards.firstIndex { !reviewed.contains($0.word.id) }
+        guard let lastVisible = unfinished ?? cards.indices.last else { return nil }
+        // The first unfinished card is the only unseen card that can be opened.
+        let visible = cards.prefix(through: lastVisible)
+        let index = wordID.flatMap { id in visible.firstIndex { $0.word.id == id } } ?? unfinished ?? cards.startIndex
+        let card = cards[index]
+        return Position(card: card, number: index + 1, reviewed: reviewed.contains(card.word.id),
+                        previous: index > 0 ? cards[index - 1] : nil,
+                        next: index < lastVisible ? cards[index + 1] : nil)
+    }
 
     static func cards(after plan: DayPlan, in path: LearningPath, lessons: [Lesson]) -> [Card] {
         guard path.id == plan.pathID, let current = path.lessons.firstIndex(of: plan.lesson.id) else { return [] }
@@ -209,7 +239,52 @@ struct DrillAnswer: Codable {
     var expected: String
     var correct: Bool
     var word: Word?
+    var chosenMeaning: Translation? = nil
 }
+
+struct WordSprintRound: Codable, Equatable {
+    static let mode = "sprint-choice"
+
+    struct Choice: Codable, Equatable, Identifiable {
+        let id: String
+        let meaning: Translation
+
+        init(_ word: Word) {
+            id = word.id
+            meaning = word.meaning
+        }
+
+        func terms(_ language: String) -> Set<String> {
+            Set(meaning.text(language).components(separatedBy: CharacterSet(charactersIn: ",;/，、；／"))
+                .map(French.fold).filter { !$0.isEmpty })
+        }
+    }
+
+    let pool: [Choice]
+    let questions: [String: [Choice]]
+
+    init<R: RandomNumberGenerator>(words: [Word], pool: [Choice], using generator: inout R) {
+        var seen = Set<String>()
+        let unique = (words.map(Choice.init) + pool).filter { seen.insert($0.id).inserted }
+        self.pool = unique
+        questions = Dictionary(uniqueKeysWithValues: words.map { word in
+            let answer = Choice(word)
+            var choices = [answer]
+            var english = answer.terms("en"), chinese = answer.terms("zh")
+            for other in unique.shuffled(using: &generator) where other.id != word.id {
+                let en = other.terms("en"), zh = other.terms("zh")
+                guard !en.isEmpty, !zh.isEmpty, english.isDisjoint(with: en), chinese.isDisjoint(with: zh) else { continue }
+                choices.append(other)
+                english.formUnion(en)
+                chinese.formUnion(zh)
+                if choices.count == 4 { break }
+            }
+            if answer.terms("en").isEmpty || answer.terms("zh").isEmpty { choices = [] }
+            return (word.id, choices.shuffled(using: &generator))
+        })
+    }
+}
+
 struct CompanionRecord: Codable, Identifiable {
     var id: String = UUID().uuidString
     var volume: Int

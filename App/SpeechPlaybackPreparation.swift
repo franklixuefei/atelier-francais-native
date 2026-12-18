@@ -8,6 +8,11 @@ import AVFAudio
 @MainActor
 @Observable
 final class SpeechPlaybackPreparation {
+    enum RateFeedback: Equatable {
+        case preparing(PronunciationSpeed)
+        case playing(PronunciationSpeed)
+    }
+
     struct Owner {
         let control: UUID
         let scope: UUID?
@@ -49,6 +54,26 @@ final class SpeechPlaybackPreparation {
             speech.lastTarget == command.target &&
             speech.lastText?.utf8.elementsEqual(command.text.utf8) == true &&
             speech.playbackSource == speech.source(for: command.text)
+    }
+
+    func rateFeedback(for command: Command, narrating passage: PronunciationTarget? = nil,
+                      in store: StudyStore, using speech: FrenchPronunciation) -> RateFeedback? {
+        guard command.profile == store.generation else { return nil }
+        if let pending, pending.owner.control == command.control {
+            return .preparing(pending.speed.value)
+        }
+        guard matchesLast(command, in: store, using: speech) ||
+                passage.map({ speech.lastTarget == $0 }) == true else { return nil }
+        switch speech.playbackState {
+        case .preparing: return .preparing(speech.lastSpeed)
+        case .speaking: return .playing(speech.lastSpeed)
+        case .idle, .failed: return nil
+        }
+    }
+
+    func lockedDeviceRate(using speech: FrenchPronunciation) -> PronunciationSpeed? {
+        guard speech.playbackSource == .deviceVoice, !speech.canChangePlaybackSpeed else { return nil }
+        return speech.lastSpeed
     }
 
     @discardableResult

@@ -74,6 +74,7 @@ final class EarlierShareFlow: ObservableObject {
 
     @Published private(set) var stage: Stage = .idle
     @Published private(set) var isBusy = false
+    @Published private(set) var isPublishing = false
     @Published private(set) var message: String?
     private var draft: Draft?
     private var approval: Approval?
@@ -87,6 +88,7 @@ final class EarlierShareFlow: ObservableObject {
         operation = nil
         reviewOwner = nil
         isBusy = false
+        isPublishing = false
         message = nil
         clearReview()
     }
@@ -110,23 +112,25 @@ final class EarlierShareFlow: ObservableObject {
     }
 
     func dismissReview(ownedBy owner: UUID) {
-        guard reviewOwner == owner else { return }
+        guard reviewOwner == owner, !isPublishing else { return }
         invalidate()
     }
 
-    private func run(_ live: Live, reviewOwner: UUID? = nil,
+    private func run(_ live: Live, reviewOwner: UUID? = nil, publishing: Bool = false,
                      work: @escaping @MainActor () async throws -> Void) -> Task<Void, Never>? {
         guard !isBusy, live.isCurrent() else { return nil }
         let id = UUID()
         operation = id
         self.reviewOwner = reviewOwner
         isBusy = true
-        message = nil
+        isPublishing = publishing
         let task = Task {
             defer {
                 if self.operation == id {
+                    if publishing { self.clearReview() }
                     if case .idle = self.stage { self.reviewOwner = nil }
                     self.isBusy = false
+                    self.isPublishing = false
                     self.task = nil
                     self.operation = nil
                 }
@@ -144,7 +148,8 @@ final class EarlierShareFlow: ObservableObject {
 
     @discardableResult
     func review(_ live: Live, settingsReviewOwner: UUID? = nil) -> Task<Void, Never>? {
-        run(live, reviewOwner: settingsReviewOwner) {
+        guard case .idle = stage else { return nil }
+        return run(live, reviewOwner: settingsReviewOwner) {
             self.clearReview()
             guard !live.store.earlierShareEvidence.exists else { throw Failure.unconfirmed }
             guard let hold = try live.store.appleRejoinHold(), !hold.stamps.isEmpty else { throw Failure.noEarlierWork }
@@ -158,6 +163,7 @@ final class EarlierShareFlow: ObservableObject {
             let view = Selection(id: UUID(), rows: rows, unavailable: offer.unavailableKeys.count)
             let keys = Dictionary(uniqueKeysWithValues: zip(rows.map(\.id), offer.changes.map(\.after.key)))
             self.draft = Draft(view: view, predecessor: checked, record: record, context: context, keys: keys)
+            self.message = nil
             self.stage = .select(view)
         }
     }
@@ -189,8 +195,7 @@ final class EarlierShareFlow: ObservableObject {
     @discardableResult
     func confirm(_ reviewID: UUID, live: Live) -> Task<Void, Never>? {
         guard let approval, approval.view.id == reviewID, !approval.view.rows.isEmpty else { return nil }
-        return run(live) {
-            self.clearReview()
+        return run(live, reviewOwner: reviewOwner, publishing: true) {
             let files = live.store.earlierShareEvidence
             guard !files.exists else { throw Failure.unconfirmed }
             let (checked, exact) = try await live.readCurrent()

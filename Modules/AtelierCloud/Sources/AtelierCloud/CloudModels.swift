@@ -190,6 +190,12 @@ public struct VersionedRecord: Equatable, Sendable {
     public var generation: String? { revision.generation }
     public var recordVersion: String? { revision.version }
 
+    /// Validates the local lifecycle pair without checking iCloud or granting sync membership.
+    public var hasBoundLearnerVersion: Bool {
+        guard let generation, let recordVersion, LearnerRecordLifecycle.isIdentifier(recordVersion) else { return false }
+        return LearnerRecordLifecycle.isGeneration(generation, boundTo: recordVersion)
+    }
+
     /// The same server version (`CloudRevision.isSameVersion(as:)`) with byte-identical schema version and payload.
     public func isSameRecord(as other: VersionedRecord) -> Bool {
         revision.isSameVersion(as: other.revision) && schemaVersion == other.schemaVersion && payload == other.payload
