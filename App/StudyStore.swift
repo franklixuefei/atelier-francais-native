@@ -17,6 +17,8 @@ final class StudyStore: ObservableObject {
     @Published private(set) var offersQuickStart = false
     @Published private var laterWordReviews: [LaterWordPractice.Key: Set<String>] = [:]
     @Published private var laterPracticeReadError: Error?
+    @Published private(set) var recentSearches: [String] = []
+    @Published private(set) var recentSearchesUnavailable = false
     private(set) var generation = UUID()
     private(set) var editGeneration = UUID()
     private var writable = false
@@ -137,6 +139,10 @@ final class StudyStore: ObservableObject {
     }
     private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
     private var laterPracticeFile: URL { directory.appendingPathComponent("\(Self.digest(scope))-word-practice.json") }
+    private var searchHistoryDirectory: URL { directory.appendingPathComponent("LocalSearchHistory", isDirectory: true) }
+    private var searchHistoryFile: URL { searchHistoryDirectory.appendingPathComponent("\(Self.digest(scope)).json") }
+    private static let searchHistoryLimit = 20
+    private static let searchTermLimit = 1024
     @discardableResult
     func activate(_ newScope: String, initialEpoch: Entry? = nil) throws -> Entry? {
         generation = UUID()
@@ -156,6 +162,10 @@ final class StudyStore: ObservableObject {
         laterPracticeReadError = nil
         do { laterWordReviews = try loadLaterWordReviews() }
         catch { laterPracticeReadError = error }
+        recentSearches = []
+        recentSearchesUnavailable = false
+        do { recentSearches = try loadSearchHistory() }
+        catch { recentSearchesUnavailable = true }
         localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         let existing = existingReplica != nil || FileManager.default.fileExists(atPath: file.path)
@@ -320,6 +330,83 @@ final class StudyStore: ObservableObject {
                                             from: Data(contentsOf: laterPracticeFile))
         } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
             return [:]
+        }
+    }
+
+    private static func searchIdentity(_ term: String) -> String {
+        term.precomposedStringWithCanonicalMapping.lowercased()
+    }
+
+    private func loadSearchHistory() throws -> [String] {
+        do {
+            let data = try Data(contentsOf: searchHistoryFile)
+            guard data.count <= Self.searchHistoryLimit * Self.searchTermLimit * 6 + 64 else { throw ContentError.invalid }
+            let terms = try JSONDecoder().decode([String].self, from: data)
+            guard terms.count <= Self.searchHistoryLimit,
+                  terms.allSatisfy({ !$0.isEmpty && $0 == $0.trimmingCharacters(in: .whitespacesAndNewlines)
+                      && $0.utf8.count <= Self.searchTermLimit }),
+                  Set(terms.map(Self.searchIdentity)).count == terms.count else { throw ContentError.invalid }
+            return terms
+        } catch let error as CocoaError where error.code == .fileReadNoSuchFile {
+            return []
+        }
+    }
+
+    func rememberSearch(_ query: String, generation: UUID) {
+        guard self.generation == generation else { return }
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return }
+        guard term.utf8.count <= Self.searchTermLimit else {
+            error = t("This search is too long to save in recent searches.", "搜索词过长，无法保存到最近搜索。")
+            return
+        }
+        let identity = Self.searchIdentity(term)
+        let updated = [term] + recentSearches.filter { Self.searchIdentity($0) != identity }
+        saveSearchHistory(Array(updated.prefix(Self.searchHistoryLimit)), generation: generation)
+    }
+
+    func removeRecentSearch(_ term: String, generation: UUID) {
+        saveSearchHistory(recentSearches.filter { $0 != term }, generation: generation)
+    }
+
+    func clearRecentSearches(expected: [String], generation: UUID) {
+        guard self.generation == generation else { return }
+        guard expected == recentSearches else {
+            error = t("Recent searches have changed. Confirm Clear history again.", "最近搜索已更改。请重新确认清除历史。")
+            return
+        }
+        saveSearchHistory([], generation: generation)
+    }
+
+    private func saveSearchHistory(_ updated: [String], generation: UUID) {
+        guard self.generation == generation, updated != recentSearches else { return }
+        guard writable, !recentSearchesUnavailable else {
+            error = t("Recent searches couldn’t be updated. Saved searches were not changed.",
+                      "无法更新最近搜索。已保存的搜索未更改。")
+            return
+        }
+        do {
+            let onDisk = try loadSearchHistory()
+            guard onDisk == recentSearches else {
+                recentSearches = onDisk
+                error = t("Recent searches changed in another window. Try again.", "最近搜索在另一窗口中已更改。请重试。")
+                return
+            }
+            let historyDirectory = searchHistoryDirectory
+            if !FileManager.default.fileExists(atPath: historyDirectory.path) {
+                try FileManager.default.createDirectory(at: historyDirectory, withIntermediateDirectories: false,
+                                                        attributes: [.posixPermissions: 0o700])
+            }
+            var localDirectory = historyDirectory
+            var attributes = URLResourceValues()
+            attributes.isExcludedFromBackup = true
+            try localDirectory.setResourceValues(attributes)
+            // This local file is never part of the study replica, exports, or iCloud sync.
+            try JSONEncoder().encode(updated).write(to: searchHistoryFile, options: .atomic)
+            recentSearches = updated
+        } catch {
+            self.error = t("Recent searches couldn’t be updated. Saved searches were not changed.",
+                           "无法更新最近搜索。已保存的搜索未更改。")
         }
     }
 

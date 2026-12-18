@@ -72,6 +72,22 @@ struct PackCredit: Codable, Identifiable, Sendable {
     var summary: Translation
 }
 struct Verb: Codable, Identifiable, Sendable {
+    enum Person: Int, CaseIterable {
+        case firstSingular, secondSingular, thirdSingular
+        case firstPlural, secondPlural, thirdPlural
+
+        var frenchSubject: String {
+            switch self {
+            case .firstSingular: "je"
+            case .secondSingular: "tu"
+            case .thirdSingular: "il"
+            case .firstPlural: "nous"
+            case .secondPlural: "vous"
+            case .thirdPlural: "ils"
+            }
+        }
+    }
+
     var id: String
     var infinitive: String
     var group: Int
@@ -79,6 +95,8 @@ struct Verb: Codable, Identifiable, Sendable {
     var meaning: Translation
     var note: Translation?
     var presentTranslations: [Translation]? = nil
+    // Both English second-person forms use these same authored senses.
+    var presentEnglishAddress: [String]? = nil
 
     func presentTranslation(_ person: Int) -> Translation? {
         guard let presentTranslations, presentTranslations.indices.contains(person) else { return nil }
@@ -86,9 +104,10 @@ struct Verb: Codable, Identifiable, Sendable {
     }
 
     func subject(_ person: Int) -> String {
-        if person == 0, let first = present[person].lowercased().first,
+        let subject = Person.allCases[person]
+        if subject == .firstSingular, let first = present[person].lowercased().first,
            "aeiouyhàâäéèêëîïôöûùüœæ".contains(first) { return "j’" }
-        return ["je", "tu", "il", "nous", "vous", "ils"][person]
+        return subject.frenchSubject
     }
     func spoken(_ person: Int) -> String {
         let prefix = subject(person)
@@ -97,10 +116,9 @@ struct Verb: Codable, Identifiable, Sendable {
     func accepts(_ answer: String, person: Int) -> Bool {
         let normalized = French.normalize(answer)
         let options: [String]
-        switch person {
-        case 0: options = [subject(person)]
-        case 2: options = ["il", "elle", "on"]
-        case 5: options = ["ils", "elles"]
+        switch Person.allCases[person] {
+        case .thirdSingular: options = ["il", "elle", "on"]
+        case .thirdPlural: options = ["ils", "elles"]
         default: options = [subject(person)]
         }
         if normalized == French.normalize(present[person]) { return true }
@@ -144,6 +162,19 @@ struct Scene: Codable, Identifiable, Sendable {
     var sentences: [String]
 }
 struct Curriculum: Codable, Sendable {
+    struct EnglishAddressSubjects: Codable, Sendable {
+        let informalSingular: String
+        let pluralOrFormalSingular: String
+
+        func subject(for person: Verb.Person) -> String? {
+            switch person {
+            case .secondSingular: informalSingular
+            case .secondPlural: pluralOrFormalSingular
+            default: nil
+            }
+        }
+    }
+
     var lessons: [Lesson]
     var paths: [LearningPath]
     var packs: [PackCredit]
@@ -151,11 +182,12 @@ struct Curriculum: Codable, Sendable {
     var grammar: [GrammarNote]
     var grammarGroups: [GrammarGroup]
     var scenes: [Scene]
+    var englishAddressSubjects: EnglishAddressSubjects? = nil
     private var pronunciations: [String: VocabularyPronunciation] = [:]
     private(set) var dailyReadingTranslations: DailyReadingTranslations?
 
     private enum CodingKeys: String, CodingKey {
-        case lessons, paths, packs, verbs, grammar, grammarGroups, scenes
+        case lessons, paths, packs, verbs, grammar, grammarGroups, scenes, englishAddressSubjects
     }
 
     static func load() throws -> Curriculum {
@@ -202,17 +234,37 @@ struct Curriculum: Codable, Sendable {
         guard let pronunciation = pronunciations[word.id], pronunciation.matches(word) else { return nil }
         return pronunciation.ipa
     }
+
+    func presentTranslation(for verb: Verb, person: Int, language: String) -> String? {
+        if language != "zh", let person = Verb.Person(rawValue: person),
+           let subject = englishAddressSubjects?.subject(for: person),
+           let senses = verb.presentEnglishAddress, !senses.isEmpty {
+            return "\(subject) \(senses.joined(separator: " / "))"
+        }
+        return verb.presentTranslation(person)?.text(language)
+    }
+
     func validate(requirePresentTranslations: Bool = false) throws {
         let ids = Set(lessons.map(\.id))
+        func hasText(_ text: String) -> Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        if requirePresentTranslations && englishAddressSubjects == nil { throw ContentError.invalid }
+        if let subjects = englishAddressSubjects {
+            guard hasText(subjects.informalSingular), hasText(subjects.pluralOrFormalSingular),
+                  subjects.informalSingular != subjects.pluralOrFormalSingular else { throw ContentError.invalid }
+        }
         guard ids.count == lessons.count, Set(paths.map(\.id)).count == paths.count,
               paths.allSatisfy({ !$0.lessons.isEmpty && $0.lessons.allSatisfy(ids.contains) }),
               lessons.allSatisfy({ !$0.words.isEmpty && !$0.text.paragraphs.isEmpty }),
               verbs.allSatisfy({ verb in
-                  guard verb.present.count == 6 else { return false }
+                  guard verb.present.count == Verb.Person.allCases.count else { return false }
+                  if let senses = verb.presentEnglishAddress {
+                      guard !senses.isEmpty, senses.allSatisfy(hasText) else { return false }
+                  } else if englishAddressSubjects != nil && requirePresentTranslations {
+                      return false
+                  }
                   guard let translations = verb.presentTranslations else { return !requirePresentTranslations }
                   return translations.count == verb.present.count && translations.allSatisfy {
-                      !$0.text("en").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty &&
-                      !$0.text("zh").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                      hasText($0.text("en")) && hasText($0.text("zh"))
                   }
               }) else {
             throw ContentError.invalid

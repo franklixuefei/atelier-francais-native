@@ -390,6 +390,64 @@ final class StoreTests: XCTestCase {
         XCTAssertNil(store.drillSession(key: key, in: nil))
     }
 
+    @MainActor func testRecentSearchesStayLocalAndProfileScopedAcrossRemovalAndClear() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierSearchHistory-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        let guest = store.generation
+        let original = store.replica.entries
+        store.rememberSearch(" \n ", generation: guest)
+        store.rememberSearch("  lumineux ", generation: guest)
+        store.rememberSearch("côté", generation: guest)
+        store.rememberSearch("中文", generation: guest)
+        store.rememberSearch("Lumineux", generation: guest)
+        XCTAssertEqual(store.recentSearches, ["Lumineux", "中文", "côté"])
+        XCTAssertEqual(store.replica.entries, original)
+        XCTAssertEqual(store.backupReplica(store.replica).entries, store.backupReplica(Replica(entries: original)).entries)
+        let historyDirectory = directory.appendingPathComponent("LocalSearchHistory", isDirectory: true)
+        XCTAssertEqual(try historyDirectory.resourceValues(forKeys: [.isExcludedFromBackupKey]).isExcludedFromBackup, true)
+
+        _ = try store.activate("other-offline-profile")
+        XCTAssertTrue(store.recentSearches.isEmpty)
+        store.rememberSearch("stale", generation: guest)
+        store.clearRecentSearches(expected: [], generation: guest)
+        XCTAssertTrue(store.recentSearches.isEmpty)
+        store.rememberSearch("other", generation: store.generation)
+        XCTAssertEqual(store.recentSearches, ["other"])
+        _ = try store.activate("guest")
+        XCTAssertEqual(store.recentSearches, ["Lumineux", "中文", "côté"])
+        store.removeRecentSearch("中文", generation: store.generation)
+        store.clearRecentSearches(expected: ["Lumineux", "中文", "côté"], generation: store.generation)
+        XCTAssertEqual(store.recentSearches, ["Lumineux", "côté"], "Stale clear must not remove remaining queries")
+
+        let reopened = StudyStore(directory: directory)
+        XCTAssertEqual(reopened.recentSearches, ["Lumineux", "côté"])
+        for number in 0..<25 { reopened.rememberSearch("terme \(number)", generation: reopened.generation) }
+        XCTAssertEqual(reopened.recentSearches.count, 20)
+        XCTAssertEqual(reopened.recentSearches.first, "terme 24")
+        XCTAssertEqual(reopened.recentSearches.last, "terme 5")
+        reopened.clearRecentSearches(expected: reopened.recentSearches, generation: reopened.generation)
+        let cleared = StudyStore(directory: directory)
+        XCTAssertTrue(cleared.recentSearches.isEmpty)
+        _ = try cleared.activate("other-offline-profile")
+        XCTAssertEqual(cleared.recentSearches, ["other"])
+    }
+
+    @MainActor func testRecentSearchesDoNotOverwriteUnreadableLocalHistory() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierUnreadableHistory-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        store.rememberSearch("école", generation: store.generation)
+        let path = directory.appendingPathComponent("LocalSearchHistory/\(StudyStore.digest("guest")).json")
+        let corrupt = Data("invalid fixture".utf8)
+        try corrupt.write(to: path, options: .atomic)
+        let reopened = StudyStore(directory: directory)
+        XCTAssertTrue(reopened.recentSearchesUnavailable)
+        reopened.rememberSearch("chien", generation: reopened.generation)
+        XCTAssertNotNil(reopened.error)
+        XCTAssertEqual(try Data(contentsOf: path), corrupt)
+    }
+
     @MainActor func testUntouchedGoalsChangeTodayWithoutChangingLessonOrPathPosition() async throws {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierTest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: directory) }

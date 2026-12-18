@@ -611,7 +611,7 @@ struct DailyVerbView: View {
                     if let answer {
                         Text(answer.correct ? store.t("Correct", "正确") : store.t("Compare your answer:", "比较你的答案："))
                         let translation = answer.expected == verb.spoken(prompt.person)
-                            ? verb.presentTranslation(prompt.person)?.text(store.language) : nil
+                            ? store.curriculum?.presentTranslation(for: verb, person: prompt.person, language: store.language) : nil
                         SpokenPhrase(text: answer.expected, translation: translation).id(prompt)
                     } else {
                         Button(store.t("Check", "检查")) { check(prompt, verb: verb, given: given.wrappedValue, in: assignment) }
@@ -696,7 +696,7 @@ struct VerbPractice: View {
                 if let checkedAnswer {
                     Text(verb.accepts(checkedAnswer, person: person) ? store.t("Correct", "正确")
                          : store.t("Compare your answer:", "比较你的答案："))
-                    SpokenPhrase(text: verb.spoken(person), translation: verb.presentTranslation(person)?.text(store.language))
+                    SpokenPhrase(text: verb.spoken(person), translation: translation(person))
                         .id(person)
                     Button(store.t("Next person", "下一个人称")) { person = (person + 1) % 6; given = ""; self.checkedAnswer = nil }
                 } else {
@@ -705,13 +705,17 @@ struct VerbPractice: View {
                 }
             }
             Section(store.t("Present indicative", "直陈式现在时")) {
-                ForEach(0..<6, id: \.self) { person in
-                    SpokenPhrase(text: verb.spoken(person), translation: verb.presentTranslation(person)?.text(store.language))
+                ForEach(verb.present.indices, id: \.self) { person in
+                    SpokenPhrase(text: verb.spoken(person), translation: translation(person))
                 }
             }
             Text(store.t("Independent practice does not change today's progress.", "独立练习不会改变今日进度。")).font(.footnote).foregroundStyle(.secondary)
         }.navigationTitle(verb.infinitive)
             .pronunciationToolbar()
+    }
+
+    private func translation(_ person: Int) -> String? {
+        store.curriculum?.presentTranslation(for: verb, person: person, language: store.language)
     }
 
     private func feedback(for checked: String) -> String {

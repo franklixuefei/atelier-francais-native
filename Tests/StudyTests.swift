@@ -336,4 +336,39 @@ final class StudyTests: XCTestCase {
         course.verbs[0].presentTranslations = [Translation(en: "Incomplete", zh: "不完整")]
         XCTAssertThrowsError(try course.validate())
     }
+
+    func testEnglishConjugationDisambiguatesBothSecondPersonsWithAuthoredSenses() throws {
+        let course = try Curriculum.load()
+        let informal = Verb.Person.secondSingular.rawValue
+        let pluralOrFormal = Verb.Person.secondPlural.rawValue
+        for verb in course.verbs {
+            let one = try XCTUnwrap(course.presentTranslation(for: verb, person: informal, language: "en"))
+            let many = try XCTUnwrap(course.presentTranslation(for: verb, person: pluralOrFormal, language: "en"))
+            XCTAssertNotEqual(one, many, verb.infinitive)
+            XCTAssertTrue(one.hasPrefix("You (informal singular) "), verb.infinitive)
+            XCTAssertTrue(many.hasPrefix("You (plural or formal singular) "), verb.infinitive)
+            for person in Verb.Person.allCases {
+                let i = person.rawValue
+                XCTAssertEqual(course.presentTranslation(for: verb, person: i, language: "zh"), verb.presentTranslation(i)?.zh)
+                if i != informal && i != pluralOrFormal {
+                    XCTAssertEqual(course.presentTranslation(for: verb, person: i, language: "en"), verb.presentTranslation(i)?.en)
+                }
+            }
+        }
+        let succeed = try XCTUnwrap(course.verbs.first { $0.infinitive == "réussir" })
+        XCTAssertEqual(course.presentTranslation(for: succeed, person: informal, language: "en"), "You (informal singular) succeed")
+        XCTAssertEqual(course.presentTranslation(for: succeed, person: pluralOrFormal, language: "en"), "You (plural or formal singular) succeed")
+        XCTAssertEqual(succeed.spoken(pluralOrFormal), "vous réussissez")
+        let prendre = try XCTUnwrap(course.verbs.first { $0.infinitive == "prendre" })
+        XCTAssertEqual(course.presentTranslation(for: prendre, person: pluralOrFormal, language: "en"),
+                       "You (plural or formal singular) take / have (food or drink)")
+        var newVerb = prendre
+        newVerb.id = "new-tutoring-verb"
+        newVerb.infinitive = "enseigner"
+        newVerb.presentEnglishAddress = ["teach", "give instruction"]
+        XCTAssertEqual(course.presentTranslation(for: newVerb, person: informal, language: "en"),
+                       "You (informal singular) teach / give instruction")
+        newVerb.presentEnglishAddress = nil
+        XCTAssertEqual(course.presentTranslation(for: newVerb, person: informal, language: "en"), prendre.presentTranslation(informal)?.en)
+    }
 }

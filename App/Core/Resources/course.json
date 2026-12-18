@@ -2412,10 +2412,15 @@
       }
     }
   ],
+  "englishAddressSubjects": {
+    "informalSingular": "You (informal singular)",
+    "pluralOrFormalSingular": "You (plural or formal singular)"
+  },
   "verbs": [
     {
       "id": "parler",
       "infinitive": "parler",
+      "presentEnglishAddress": ["speak"],
       "group": 1,
       "present": [
         "parle",
@@ -2459,6 +2464,7 @@
     {
       "id": "habiter",
       "infinitive": "habiter",
+      "presentEnglishAddress": ["live (somewhere)"],
       "group": 1,
       "present": [
         "habite",
@@ -2506,6 +2512,7 @@
     {
       "id": "aimer",
       "infinitive": "aimer",
+      "presentEnglishAddress": ["like", "love"],
       "group": 1,
       "present": [
         "aime",
@@ -2553,6 +2560,7 @@
     {
       "id": "acheter",
       "infinitive": "acheter",
+      "presentEnglishAddress": ["buy"],
       "group": 1,
       "present": [
         "achète",
@@ -2600,6 +2608,7 @@
     {
       "id": "entrer",
       "infinitive": "entrer",
+      "presentEnglishAddress": ["go in"],
       "group": 1,
       "present": [
         "entre",
@@ -2643,6 +2652,7 @@
     {
       "id": "manger",
       "infinitive": "manger",
+      "presentEnglishAddress": ["eat"],
       "group": 1,
       "present": [
         "mange",
@@ -2690,6 +2700,7 @@
     {
       "id": "visiter",
       "infinitive": "visiter",
+      "presentEnglishAddress": ["visit (a place)"],
       "group": 1,
       "present": [
         "visite",
@@ -2733,6 +2744,7 @@
     {
       "id": "arriver",
       "infinitive": "arriver",
+      "presentEnglishAddress": ["arrive"],
       "group": 1,
       "present": [
         "arrive",
@@ -2776,6 +2788,7 @@
     {
       "id": "marcher",
       "infinitive": "marcher",
+      "presentEnglishAddress": ["walk"],
       "group": 1,
       "present": [
         "marche",
@@ -2819,6 +2832,7 @@
     {
       "id": "chercher",
       "infinitive": "chercher",
+      "presentEnglishAddress": ["search"],
       "group": 1,
       "present": [
         "cherche",
@@ -2862,6 +2876,7 @@
     {
       "id": "louer",
       "infinitive": "louer",
+      "presentEnglishAddress": ["rent"],
       "group": 1,
       "present": [
         "loue",
@@ -2905,6 +2920,7 @@
     {
       "id": "jouer",
       "infinitive": "jouer",
+      "presentEnglishAddress": ["play"],
       "group": 1,
       "present": [
         "joue",
@@ -2948,6 +2964,7 @@
     {
       "id": "regarder",
       "infinitive": "regarder",
+      "presentEnglishAddress": ["watch"],
       "group": 1,
       "present": [
         "regarde",
@@ -2991,6 +3008,7 @@
     {
       "id": "ecouter",
       "infinitive": "écouter",
+      "presentEnglishAddress": ["listen"],
       "group": 1,
       "present": [
         "écoute",
@@ -3038,6 +3056,7 @@
     {
       "id": "commencer",
       "infinitive": "commencer",
+      "presentEnglishAddress": ["begin"],
       "group": 1,
       "present": [
         "commence",
@@ -3085,6 +3104,7 @@
     {
       "id": "finir",
       "infinitive": "finir",
+      "presentEnglishAddress": ["finish"],
       "group": 2,
       "present": [
         "finis",
@@ -3128,6 +3148,7 @@
     {
       "id": "choisir",
       "infinitive": "choisir",
+      "presentEnglishAddress": ["choose"],
       "group": 2,
       "present": [
         "choisis",
@@ -3171,6 +3192,7 @@
     {
       "id": "reflechir",
       "infinitive": "réfléchir",
+      "presentEnglishAddress": ["reflect"],
       "group": 2,
       "present": [
         "réfléchis",
@@ -3214,6 +3236,7 @@
     {
       "id": "reussir",
       "infinitive": "réussir",
+      "presentEnglishAddress": ["succeed"],
       "group": 2,
       "present": [
         "réussis",
@@ -3257,6 +3280,7 @@
     {
       "id": "remplir",
       "infinitive": "remplir",
+      "presentEnglishAddress": ["fill in", "fill up"],
       "group": 2,
       "present": [
         "remplis",
@@ -3300,6 +3324,7 @@
     {
       "id": "grandir",
       "infinitive": "grandir",
+      "presentEnglishAddress": ["grow up"],
       "group": 2,
       "present": [
         "grandis",
@@ -3343,6 +3368,7 @@
     {
       "id": "etre",
       "infinitive": "être",
+      "presentEnglishAddress": ["are"],
       "group": 3,
       "present": [
         "suis",
@@ -3390,6 +3416,7 @@
     {
       "id": "avoir",
       "infinitive": "avoir",
+      "presentEnglishAddress": ["have"],
       "group": 3,
       "present": [
         "ai",
@@ -3437,6 +3464,7 @@
     {
       "id": "aller",
       "infinitive": "aller",
+      "presentEnglishAddress": ["go"],
       "group": 3,
       "present": [
         "vais",
@@ -3484,6 +3512,7 @@
     {
       "id": "faire",
       "infinitive": "faire",
+      "presentEnglishAddress": ["do", "make"],
       "group": 3,
       "present": [
         "fais",
@@ -3531,6 +3560,7 @@
     {
       "id": "prendre",
       "infinitive": "prendre",
+      "presentEnglishAddress": ["take", "have (food or drink)"],
       "group": 3,
       "present": [
         "prends",
@@ -3578,6 +3608,7 @@
     {
       "id": "vouloir",
       "infinitive": "vouloir",
+      "presentEnglishAddress": ["want"],
       "group": 3,
       "present": [
         "veux",
@@ -3621,6 +3652,7 @@
     {
       "id": "pouvoir",
       "infinitive": "pouvoir",
+      "presentEnglishAddress": ["can"],
       "group": 3,
       "present": [
         "peux",
@@ -3664,6 +3696,7 @@
     {
       "id": "devoir",
       "infinitive": "devoir",
+      "presentEnglishAddress": ["must"],
       "group": 3,
       "present": [
         "dois",
@@ -3707,6 +3740,7 @@
     {
       "id": "venir",
       "infinitive": "venir",
+      "presentEnglishAddress": ["come"],
       "group": 3,
       "present": [
         "viens",
@@ -3754,6 +3788,7 @@
     {
       "id": "partir",
       "infinitive": "partir",
+      "presentEnglishAddress": ["leave"],
       "group": 3,
       "present": [
         "pars",
@@ -3801,6 +3836,7 @@
     {
       "id": "dormir",
       "infinitive": "dormir",
+      "presentEnglishAddress": ["sleep"],
       "group": 3,
       "present": [
         "dors",
@@ -3848,6 +3884,7 @@
     {
       "id": "lire",
       "infinitive": "lire",
+      "presentEnglishAddress": ["read"],
       "group": 3,
       "present": [
         "lis",
@@ -3891,6 +3928,7 @@
     {
       "id": "mettre",
       "infinitive": "mettre",
+      "presentEnglishAddress": ["put"],
       "group": 3,
       "present": [
         "mets",

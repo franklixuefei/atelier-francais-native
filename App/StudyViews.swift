@@ -394,23 +394,47 @@ struct MistakesView: View {
 struct SearchView: View {
     @EnvironmentObject private var store: StudyStore
     @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
+    @State private var draft: Query?
+    @State private var selectedResult: Word?
+    @State private var clearRequest: ClearRequest?
     #if os(iOS)
     @FocusState private var queryFocused: Bool
-    @State private var selectedResult: Word?
     #endif
 
+    private struct Query {
+        let generation: UUID
+        let text: String
+    }
+
+    private struct ClearRequest {
+        let generation: UUID
+        let searches: [String]
+    }
+
     var body: some View {
+        let generation = store.generation
+        let binding = Binding(get: { draft?.generation == generation ? draft?.text ?? "" : "" }, set: {
+            guard store.generation == generation else { return }
+            draft = Query(generation: generation, text: $0)
+        })
         Group {
             #if os(iOS)
             if ProcessInfo.processInfo.isiOSAppOnMac {
-                toolbarSearch
+                toolbarSearch(binding, generation: generation)
             } else {
-                mobileSearch
+                mobileSearch(binding, generation: generation)
             }
             #else
-            toolbarSearch
+            toolbarSearch(binding, generation: generation)
             #endif
+        }
+        .navigationDestination(item: $selectedResult) { word in
+            WordDetail(word: word).pushedStudyToolbar(offersSearch: false)
+        }
+        .onChange(of: generation) { _, _ in
+            draft = nil
+            selectedResult = nil
+            clearRequest = nil
         }
         .navigationTitle(store.t("Look up", "查词"))
     }
@@ -420,41 +444,42 @@ struct SearchView: View {
         store.t("Search French, English or 中文. Accents are optional for lookup.", "搜索法语、英语或中文。查词时可省略重音。")
     }
 
-    private var toolbarSearch: some View {
-        List {
-            if query.isEmpty { Text(help) }
-            else {
-                matches { word in
-                    studyLink(offersSearch: false) { WordDetail(word: word).onAppear { store.set("lookup/\(word.id)", word) } } label: {
-                        resultLabel(word)
-                    }
-                }
+    private func toolbarSearch(_ query: Binding<String>, generation: UUID) -> some View {
+        let term = query.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return List {
+            if term.isEmpty {
+                Text(help)
+                history(query, generation: generation)
+            } else {
+                matches(term, generation: generation)
             }
         }
         .studyLibraryMeasure()
-        .searchable(text: $query, prompt: prompt)
+        .searchable(text: query, prompt: prompt)
+        .onSubmit(of: .search) { submit(generation: generation) }
         .toolbar { ToolbarItem { Button(store.t("Close", "关闭")) { dismiss() } } }
     }
 
     #if os(iOS)
-    private var mobileSearch: some View {
-        List {
+    private func mobileSearch(_ query: Binding<String>, generation: UUID) -> some View {
+        let term = query.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        return List {
             Section {
                 HStack(spacing: 8) {
                     Image(systemName: "magnifyingglass")
                         .foregroundStyle(.secondary)
                         .accessibilityHidden(true)
-                    TextField(prompt, text: $query)
+                    TextField(prompt, text: query)
                         .textFieldStyle(.plain)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.search)
                         .focused($queryFocused)
-                        .onSubmit { queryFocused = false }
+                        .onSubmit { submit(generation: generation) }
                         .accessibilityIdentifier("study.lookup.query")
-                    if !query.isEmpty {
+                    if !query.wrappedValue.isEmpty {
                         Button {
-                            query = ""
+                            query.wrappedValue = ""
                             queryFocused = true
                         } label: {
                             Label(store.t("Clear search", "清除搜索"), systemImage: "xmark.circle.fill")
@@ -467,19 +492,18 @@ struct SearchView: View {
                 }
                 .frame(minHeight: 44)
             } footer: {
-                if query.isEmpty {
+                if term.isEmpty {
                     Text(help).fixedSize(horizontal: false, vertical: true)
                 }
             }
-            if !query.isEmpty {
-                Section { matches(row: mobileResult) }
+            if term.isEmpty {
+                history(query, generation: generation)
+            } else {
+                Section { matches(term, generation: generation) }
             }
         }
         .listStyle(.insetGrouped)
         .studyLibraryMeasure()
-        .navigationDestination(item: $selectedResult) { word in
-            WordDetail(word: word).pushedStudyToolbar(offersSearch: false)
-        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
@@ -488,16 +512,73 @@ struct SearchView: View {
         }
     }
 
-    private func mobileResult(_ word: Word) -> some View {
+    #endif
+
+    @ViewBuilder private func history(_ query: Binding<String>, generation: UUID) -> some View {
+        if store.recentSearchesUnavailable {
+            Text(store.t("Recent searches couldn’t be loaded. You can still look up words.",
+                         "无法载入最近搜索。你仍然可以查词。"))
+                .foregroundStyle(.secondary)
+        } else if !store.recentSearches.isEmpty {
+            Section(store.t("Recent searches", "最近搜索")) {
+                ForEach(store.recentSearches, id: \.self) { term in
+                    HStack(spacing: 8) {
+                        Button {
+                            guard store.generation == generation else { return }
+                            query.wrappedValue = term
+                            hideKeyboard()
+                        } label: {
+                            Label {
+                                Text(verbatim: term).fixedSize(horizontal: false, vertical: true)
+                            } icon: { Image(systemName: "clock") }
+                                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("study.lookup.recent")
+                        Button {
+                            store.removeRecentSearch(term, generation: generation)
+                        } label: {
+                            Image(systemName: "xmark")
+                                .frame(minWidth: 44, minHeight: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text(verbatim: store.t("Remove search: \(term)", "移除此搜索：\(term)")))
+                        .accessibilityIdentifier("study.lookup.remove-recent")
+                    }
+                }
+                Button(store.t("Clear history", "清除搜索历史"), role: .destructive) {
+                    guard store.generation == generation else { return }
+                    clearRequest = ClearRequest(generation: generation, searches: store.recentSearches)
+                }
+                .accessibilityIdentifier("study.lookup.clear-history")
+                .alert(store.t("Clear recent searches?", "清除最近搜索？"), isPresented: Binding(
+                    get: { clearRequest != nil }, set: { if !$0 { clearRequest = nil } }
+                ), presenting: clearRequest) { request in
+                    Button(store.t("Cancel", "取消"), role: .cancel) {}
+                    Button(store.t("Clear history", "清除搜索历史"), role: .destructive) {
+                        store.clearRecentSearches(expected: request.searches, generation: request.generation)
+                    }
+                } message: { _ in
+                    Text(store.t("This removes search terms for this profile on this device. Your saved words and study progress stay.",
+                                 "仅清除此设备上此档案的搜索词。已收藏的单词和学习进度不会更改。"))
+                }
+            }
+        }
+    }
+
+    private func result(_ word: Word, term: String, generation: UUID) -> some View {
         Button {
-            guard selectedResult == nil else { return }
-            queryFocused = false
-            // Record the choice before presenting its detail, not while SwiftUI lays it out.
+            guard selectedResult == nil, store.generation == generation,
+                  draft?.text.trimmingCharacters(in: .whitespacesAndNewlines) == term else { return }
+            hideKeyboard()
+            store.rememberSearch(term, generation: generation)
             store.set("lookup/\(word.id)", word)
             selectedResult = word
         } label: {
             HStack {
-                resultLabel(word)
+                StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
                 Spacer(minLength: 8)
                 Image(systemName: "chevron.forward")
                     .font(.footnote.weight(.semibold))
@@ -509,25 +590,33 @@ struct SearchView: View {
         }
         .buttonStyle(.plain)
     }
-    #endif
 
-    private func resultLabel(_ word: Word) -> some View {
-        StudyLinkLabel(title: word.prompt, detail: word.meaning.text(store.language))
+    private func submit(generation: UUID) {
+        guard store.generation == generation, let draft, draft.generation == generation else { return }
+        store.rememberSearch(draft.text, generation: generation)
+        hideKeyboard()
     }
 
-    @ViewBuilder private func matches<Row: View>(@ViewBuilder row: @escaping (Word) -> Row) -> some View {
-        let words = results
-        ForEach(words, content: row)
+    private func hideKeyboard() {
+        #if os(iOS)
+        queryFocused = false
+        #endif
+    }
+
+    @ViewBuilder private func matches(_ term: String, generation: UUID) -> some View {
+        let words = results(term)
+        ForEach(words) { result($0, term: term, generation: generation) }
         if words.isEmpty {
             Text(store.t("No local match.", "本地未找到。"))
-            if let url = URL(string: "https://www.frdic.com/dicts/fr/" + query.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed)!) {
+            if let encoded = term.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
+               let url = URL(string: "https://www.frdic.com/dicts/fr/" + encoded) {
                 Link(store.t("法语助手 · external dictionary", "法语助手 · 外部词典"), destination: url)
             }
         }
     }
 
-    var results: [Word] {
-        let needle = French.fold(query)
+    private func results(_ term: String) -> [Word] {
+        let needle = French.fold(term)
         var seen = Set<String>()
         return store.availableLessons.flatMap(\.words).filter {
             seen.insert($0.id).inserted && French.fold($0.prompt + " " + $0.meaning.en + " " + $0.meaning.zh).contains(needle)
@@ -591,6 +680,7 @@ struct ReaderView: View {
     @State private var position: Int?
     @State private var restored: ScrollContext?
     @State private var proposal: StudyStore.ReadingProposal?
+    @State private var expandedPreview: ScrollContext?
     @State private var playbackScope = UUID()
 
     private struct ScrollContext: Hashable {
@@ -679,8 +769,21 @@ struct ReaderView: View {
                                 store.t("Listen to paragraph \(index + 1)", "听第 \(index + 1) 段"))
                             .id(index)
                     }
-                    if let checks = lesson.selfCheck, !daily {
-                        ForEach(checks) { check in SelfCheckView(check: check, namespace: positionKey, assignment: assignment) }
+                    if let checks = lesson.selfCheck, !daily, !checks.isEmpty {
+                        if preview != nil {
+                            DisclosureGroup(store.t("Practice what you read (optional)", "阅读自测（选做）"),
+                                            isExpanded: Binding(get: { expandedPreview == scrollContext }, set: {
+                                guard self.scrollContext == scrollContext else { return }
+                                expandedPreview = $0 ? scrollContext : nil
+                            })) {
+                                if expandedPreview == scrollContext {
+                                    selfChecks(checks, namespace: positionKey, assignment: assignment)
+                                }
+                            }
+                            .accessibilityIdentifier("reading.preview.self-checks")
+                        } else {
+                            selfChecks(checks, namespace: positionKey, assignment: assignment)
+                        }
                     }
                     if let assignment {
                         completionRow(assignment)
@@ -702,6 +805,8 @@ struct ReaderView: View {
             }
             .onChange(of: passage) { _, _ in resetReaderPlayback() }
             .onChange(of: positionKey) { _, _ in resetReaderPlayback() }
+            .onChange(of: scrollContext) { _, _ in expandedPreview = nil }
+            .onDisappear { expandedPreview = nil }
             .task(id: scrollContext) {
                 guard self.scrollContext == scrollContext else { return }
                 position = store.read(positionKey, fallback: Optional<Int>.none)
@@ -745,6 +850,12 @@ struct ReaderView: View {
             }
             .pronunciationToolbar()
         } else { NoDayView() }
+    }
+
+    private func selfChecks(_ checks: [SelfCheck], namespace: String, assignment: StudyAssignment?) -> some View {
+        ForEach(checks) { check in
+            SelfCheckView(check: check, namespace: namespace, assignment: assignment)
+        }
     }
 
     @ViewBuilder private func readerColumn<Content: View>(_ content: Content) -> some View {
