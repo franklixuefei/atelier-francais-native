@@ -239,7 +239,52 @@ struct DrillAnswer: Codable {
     var expected: String
     var correct: Bool
     var word: Word?
+    var chosenMeaning: Translation? = nil
 }
+
+struct WordSprintRound: Codable, Equatable {
+    static let mode = "sprint-choice"
+
+    struct Choice: Codable, Equatable, Identifiable {
+        let id: String
+        let meaning: Translation
+
+        init(_ word: Word) {
+            id = word.id
+            meaning = word.meaning
+        }
+
+        func terms(_ language: String) -> Set<String> {
+            Set(meaning.text(language).components(separatedBy: CharacterSet(charactersIn: ",;/，、；／"))
+                .map(French.fold).filter { !$0.isEmpty })
+        }
+    }
+
+    let pool: [Choice]
+    let questions: [String: [Choice]]
+
+    init<R: RandomNumberGenerator>(words: [Word], pool: [Choice], using generator: inout R) {
+        var seen = Set<String>()
+        let unique = (words.map(Choice.init) + pool).filter { seen.insert($0.id).inserted }
+        self.pool = unique
+        questions = Dictionary(uniqueKeysWithValues: words.map { word in
+            let answer = Choice(word)
+            var choices = [answer]
+            var english = answer.terms("en"), chinese = answer.terms("zh")
+            for other in unique.shuffled(using: &generator) where other.id != word.id {
+                let en = other.terms("en"), zh = other.terms("zh")
+                guard !en.isEmpty, !zh.isEmpty, english.isDisjoint(with: en), chinese.isDisjoint(with: zh) else { continue }
+                choices.append(other)
+                english.formUnion(en)
+                chinese.formUnion(zh)
+                if choices.count == 4 { break }
+            }
+            if answer.terms("en").isEmpty || answer.terms("zh").isEmpty { choices = [] }
+            return (word.id, choices.shuffled(using: &generator))
+        })
+    }
+}
+
 struct CompanionRecord: Codable, Identifiable {
     var id: String = UUID().uuidString
     var volume: Int

@@ -390,4 +390,20 @@ final class StudyTests: XCTestCase {
         ]
         XCTAssertThrowsError(try course.validate())
     }
+
+    func testSprintDistractorsAvoidOverlappingMeaningsInBothLanguages() throws {
+        let target = try XCTUnwrap(try Curriculum.load().words.first)
+        var en = target, zh = target, distinct = target
+        en.id = "same-english"; en.meaning.zh = "另一个释义"
+        zh.id = "same-chinese"; zh.meaning.en = "unrelated meaning"
+        distinct.id = "distinct"; distinct.meaning = Translation(en: "an entirely different expression", zh: "特别的表达")
+        var generator = SystemRandomNumberGenerator()
+        let round = WordSprintRound(words: [target], pool: [en, zh, distinct].map(WordSprintRound.Choice.init),
+                                    using: &generator)
+        XCTAssertEqual(Set(try XCTUnwrap(round.questions[target.id]).map(\.id)), [target.id, distinct.id])
+        XCTAssertEqual(round.questions.count, 1, "Distractors never become targets")
+        let noAlternative = WordSprintRound(words: [target], pool: [en, zh].map(WordSprintRound.Choice.init),
+                                            using: &generator)
+        XCTAssertEqual(noAlternative.questions[target.id]?.map(\.id), [target.id])
+    }
 }

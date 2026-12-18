@@ -1352,6 +1352,9 @@ extension Activity {
         case .vocab:
             let reviewed = plan.words.filter(store.isReviewed).count
             let assigned = plan.words.count
+            if assigned == 1 {
+                return store.t("\(reviewed) of 1 word reviewed", "共 1 个单词，已复习 \(reviewed) 个")
+            }
             if assigned != plan.vocabGoal {
                 return store.t("\(reviewed) of \(assigned) lesson words reviewed",
                                "本课共 \(assigned) 个单词，已复习 \(reviewed) 个")
@@ -1360,6 +1363,9 @@ extension Activity {
         case .verbs:
             let checked = plan.prompts.filter { store.verbAnswer($0) != nil }.count
             let assigned = plan.prompts.count
+            if assigned == 1 {
+                return store.t("\(checked) of 1 form checked", "共 1 个变位，已检查 \(checked) 个")
+            }
             if assigned != plan.verbGoal {
                 return store.t("\(checked) of \(assigned) lesson forms checked",
                                "本课共 \(assigned) 个变位，已检查 \(checked) 个")

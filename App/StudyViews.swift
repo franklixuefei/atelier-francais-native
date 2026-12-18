@@ -23,18 +23,43 @@ struct VocabularyView: View {
                 }
             }
             let earlierDrills = previousDrills
-            if store.plan?.words.isEmpty == false || !earlierDrills.isEmpty {
+            let legacySprints = typedSprints
+            if store.plan?.words.isEmpty == false || !earlierDrills.isEmpty || !legacySprints.isEmpty {
                 Section(store.t("Optional practice", "选做练习")) {
                     if store.plan?.words.isEmpty == false {
-                        studyLink(store.t("Dictation", "听写")) { DrillView(mode: "dictation") }
-                        studyLink(store.t("Text recall", "文字回忆")) { DrillView(mode: "recall") }
-                        studyLink(store.t("Word sprint · untimed", "单词冲刺 · 不限时")) { DrillView(mode: "sprint") }
+                        drillLink("dictation")
+                        drillLink("recall")
+                        drillLink(WordSprintRound.mode)
                     }
-                    ForEach(earlierDrills, id: \.self) { key in
-                        studyLink(store.t("Resume previous drill", "继续上次练习")) {
-                            DrillView(mode: store.read(key + "/mode", fallback: "recall"), sessionKey: key)
+                    ForEach(legacySprints, id: \.self) { key in
+                        let words = store.read(key + "/deck", fallback: [Word]())
+                        let title = store.t("Earlier typed sprint", "旧版打字冲刺")
+                        let detail = words.first?.prompt ?? ""
+                        studyLink { DrillView(mode: "sprint", sessionKey: key) } label: {
+                            StudyLinkLabel(title: title, detail: detail)
                         }
                     }
+                    ForEach(earlierDrills, id: \.self) { key in
+                        let mode = store.read(key + "/mode", fallback: "recall")
+                        studyLink { DrillView(mode: mode, sessionKey: key) } label: {
+                            StudyLinkLabel(title: store.t("Resume previous drill", "继续上次练习"),
+                                           detail: DrillWording.title(mode, store: store))
+                        }
+                    }
+
+                    private func drillLink(_ mode: String) -> some View {
+                        studyLink { DrillView(mode: mode) } label: {
+                            StudyLinkLabel(title: DrillWording.title(mode, store: store),
+                                           detail: DrillWording.instruction(mode, store: store))
+                        }
+                    }
+
+                    private var typedSprints: [String] {
+                        store.replica.entries.values.filter {
+                            $0.key.hasPrefix("\(store.prefix)/drill/") && $0.key.hasSuffix("/sprint/deck") && $0.value != nil
+                        }.sorted { $0.stamp > $1.stamp }.map { String($0.key.dropLast(5)) }
+                    }
+
                 }
             }
             Section(store.t("Browse and review", "浏览与复习")) {
@@ -59,7 +84,7 @@ struct VocabularyView: View {
             .filter { key in
                 let deck: [Word] = store.read(key + "/deck", fallback: [])
                 let index: Int = store.read(key + "/index", fallback: 0)
-                return !key.contains(store.plan?.id ?? "none") && index < deck.count
+                return !key.hasSuffix("/sprint") && !key.contains(store.plan?.id ?? "none") && index < deck.count
             }.sorted().suffix(1).map { $0 }
     }
 }
@@ -142,6 +167,30 @@ struct StudyLibraryMeasure: ViewModifier {
 }
 #endif
 
+@MainActor private enum DrillWording {
+    static func title(_ mode: String, store: StudyStore) -> String {
+        switch mode {
+        case "dictation": store.t("Dictation", "听写")
+        case "sprint": store.t("Earlier typed sprint", "旧版打字冲刺")
+        case WordSprintRound.mode: store.t("Word sprint · untimed", "单词冲刺 · 不限时")
+        default: store.t("Text recall", "文字回忆")
+        }
+    }
+
+    static func instruction(_ mode: String, store: StudyStore) -> String {
+        switch mode {
+        case "dictation":
+            store.t("Listen, then type the French word with its article.", "听发音，然后输入法语单词及其冠词。")
+        case WordSprintRound.mode:
+            store.t("Read the French word and choose its meaning. No time limit.",
+                    "阅读法语单词并选择释义。不限时。")
+        default:
+            store.t("Read the meaning, then type the French word with its article.",
+                    "阅读释义，然后输入法语单词及其冠词。")
+        }
+    }
+}
+
 struct DrillView: View {
     var mode: String
     var sessionKey: String? = nil
@@ -155,6 +204,7 @@ struct DrillView: View {
     @FocusState private var answerFocused: Bool
     private var key: String { sessionKey ?? "\(store.prefix)/drill/\(store.plan?.id ?? "none")/\(mode)" }
     private var session: StudyStore.DrillSession? { store.drillSession(key: key, in: sessionKey == nil ? store.assignment : nil) }
+    private var isSprint: Bool { mode == WordSprintRound.mode }
 
     private struct Draft {
         let session: StudyStore.DrillSession
@@ -178,10 +228,20 @@ struct DrillView: View {
             if let session, let position = position(in: session) {
                 let words = store.drillWords(session)
                 if words.indices.contains(position.index) {
-                    wordSection(words, in: session, position: position)
+                    if isSprint {
+                        sprintSection(words, in: session, position: position)
+                    } else {
+                        wordSection(words, in: session, position: position)
+                    }
                 } else {
                     Section {
                         Label(store.t("Drill complete", "练习已完成"), systemImage: "checkmark.circle")
+                        if isSprint {
+                            let correct = words.indices.filter { store.drillAnswer($0, in: session)?.correct == true }.count
+                            Text(store.t("\(correct) of \(words.count) correct", "共 \(words.count) 题，答对 \(correct) 题"))
+                                .font(.title2.weight(.semibold))
+                                .accessibilityIdentifier("drill.sprint.score")
+                        }
                         Button(store.t("Retry missed words", "重试错误单词")) {
                             reset(Restart(session: session, anchor: position.anchor), missedOnly: true)
                         }
@@ -194,13 +254,66 @@ struct DrillView: View {
                              "此练习已不可用。请返回单词页面选择其他练习。"))
             }
         }
-        .navigationTitle(mode == "dictation" ? store.t("Dictation", "听写") : mode == "sprint" ? store.t("Word sprint", "单词冲刺") : store.t("Text recall", "文字回忆"))
+        .navigationTitle(DrillWording.title(mode, store: store))
         .pronunciationToolbar()
         .onChange(of: session) { _, _ in clearTransientState() }
         .onDisappear { clearTransientState() }
         .task(id: session) {
             if let session { store.prepareDrill(session, mode: mode) }
         }
+    }
+
+    private func sprintSection(_ words: [Word], in session: StudyStore.DrillSession, position: StudyStore.DrillPosition) -> some View {
+        let index = position.index
+        let word = words[index]
+        let choices = store.sprintChoices(for: word, in: session)
+        let checked = store.drillAnswer(index, in: session)
+        return Section {
+            Text(DrillWording.instruction(mode, store: store)).font(.footnote).foregroundStyle(.secondary)
+            drillProgress(index, count: words.count)
+            Text(verbatim: word.prompt).font(.title2)
+            if let checked {
+                let choice = checked.chosenMeaning?.text(store.language) ?? checked.given
+                Label(checked.correct ? store.t("Correct", "正确") : store.t("Not quite", "不完全正确"),
+                      systemImage: checked.correct ? "checkmark.circle" : "info.circle")
+                Text(verbatim: store.t("Your choice: \(choice)", "你的选择：\(choice)"))
+                if !checked.correct {
+                    let meaning = word.meaning.text(store.language)
+                    Text(verbatim: store.t("Correct meaning: \(meaning)", "正确释义：\(meaning)"))
+                }
+                if index == position.anchor {
+                    Button(words.indices.contains(index + 1) ? store.t("Next question", "下一题") : store.t("See results", "查看结果")) {
+                        advance(session, from: position)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .accessibilityIdentifier("drill.advance")
+                }
+            } else if session.deckRevision == nil {
+                Text(store.t("Preparing questions…", "正在准备题目…"))
+            } else if choices.count < 2 {
+                Text(store.t("This word doesn’t have enough distinct choices. Try Text recall instead.",
+                             "此单词没有足够不同的选项。请改用文字回忆。"))
+            } else {
+                ForEach(choices) { choice in
+                    Button {
+                        guard self.position(in: session)?.index == index else { return }
+                        store.checkSprintChoice(choice.id, for: word, index: index, in: session)
+                    } label: {
+                        Text(verbatim: choice.meaning.text(store.language))
+                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("drill.sprint.choice")
+                }
+            }
+        }
+    }
+
+    private func drillProgress(_ index: Int, count: Int) -> some View {
+        Text("\(index + 1) / \(count)").foregroundStyle(.secondary)
+            .accessibilityLabel(store.t("Word \(index + 1) of \(count)", "第 \(index + 1) 个单词，共 \(count) 个"))
+            .accessibilityIdentifier("drill.position")
     }
 
     private func wordSection(_ words: [Word], in session: StudyStore.DrillSession, position: StudyStore.DrillPosition) -> some View {
@@ -224,9 +337,8 @@ struct DrillView: View {
             store.checkDrillAnswer(word, given: given.wrappedValue, sessionKey: session.key, index: index, in: session.assignment)
         }
         return Section {
-            Text("\(index + 1) / \(words.count)").foregroundStyle(.secondary)
-                .accessibilityLabel(store.t("Word \(index + 1) of \(words.count)", "第 \(index + 1) 个单词，共 \(words.count) 个"))
-                .accessibilityIdentifier("drill.position")
+            Text(DrillWording.instruction(mode, store: store)).font(.footnote).foregroundStyle(.secondary)
+            drillProgress(index, count: words.count)
             drillPrompt(word, checked: checked, target: target)
             if let checked {
                 Text(verbatim: checked.given)
@@ -308,6 +420,7 @@ struct DrillView: View {
                 restart = Restart(session: session, anchor: anchor)
             }
             .accessibilityIdentifier("drill.restart")
+            .disabled(session.deckRevision == nil)
             .alert(store.t("Restart this drill?", "重新开始此练习？"), isPresented: Binding(
                 get: { restart != nil }, set: { if !$0 { restart = nil } }
             ), presenting: restart) { request in
@@ -820,13 +933,16 @@ struct ReaderView: View {
             .id(scrollContext)
             .onChange(of: position) { _, new in
                 if restored == scrollContext, self.scrollContext == scrollContext, proposal == nil, let new,
-                   assignment.map(store.isCurrent) != false {
+                   assignment.map(store.isCurrent) != false, store.read(positionKey, fallback: Optional<Int>.none) != new {
                     store.set(positionKey, new)
                 }
             }
             .onChange(of: passage) { _, _ in resetReaderPlayback() }
             .onChange(of: positionKey) { _, _ in resetReaderPlayback() }
-            .onChange(of: scrollContext) { _, _ in expandedPreview = nil }
+            .onChange(of: scrollContext) { _, _ in
+                expandedPreview = nil
+                proposal = nil
+            }
             .onDisappear { expandedPreview = nil }
             .task(id: scrollContext) {
                 guard self.scrollContext == scrollContext else { return }
@@ -847,12 +963,14 @@ struct ReaderView: View {
             }
             .sheet(item: $proposal) { proposed in
                 ReadingAlternativePreview(reading: proposed.candidate) {
-                    if store.useReading(proposed) {
+                    let result = store.useReading(proposed)
+                    if result == .used {
                         stopReaderPlayback()
                         restored = nil
                         position = -1
+                        proposal = nil
                     }
-                    proposal = nil
+                    return result
                 } keep: {
                     proposal = nil
                 }
@@ -974,8 +1092,10 @@ struct ReaderView: View {
 
 private struct ReadingAlternativePreview: View {
     @EnvironmentObject private var store: StudyStore
+    @State private var failure: String?
+    @State private var stale = false
     let reading: Reading
-    let use: () -> Void
+    let use: () -> StudyStore.ReadingUseResult
     let keep: () -> Void
 
     var body: some View {
@@ -992,6 +1112,10 @@ private struct ReadingAlternativePreview: View {
                     Text(verbatim: ReadingText(sentences: Array(reading.sentences.prefix(2))).plain)
                         .textSelection(.enabled)
                         .accessibilityIdentifier("reading.preview.opening")
+                    if let failure {
+                        Text(verbatim: failure).foregroundStyle(.red)
+                            .accessibilityIdentifier("reading.preview.failure")
+                    }
                 }
                 .frame(maxWidth: 620, alignment: .leading)
                 .frame(maxWidth: .infinity)
@@ -1012,9 +1136,17 @@ private struct ReadingAlternativePreview: View {
             .buttonStyle(.bordered)
             .keyboardShortcut(.cancelAction)
             .accessibilityIdentifier("reading.preview.keep")
-        Button(store.t("Use this passage", "使用这篇文章"), action: use)
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("reading.preview.use")
+        Button(store.t("Use this passage", "使用这篇文章")) {
+            switch use() {
+            case .used: break
+            case .failed(let message): failure = message
+            case .stale(let message): failure = message; stale = true
+            }
+            if let failure { AccessibilityNotification.Announcement(failure).post() }
+        }
+        .buttonStyle(.borderedProminent)
+        .disabled(stale)
+        .accessibilityIdentifier("reading.preview.use")
     }
 }
 

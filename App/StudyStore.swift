@@ -1528,7 +1528,8 @@ final class StudyStore: ObservableObject {
         do {
             let words = drillWords(session)
             try commit {
-                try $0.set(session.key + "/deck", words, device: device)
+                try writeDrillDeck(words, in: session, mode: mode,
+                                   pool: plan?.lesson.words.map(WordSprintRound.Choice.init) ?? [], to: &$0)
                 try $0.set(session.key + "/mode", mode, device: device)
             }
         } catch { self.error = t("Could not start this drill: \(error.localizedDescription)", "无法开始此练习：\(error.localizedDescription)") }
@@ -1549,11 +1550,21 @@ final class StudyStore: ObservableObject {
             return false
         }
         do {
+            let mode = try replica.get(session.key + "/mode", as: String.self) ?? "recall"
+            let pool: [WordSprintRound.Choice]
+            if mode == WordSprintRound.mode {
+                guard let round = try replica.get(session.key + "/sprint-round", as: WordSprintRound.self) else {
+                    throw ContentError.invalid
+                }
+                pool = round.pool
+            } else {
+                pool = []
+            }
             try commit {
                 for field in $0.entries.keys.filter({ $0.hasPrefix(session.key + "/answer/") || $0.hasPrefix(session.key + "/draft/") }) {
                     $0.delete(field, device: device)
                 }
-                try $0.set(session.key + "/deck", words, device: device)
+                try writeDrillDeck(words, in: session, mode: mode, pool: pool, to: &$0)
                 try $0.set(session.key + "/index", 0, device: device)
             }
             return true
@@ -1563,16 +1574,50 @@ final class StudyStore: ObservableObject {
         }
     }
 
+    private func writeDrillDeck(_ words: [Word], in session: DrillSession, mode: String,
+                                pool: [WordSprintRound.Choice], to state: inout Replica) throws {
+        if mode == WordSprintRound.mode {
+            var generator = SystemRandomNumberGenerator()
+            var seen = Set<String>()
+            let deck = words.filter { seen.insert($0.id).inserted }.shuffled(using: &generator)
+            let round = WordSprintRound(words: deck, pool: pool, using: &generator)
+            try state.set(session.key + "/sprint-round", round, device: device)
+            try state.set(session.key + "/deck", deck, device: device)
+        } else {
+            try state.set(session.key + "/deck", words, device: device)
+        }
+    }
+
+    func sprintChoices(for word: Word, in session: DrillSession) -> [WordSprintRound.Choice] {
+        let round: WordSprintRound? = read(session.key + "/sprint-round", fallback: nil)
+        return round?.questions[word.id] ?? []
+    }
+
+    func checkSprintChoice(_ choiceID: String, for word: Word, index: Int, in session: DrillSession) {
+        guard session.deckRevision != nil, drillPosition(in: session)?.index == index,
+              read(session.key + "/mode", fallback: "") == WordSprintRound.mode,
+              drillWords(session).dropFirst(index).first == word else { return }
+        let choices = sprintChoices(for: word, in: session)
+        guard choices.count > 1, choices.contains(where: { $0.id == word.id }),
+              let choice = choices.first(where: { $0.id == choiceID }), drillAnswer(index, in: session) == nil else { return }
+        saveDrillAnswer(DrillAnswer(given: choice.meaning.text(language), expected: word.prompt, correct: choice.id == word.id,
+                                    word: word, chosenMeaning: choice.meaning), key: "\(session.key)/answer/\(index)")
+    }
+
     func checkDrillAnswer(_ word: Word, given: String, sessionKey: String, index: Int, in context: StudyAssignment? = nil) {
         if let context, !isCurrent(context) || !sessionKey.hasPrefix(context.drillPrefix) { return }
-        let answerKey = "\(sessionKey)/answer/\(index)"
-        guard !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard !sessionKey.hasSuffix("/" + WordSprintRound.mode),
+              !given.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        saveDrillAnswer(DrillAnswer(given: given, expected: word.prompt,
+                                   correct: French.normalize(word.prompt) == French.normalize(given), word: word),
+                        key: "\(sessionKey)/answer/\(index)")
+    }
+
+    private func saveDrillAnswer(_ answer: DrillAnswer, key: String) {
         do {
-            guard try replica.get(answerKey, as: DrillAnswer.self) == nil else { return }
-            let answer = DrillAnswer(given: given, expected: word.prompt,
-                                     correct: French.normalize(word.prompt) == French.normalize(given), word: word)
+            guard try replica.get(key, as: DrillAnswer.self) == nil else { return }
             try commit {
-                try $0.set(answerKey, answer, device: device)
+                try $0.set(key, answer, device: device)
                 if !answer.correct { try $0.set("\(prefix)/mistake/\(UUID().uuidString)", answer, device: device) }
             }
         } catch { self.error = error.localizedDescription }
@@ -1593,7 +1638,7 @@ final class StudyStore: ObservableObject {
         let records = replica.entries.values.filter { $0.key.hasPrefix("\(prefix)/mistake/") && $0.value != nil }
             .compactMap { entry -> (Entry, Word, String)? in
                 guard let answer = read(entry.key, fallback: Optional<DrillAnswer>.none), let word = answer.word else { return nil }
-                return (entry, word, answer.given)
+                return (entry, word, answer.chosenMeaning?.text(language) ?? answer.given)
             }
         return Dictionary(grouping: records, by: { $0.1.id }).values.compactMap { group in
             let sorted = group.sorted {
@@ -1807,10 +1852,15 @@ final class StudyStore: ObservableObject {
         let id = UUID()
         let candidate: Reading
         fileprivate let assignment: StudyAssignment
+        fileprivate let original: Reading
         fileprivate let selection: Entry?
         fileprivate let seedState: Entry?
         fileprivate let readState: Entry?
         fileprivate let seed: Int
+    }
+
+    enum ReadingUseResult: Equatable {
+        case used, stale(String), failed(String)
     }
 
     func proposeReading(in context: StudyAssignment) -> ReadingProposal? {
@@ -1828,7 +1878,7 @@ final class StudyStore: ObservableObject {
             guard !overflow, seed >= 0 else { throw ContentError.invalid }
             let candidate = try ReadingEngine.generate(curriculum: curriculum, level: plan.lesson.level,
                                                        candidates: readingCandidates, seed: seed, excluding: French.normalize(current.plain))
-            return ReadingProposal(candidate: candidate, assignment: context, selection: replica.entries[readingKey],
+            return ReadingProposal(candidate: candidate, assignment: context, original: current, selection: replica.entries[readingKey],
                                    seedState: replica.entries[seedKey], readState: replica.entries[context.workKey(.reading)],
                                    seed: seed)
         } catch ReadingError.noAlternative {
@@ -1841,17 +1891,15 @@ final class StudyStore: ObservableObject {
         return nil
     }
 
-    @discardableResult
-    func useReading(_ proposal: ReadingProposal) -> Bool {
+    func useReading(_ proposal: ReadingProposal) -> ReadingUseResult {
         let context = proposal.assignment
         let readingKey = "\(context.studyPrefix)/reading/\(context.planID)"
         let seedKey = "\(context.studyPrefix)/readingSeed/\(context.planID)"
-        guard isCurrent(context), plan?.date == studyDate, !completed(.reading),
+        guard isCurrent(context), plan?.date == studyDate, reading == proposal.original, !completed(.reading),
               replica.entries[readingKey] == proposal.selection, replica.entries[seedKey] == proposal.seedState,
               replica.entries[context.workKey(.reading)] == proposal.readState else {
-            error = t("Today’s unread passage has changed. Try another preview from the current passage.",
-                      "今日未读文章已变更。请从当前文章重新预览。")
-            return false
+            return .stale(t("Today’s unread passage has changed. Try another preview from the current passage.",
+                            "今日未读文章已变更。请从当前文章重新预览。"))
         }
         do {
             try commit {
@@ -1859,11 +1907,10 @@ final class StudyStore: ObservableObject {
                 try $0.set(seedKey, proposal.seed, device: device)
                 try $0.set("\(context.studyPrefix)/reader/\(context.planID)/reading", -1, device: device)
             }
-            return true
+            return .used
         } catch {
-            self.error = t("Could not use that passage: \(error.localizedDescription)",
-                           "无法使用该文章：\(error.localizedDescription)")
-            return false
+            return .failed(t("Could not use that passage. The current passage is unchanged. Try again.",
+                             "无法使用该文章。当前文章未更改，请重试。"))
         }
     }
     func resetProgress(expectedGeneration: UUID) {

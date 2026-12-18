@@ -34,7 +34,7 @@ final class StoreTests: XCTestCase {
         try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
 
         XCTAssertFalse(store.review(word))
-        XCTAssertFalse(store.useReading(proposal))
+        if case .failed = store.useReading(proposal) {} else { XCTFail("Expected a retryable write failure") }
         XCTAssertEqual(store.reading, reading)
         XCTAssertNil(store.learnMoreToday(in: assignment), "A failed save cannot confirm added words")
         XCTAssertFalse(store.answer(prompt, given: draft, verb: verb))
@@ -53,6 +53,8 @@ final class StoreTests: XCTestCase {
 
         try FileManager.default.removeItem(at: file)
         try FileManager.default.moveItem(at: backup, to: file)
+        XCTAssertEqual(store.useReading(proposal), .used, "A failed save can retry the identical proposal")
+        XCTAssertEqual(store.reading, proposal.candidate)
         XCTAssertTrue(store.review(word), "The current action's result is independent of an earlier error")
         XCTAssertTrue(store.answer(prompt, given: draft, verb: verb))
         XCTAssertTrue(store.advanceCheckedDrill(sessionKey: key, index: 0, generation: store.generation, in: assignment))
@@ -286,7 +288,7 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(restored.replica.entries, beforePlan)
 
         let assignment = try XCTUnwrap(restored.assignment)
-        XCTAssertTrue(restored.useReading(try XCTUnwrap(restored.proposeReading(in: assignment))))
+        XCTAssertEqual(restored.useReading(try XCTUnwrap(restored.proposeReading(in: assignment))), .used)
         var override = try XCTUnwrap(restored.reading)
         let translatedOverride = try XCTUnwrap(ReadingEngine.translations(for: override, curriculum: course))
         XCTAssertNotEqual(override.plain, planReading.plain)
@@ -318,16 +320,16 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(store.replica.entries, initial)
 
         store.toggleRead(.reading)
-        XCTAssertFalse(store.useReading(accepted))
+        if case .stale = store.useReading(accepted) {} else { XCTFail("A marked passage must invalidate the preview") }
         XCTAssertNil(store.proposeReading(in: assignment))
         store.toggleRead(.reading)
-        XCTAssertFalse(store.useReading(accepted), "Undo doesn't revalidate a preview opened before marking the passage")
+        if case .stale = store.useReading(accepted) {} else { XCTFail("Undo doesn't revalidate an older preview") }
         XCTAssertEqual(store.reading, original)
         XCTAssertEqual(store.read(scroll, fallback: -1), 3)
 
         let preview = try XCTUnwrap(store.proposeReading(in: assignment))
         let beforeUse = store.replica.entries
-        XCTAssertTrue(store.useReading(preview))
+        XCTAssertEqual(store.useReading(preview), .used)
         XCTAssertEqual(store.reading, preview.candidate, "Save the exact preview, including its French and translation snapshot")
         XCTAssertEqual(store.read(scroll, fallback: 42), -1)
         XCTAssertFalse(store.completed(.reading))
@@ -335,14 +337,14 @@ final class StoreTests: XCTestCase {
         XCTAssertEqual(Set(Set(beforeUse.keys).union(store.replica.entries.keys).filter {
             beforeUse[$0] != store.replica.entries[$0]
         }), [scroll, "\(assignment.studyPrefix)/reading/\(assignment.planID)", "\(assignment.studyPrefix)/readingSeed/\(assignment.planID)"])
-        XCTAssertFalse(store.useReading(preview), "A consumed preview is stale")
+        if case .stale = store.useReading(preview) {} else { XCTFail("A consumed preview is stale") }
         let reopened = StudyStore(directory: directory)
         XCTAssertEqual(reopened.reading, preview.candidate)
         XCTAssertEqual(reopened.read(scroll, fallback: 42), -1)
         let reopenedAssignment = try XCTUnwrap(reopened.assignment)
         let pending = try XCTUnwrap(reopened.proposeReading(in: reopenedAssignment))
         _ = try reopened.activate("other-offline-profile")
-        XCTAssertFalse(reopened.useReading(pending))
+        if case .stale = reopened.useReading(pending) {} else { XCTFail("A profile switch invalidates the preview") }
     }
 
     @MainActor func testCheckedDrillHistoryKeepsCurrentDraftAndRejectsRetriedAttempt() throws {
@@ -493,6 +495,73 @@ final class StoreTests: XCTestCase {
         _ = try reopened.activate("other-offline-profile")
         XCTAssertFalse(reopened.removeMistakeGroup(new))
         XCTAssertTrue(reopened.mistakeGroups.isEmpty)
+    }
+
+    @MainActor func testWordSprintKeepsChoicesAndScoresOnceWithoutChangingLegacyDrill() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("AtelierWordSprint-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = StudyStore(directory: directory)
+        let assignment = try XCTUnwrap(store.assignment)
+        let legacy = assignment.drillPrefix + "sprint"
+        let key = assignment.drillPrefix + WordSprintRound.mode
+        let originalWords = try XCTUnwrap(store.plan?.words)
+        store.prepareDrill(try XCTUnwrap(store.drillSession(key: legacy, in: assignment)), mode: "sprint")
+        XCTAssertTrue(store.set(legacy + "/draft/0", "retained"))
+        let baseline = store.replica.entries.filter { !$0.key.hasPrefix(key) }
+
+        store.prepareDrill(try XCTUnwrap(store.drillSession(key: key, in: assignment)), mode: WordSprintRound.mode)
+        let round = try XCTUnwrap(store.drillSession(key: key, in: assignment))
+        let deck = store.drillWords(round)
+        XCTAssertEqual(Set(deck), Set(originalWords))
+        XCTAssertEqual(deck.count, originalWords.count)
+        XCTAssertEqual(store.replica.entries.filter { !$0.key.hasPrefix(key) }, baseline)
+        let word = try XCTUnwrap(deck.first)
+        let choices = store.sprintChoices(for: word, in: round)
+        let wrong = try XCTUnwrap(choices.first { $0.id != word.id })
+        XCTAssertTrue(choices.contains { $0.id == word.id })
+        store.checkSprintChoice(wrong.id, for: word, index: 1, in: round)
+        XCTAssertNil(store.drillAnswer(0, in: round))
+        let file = directory.appendingPathComponent("\(StudyStore.digest("guest")).json")
+        let backup = directory.appendingPathComponent("preserved.json")
+        try FileManager.default.moveItem(at: file, to: backup)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: false)
+        store.checkSprintChoice(wrong.id, for: word, index: 0, in: round)
+        XCTAssertNil(store.drillAnswer(0, in: round), "Failed save must not report a score or advance")
+        XCTAssertNotNil(store.error)
+        try FileManager.default.removeItem(at: file)
+        try FileManager.default.moveItem(at: backup, to: file)
+        store.checkSprintChoice(wrong.id, for: word, index: 0, in: round)
+        let checked = store.replica.entries
+        store.checkSprintChoice(word.id, for: word, index: 0, in: round)
+        XCTAssertEqual(store.replica.entries, checked)
+        XCTAssertEqual(store.drillAnswer(0, in: round)?.correct, false)
+        XCTAssertEqual(store.drillAnswer(0, in: round)?.chosenMeaning, wrong.meaning)
+        XCTAssertEqual(store.mistakeGroups.map(\.id), [word.id])
+        XCTAssertEqual(store.mistakeGroups.first?.lastAnswer, wrong.meaning.text(store.language))
+        XCTAssertFalse(store.completed(.vocab))
+
+        let reopened = StudyStore(directory: directory)
+        let reopenedRound = try XCTUnwrap(reopened.drillSession(key: key, in: try XCTUnwrap(reopened.assignment)))
+        XCTAssertEqual(reopened.drillWords(reopenedRound), deck)
+        XCTAssertEqual(reopened.sprintChoices(for: word, in: reopenedRound), choices)
+        XCTAssertEqual(reopened.drillPosition(in: reopenedRound)?.index, 0)
+        XCTAssertEqual(reopened.read(legacy + "/draft/0", fallback: ""), "retained")
+        XCTAssertTrue(reopened.advanceCheckedDrill(sessionKey: key, index: 0, generation: reopenedRound.generation, in: reopenedRound.assignment))
+        for index in deck.indices.dropFirst() {
+            reopened.checkSprintChoice(deck[index].id, for: deck[index], index: index, in: reopenedRound)
+            XCTAssertTrue(reopened.advanceCheckedDrill(sessionKey: key, index: index, generation: reopenedRound.generation, in: reopenedRound.assignment))
+        }
+        XCTAssertEqual(deck.indices.filter { reopened.drillAnswer($0, in: reopenedRound)?.correct == true }.count, deck.count - 1)
+        XCTAssertEqual(reopened.drillPosition(in: reopenedRound)?.previous, deck.count - 1)
+        XCTAssertTrue(reopened.resetDrill(reopenedRound, at: deck.count, missedOnly: true))
+        let retry = try XCTUnwrap(reopened.drillSession(key: key, in: reopenedRound.assignment))
+        XCTAssertEqual(reopened.drillWords(retry), [word])
+        XCTAssertGreaterThan(reopened.sprintChoices(for: word, in: retry).count, 1)
+        reopened.checkSprintChoice(word.id, for: word, index: 0, in: reopenedRound)
+        XCTAssertNil(reopened.drillAnswer(0, in: retry))
+        reopened.checkSprintChoice(word.id, for: word, index: 0, in: retry)
+        XCTAssertEqual(reopened.drillAnswer(0, in: retry)?.correct, true)
+        XCTAssertEqual(reopened.mistakeGroups.first?.count, 1)
     }
 
     @MainActor func testUntouchedGoalsChangeTodayWithoutChangingLessonOrPathPosition() async throws {
