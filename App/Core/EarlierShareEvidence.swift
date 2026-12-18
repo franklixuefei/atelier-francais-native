@@ -14,10 +14,13 @@ struct EarlierShareEvidenceFile {
     var exists: Bool { FileManager.default.fileExists(atPath: file.path) }
 
     func load() throws -> EarlierShareEvidence? {
-        guard exists else { return nil }
-        let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
-        guard (1...1_200_000).contains(size) else { throw EarlierShareError.invalidConfirmation }
-        return try JSONDecoder().decode(EarlierShareEvidence.self, from: Data(contentsOf: file))
+        do {
+            let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? -1
+            guard (1...1_200_000).contains(size) else { throw EarlierShareError.invalidConfirmation }
+            return try JSONDecoder().decode(EarlierShareEvidence.self, from: Data(contentsOf: file))
+        } catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile {
+            return nil
+        }
     }
 
     func begin(_ pending: PendingEarlierShare) throws -> EarlierShareEvidence {

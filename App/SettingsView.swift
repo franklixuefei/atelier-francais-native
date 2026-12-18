@@ -252,6 +252,12 @@ struct SettingsView: View {
                         .accessibilityHidden(true)
                 }
                 Text(detail)
+                if case .confirmation(let control) = setup.step, !account.canConfirmLearnerAction(control) {
+                    Text(store.t("This check is no longer ready to confirm. Wait or cancel and try again.",
+                                 "当前无法确认此次检查。请等待，或取消后重试。"))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
                 Text(store.t("Sync is off. Guest study stays on this device.",
                              "同步仍未开启。访客学习记录保留在此设备。"))
                     .font(.footnote)
@@ -271,6 +277,7 @@ struct SettingsView: View {
                 Button(primary) { account.confirmLearnerAction(control) }
                     .buttonStyle(.borderedProminent)
                     .accessibilityIdentifier("sync.opt-in.sheet.confirm")
+                    .disabled(!account.canConfirmLearnerAction(control))
             }
         }
 
@@ -313,7 +320,7 @@ struct SettingsView: View {
         }
     }
 
-    var backup: JSONDocument<Replica> { JSONDocument(value: archivedBackup ?? store.replica) }
+    var backup: JSONDocument<Replica> { JSONDocument(value: store.backupReplica(archivedBackup ?? store.replica)) }
     func binding<T: Codable>(_ key: String, _ value: T) -> Binding<T> {
         Binding(get: { store.read(key, fallback: value) }, set: { store.set(key, $0) })
     }

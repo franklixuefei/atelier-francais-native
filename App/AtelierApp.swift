@@ -14,7 +14,7 @@ struct AtelierApp: App {
     @StateObject private var store: StudyStore
     @State private var pronunciation: FrenchPronunciation
     @State private var speechPreparation: SpeechPlaybackPreparation
-    @StateObject private var account = AccountController()
+    @StateObject private var account = AccountController(relaunchConsentStore: .system)
     @State private var appliedVoice: String?
     @State private var launchIntro = LaunchIntroClaim()
 

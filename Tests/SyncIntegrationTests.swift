@@ -1,4 +1,5 @@
 import CloudKit
+import Combine
 import XCTest
 import os
 #if os(macOS)
@@ -23,14 +24,113 @@ private func lifecycleFixtureRecord(scope: CloudScope, payload: Data = Data(#"{"
 
 @MainActor
 private func lifecycleController(_ transport: FakePrivateStore, client injected: AtelierCloudClient? = nil,
-                                 defaults: UserDefaults = .standard, notifications: NotificationCenter = .default,
+                                 defaults: UserDefaults = .standard, relaunchConsentStore: SyncRelaunchConsentStore? = nil,
+                                 notifications: NotificationCenter = .default,
                                  dispatchAccountEvent: @escaping @Sendable (@escaping AccountController.AccountEventDelivery) -> Void = { action in
                                      Task { await action() }
                                  }, now: @escaping () -> ContinuousClock.Instant = { ContinuousClock().now }) -> AccountController {
     let client = injected ?? AtelierCloudClient(store: transport)
     return AccountController(client: client, lifecycle: LearnerRecordLifecycle(store: transport, scopeVerifier: client),
-                             configured: true, defaults: defaults, notifications: notifications,
+                             configured: true, defaults: defaults, relaunchConsentStore: relaunchConsentStore, notifications: notifications,
                              dispatchAccountEvent: dispatchAccountEvent, networkUpdates: { AsyncStream { _ in } }, now: now)
+}
+
+private final class RelaunchKeychainFixture: Sendable {
+    enum Failure: Error { case locked }
+
+    final class Gate: Sendable {
+        let entered = XCTestExpectation(description: "Consent storage entered the held operation")
+        private let semaphore = DispatchSemaphore(value: 0)
+
+        func hold() {
+            entered.fulfill()
+            XCTAssertEqual(semaphore.wait(timeout: .now() + .seconds(5)), .success)
+        }
+
+        func release() { semaphore.signal() }
+    }
+
+    private struct State: Sendable {
+        var data: Data?
+        var locked = false
+        var refuseInsertion = false
+        var installation = "fixture-installation"
+        var readGate: (gate: Gate, remaining: Int)?
+        var insertGate: Gate?
+    }
+
+    private let state = OSAllocatedUnfairLock(initialState: State())
+    var data: Data? {
+        get { state.withLock { $0.data } }
+        set { state.withLock { $0.data = newValue } }
+    }
+    var locked: Bool {
+        get { state.withLock { $0.locked } }
+        set { state.withLock { $0.locked = newValue } }
+    }
+    var refuseInsertion: Bool {
+        get { state.withLock { $0.refuseInsertion } }
+        set { state.withLock { $0.refuseInsertion = newValue } }
+    }
+    var installation: String {
+        get { state.withLock { $0.installation } }
+        set { state.withLock { $0.installation = newValue } }
+    }
+
+    func holdRead(after reads: Int = 0) -> Gate {
+        let gate = Gate()
+        state.withLock { $0.readGate = (gate, reads) }
+        return gate
+    }
+
+    func holdInsertion() -> Gate {
+        let gate = Gate()
+        state.withLock { $0.insertGate = gate }
+        return gate
+    }
+
+    func adapter() -> SyncRelaunchConsentStore {
+        .init(secure: .init(read: {
+            XCTAssertFalse(Thread.isMainThread)
+            let gate = self.state.withLock { state -> Gate? in
+                guard let pending = state.readGate else { return nil }
+                if pending.remaining > 0 {
+                    state.readGate = (pending.gate, pending.remaining - 1)
+                    return nil
+                }
+                state.readGate = nil
+                return pending.gate
+            }
+            gate?.hold()
+            return try self.state.withLock {
+                if $0.locked { throw Failure.locked }
+                return $0.data
+            }
+        }, insert: { data in
+            XCTAssertFalse(Thread.isMainThread)
+            let gate = self.state.withLock { state -> Gate? in
+                defer { state.insertGate = nil }
+                return state.insertGate
+            }
+            gate?.hold()
+            try self.state.withLock {
+                if $0.refuseInsertion { throw Failure.locked }
+                $0.data = data
+            }
+        }, remove: {
+            XCTAssertFalse(Thread.isMainThread)
+            try self.state.withLock {
+                if $0.locked { throw Failure.locked }
+                $0.data = nil
+            }
+        }), installationIdentity: { self.installation })
+    }
+
+    @MainActor
+    func controller(in fixture: ICloudFixture) -> AccountController {
+        lifecycleController(fixture.transport, defaults: fixture.defaults, relaunchConsentStore: adapter(),
+                            notifications: NotificationCenter())
+    }
 }
 
 @MainActor
@@ -998,6 +1098,63 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertNil(store.error)
     }
     #endif
+
+    @MainActor func testICloudReviewsUseSameEligibilityDuringHeldShareAndReset() async throws {
+        let fixture = try ICloudFixture()
+        defer { fixture.cleanup() }
+        await fixture.transport.setRecord(lifecycleFixtureRecord(scope: fixture.scope))
+        let account = fixture.makeAccount()
+        await account.attach(fixture.store)
+        await discoverAndJoin(account)
+        account.setEnabled(false, from: account.syncPreferenceControl)
+        XCTAssertTrue(fixture.store.setRequestedSpeed(.moderatelyFast))
+        await discoverAndJoin(account)
+        XCTAssertTrue(account.canReviewRemoval)
+        XCTAssertTrue(account.canReviewSharedReset)
+
+        var redraws = 0
+        let redraw = account.objectWillChange.sink { _ in redraws += 1 }
+        defer { redraw.cancel() }
+        let live = try XCTUnwrap(account.earlierShareAuthority())
+        await fixture.transport.pauseAccountCheck()
+        let sharing = try XCTUnwrap(account.earlierShare.review(live))
+        await fixture.transport.waitForPausedAccountCheck()
+        XCTAssertTrue(account.earlierShare.isBusy)
+        XCTAssertGreaterThan(redraws, 0, "A rendered Settings view must be notified by nested Share changes")
+        XCTAssertFalse(account.canReviewRemoval)
+        XCTAssertFalse(account.canReviewSharedReset)
+        XCTAssertFalse(account.canCheckICloudFromSettings)
+        XCTAssertNotNil(account.iCloudActionFeedback)
+        XCTAssertNil(account.reviewLearnerRecord(forRemoval: true))
+        XCTAssertNil(account.reviewSharedReset())
+        await fixture.transport.resumeAccountCheck()
+        await sharing.value
+
+        guard case .select(let selection) = account.earlierShare.stage else {
+            return XCTFail("The held Share should reach its own review")
+        }
+        XCTAssertFalse(account.canReviewRemoval, "An open selection still owns the review")
+        XCTAssertFalse(account.canReviewSharedReset)
+        account.earlierShare.cancel(selection.id)
+        XCTAssertTrue(account.canReviewRemoval)
+        XCTAssertTrue(account.canReviewSharedReset)
+
+        await fixture.transport.pauseAccountCheck()
+        let resetting = try XCTUnwrap(account.reviewSharedReset())
+        await fixture.transport.waitForPausedAccountCheck()
+        XCTAssertTrue(account.checkingStudyReset)
+        XCTAssertFalse(account.canReviewRemoval)
+        XCTAssertFalse(account.canReviewSharedReset)
+        XCTAssertNil(account.reviewLearnerRecord(forRemoval: true))
+        await fixture.transport.resumeAccountCheck()
+        await resetting.value
+        let reset = try XCTUnwrap(account.progressResetControl)
+        XCTAssertTrue(account.canConfirmProgressReset(reset))
+        XCTAssertFalse(account.canReviewRemoval)
+        account.dismissProgressReset(reset)
+        XCTAssertTrue(account.canReviewRemoval)
+        XCTAssertTrue(account.canReviewSharedReset)
+    }
 
     @MainActor func testEarlierShareControllerPublishesOnlySelectedRowsAndDeclineOrStaleCannotWrite() async throws {
         let f = AppleCourseFixture()
@@ -4348,6 +4505,393 @@ final class SyncIntegrationTests: XCTestCase {
         XCTAssertEqual(store.scope, "guest")
         let afterReopen = (await f.transport.loadAttempts, await f.transport.saveAttempts)
         XCTAssertEqual([afterReopen.0, afterReopen.1], [afterRecovery.0, afterRecovery.1])
+    }
+
+    @MainActor func testRememberedSyncResumesOnlyTheVerifiedProfileAndLeavesEarlierWorkHeld() async throws {
+        let f = try ICloudFixture()
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        f.store.set("pref/language", "zh")
+        let guest = try f.profileBytes("guest")
+        let first = keychain.controller(in: f)
+        await first.attach(f.store)
+        await discoverAndJoin(first)
+        let profile = f.store.scope
+        await first.setEnabled(false, from: first.syncPreferenceControl)?.value
+        f.store.set("pref/rate", 0.75)
+        await discoverAndJoin(first)
+        XCTAssertNotNil(try f.store.appleRejoinHold())
+        f.store.set("pref/theme", "dark")
+        let cold = keychain.controller(in: f)
+        let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+        await cold.attach(reopened)
+        XCTAssertTrue(cold.enabled)
+        XCTAssertEqual(reopened.scope, profile)
+        XCTAssertEqual(try f.profileBytes("guest"), guest)
+        let payload = try await f.transport.record.map { try CourseRecordPayload.decode($0.payload) }
+        XCTAssertEqual(try payload?.get("pref/theme", as: String.self), "dark")
+        XCTAssertNil(payload?.entries["pref/rate"])
+        XCTAssertNil(payload?.entries["pref/language"])
+        let held = try reopened.appleRejoinHold()
+        XCTAssertTrue(held?.matching(reopened.replica).contains("pref/rate") == true)
+    }
+
+    @MainActor func testRememberedSyncWaitsForUnlockAndReconnectAndCanBeWithdrawnWhileLocked() async throws {
+        for withdraw in [false, true] {
+            let f = try ICloudFixture()
+            defer { f.cleanup() }
+            let keychain = RelaunchKeychainFixture()
+            await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+            let first = keychain.controller(in: f)
+            await first.attach(f.store)
+            await discoverAndJoin(first)
+            let profile = f.store.scope
+            let reads = await f.transport.learnerFetches
+            let writes = await f.transport.saveAttempts
+            keychain.locked = true
+            await f.transport.setICloud(.noAccount)
+            let cold = keychain.controller(in: f)
+            cold.networkAvailabilityChanged(false)
+            let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+            await cold.attach(reopened)
+            XCTAssertEqual(cold.relaunchStatus, .waiting)
+            XCTAssertFalse(cold.enabled)
+            XCTAssertEqual(reopened.scope, "guest")
+            if withdraw { await cold.setEnabled(false, from: cold.syncPreferenceControl)?.value }
+            keychain.locked = false
+            await f.transport.setICloud(.temporarilyUnavailable)
+            if withdraw {
+                await cold.refresh()
+            } else {
+                let gate = keychain.holdRead()
+                let retry = Task { await cold.checkICloudFromSettings() }
+                await fulfillment(of: [gate.entered], timeout: 4)
+                XCTAssertEqual(cold.relaunchStatus, .checking)
+                XCTAssertFalse(cold.canCheckICloudFromSettings)
+                await cold.checkICloudFromSettings()
+                gate.release()
+                await retry.value
+            }
+            XCTAssertEqual(cold.relaunchStatus, withdraw ? .none : .waiting)
+            let pausedReads = await f.transport.learnerFetches
+            let pausedWrites = await f.transport.saveAttempts
+            XCTAssertEqual([pausedReads, pausedWrites], [reads, writes])
+            await f.transport.setICloud(.available(accountID: "test-icloud"))
+            if withdraw {
+                let nextCold = keychain.controller(in: f)
+                await nextCold.attach(StudyStore(directory: f.root, defaults: f.defaults))
+                XCTAssertFalse(nextCold.enabled)
+                let deniedReads = await f.transport.learnerFetches
+                XCTAssertEqual(deniedReads, reads)
+            } else {
+                await cold.networkAvailabilityChanged(true)?.value
+                XCTAssertTrue(cold.enabled)
+                XCTAssertEqual(reopened.scope, profile)
+            }
+        }
+    }
+
+    @MainActor func testRememberedSyncRejectsMissingOrMismatchedAuthorityBeforeLearnerIO() async throws {
+        enum Change: CaseIterable { case missingKey, copiedAnchor, newInstallation, replacedProfile, differentAccount, unconfirmedReset }
+        for change in Change.allCases {
+            let f = try ICloudFixture()
+            defer { f.cleanup() }
+            let keychain = RelaunchKeychainFixture()
+            await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+            let first = keychain.controller(in: f)
+            await first.attach(f.store)
+            await discoverAndJoin(first)
+            XCTAssertNotNil(keychain.data)
+            switch change {
+            case .missingKey: keychain.data = nil
+            case .copiedAnchor:
+                let anchor = f.root.appendingPathComponent("private-sync-relaunch-v1/anchor.json")
+                try Data(contentsOf: anchor).write(to: anchor, options: .atomic)
+            case .newInstallation: keychain.installation = "replacement-installation"
+            case .replacedProfile:
+                _ = try f.store.markSyncRelaunchProfile()
+            case .differentAccount:
+                await f.transport.setICloud(.available(accountID: "synthetic-other-icloud"))
+            case .unconfirmedReset:
+                try f.store.saveStudyResetState(.init(attemptedReset: .init(previousEpoch: f.store.epoch,
+                                                                         epoch: UUID().uuidString, sequence: 1)))
+            }
+            let reads = await f.transport.learnerFetches
+            let writes = await f.transport.saveAttempts
+            let cold = keychain.controller(in: f)
+            let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+            await cold.attach(reopened)
+            XCTAssertFalse(cold.enabled, "\(change) must require a new explicit choice")
+            XCTAssertEqual(reopened.scope, "guest")
+            XCTAssertNil(keychain.data)
+            let deniedReads = await f.transport.learnerFetches
+            let deniedWrites = await f.transport.saveAttempts
+            XCTAssertEqual([deniedReads, deniedWrites], [reads, writes])
+        }
+    }
+
+    @MainActor func testRememberedSyncRejectsReplacementAndTurnOffDuringVerification() async throws {
+        for withdraw in [false, true] {
+            let f = try ICloudFixture()
+            defer { f.cleanup() }
+            let keychain = RelaunchKeychainFixture()
+            await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+            let first = keychain.controller(in: f)
+            await first.attach(f.store)
+            await discoverAndJoin(first)
+            f.store.set("pref/theme", "dark")
+            let writes = await f.transport.saveAttempts
+            let cold = keychain.controller(in: f)
+            let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+            if withdraw {
+                await f.transport.pauseAccountCheck(after: 1)
+                let attach = Task { await cold.attach(reopened) }
+                await f.transport.waitForPausedAccountCheck()
+                await cold.setEnabled(false, from: cold.syncPreferenceControl)?.value
+                await f.transport.resumeAccountCheck()
+                await attach.value
+            } else {
+                await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+                await cold.attach(reopened)
+            }
+            XCTAssertFalse(cold.enabled)
+            XCTAssertEqual(reopened.scope, "guest")
+            XCTAssertNil(keychain.data)
+            let deniedWrites = await f.transport.saveAttempts
+            XCTAssertEqual(deniedWrites, writes)
+        }
+    }
+
+    @MainActor func testRememberedSyncDoesNotTreatCancelledOrInterruptedOptInAsACommit() async throws {
+        let f = try ICloudFixture()
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        let first = keychain.controller(in: f)
+        await first.attach(f.store)
+        await first.setEnabled(true, from: first.syncPreferenceControl)?.value
+        first.cancelSyncSetup(try XCTUnwrap(first.syncSetupPresentation))
+        XCTAssertNil(keychain.data)
+        keychain.refuseInsertion = true
+        await discoverAndJoin(first)
+        XCTAssertTrue(first.enabled)
+        XCTAssertEqual(first.relaunchStatus, .sessionOnly)
+        XCTAssertNil(keychain.data)
+        let reads = await f.transport.learnerFetches
+        let cold = keychain.controller(in: f)
+        let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+        await cold.attach(reopened)
+        XCTAssertFalse(cold.enabled)
+        XCTAssertEqual(reopened.scope, "guest")
+        let deniedReads = await f.transport.learnerFetches
+        XCTAssertEqual(deniedReads, reads)
+    }
+
+    @MainActor func testRememberedSyncReportsAndRetriesWithdrawalWhenBothStoresAreUnavailable() async throws {
+        let f = try ICloudFixture()
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        let account = keychain.controller(in: f)
+        await account.attach(f.store)
+        await discoverAndJoin(account)
+        let anchor = f.root.appendingPathComponent("private-sync-relaunch-v1/anchor.json")
+        let displaced = f.root.appendingPathComponent("displaced-anchor.json")
+        try FileManager.default.moveItem(at: anchor, to: displaced)
+        try FileManager.default.createSymbolicLink(at: anchor, withDestinationURL: displaced)
+        keychain.locked = true
+        await account.setEnabled(false, from: account.syncPreferenceControl)?.value
+        XCTAssertFalse(account.enabled)
+        XCTAssertEqual(account.relaunchStatus, .withdrawalFailed)
+        XCTAssertNotNil(keychain.data)
+        try FileManager.default.removeItem(at: anchor)
+        try FileManager.default.moveItem(at: displaced, to: anchor)
+        keychain.locked = false
+        await account.setEnabled(false, from: account.syncPreferenceControl)?.value
+        XCTAssertEqual(account.relaunchStatus, .none)
+        XCTAssertNil(keychain.data)
+        let cold = keychain.controller(in: f)
+        await cold.attach(StudyStore(directory: f.root, defaults: f.defaults))
+        XCTAssertFalse(cold.enabled)
+    }
+
+    @MainActor func testRememberedSyncHeldCheckLeavesGuestEditsOpenAndRejectsDuplicateCheck() async throws {
+        let f = try ICloudFixture()
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        let first = keychain.controller(in: f)
+        await first.attach(f.store)
+        await discoverAndJoin(first)
+        let syncedProfile = f.store.scope
+        let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+        let cold = keychain.controller(in: f)
+        let gate = keychain.holdRead(after: 1)
+        let attach = Task { await cold.attach(reopened) }
+        await fulfillment(of: [gate.entered], timeout: 4)
+        XCTAssertEqual(cold.relaunchStatus, .checking)
+        XCTAssertTrue(cold.checkingAccounts)
+        XCTAssertFalse(cold.canEnableSync)
+        XCTAssertFalse(cold.canReviewRemoval)
+        XCTAssertFalse(cold.canResetStudyLocally)
+        let guestEpoch = reopened.epoch
+        cold.resetStudyLocally(generation: reopened.generation, epoch: guestEpoch, from: cold.syncPreferenceControl)
+        XCTAssertEqual(reopened.epoch, guestEpoch, "A saved profile check cannot redirect a local Reset to Guest")
+        let reads = await f.transport.learnerFetches
+        await cold.checkICloudFromSettings()
+        let afterDuplicate = await f.transport.learnerFetches
+        XCTAssertEqual(afterDuplicate, reads)
+        reopened.set("pref/language", "zh")
+        let guest = try f.profileBytes("guest")
+        gate.release()
+        await attach.value
+        XCTAssertFalse(cold.enabled)
+        XCTAssertEqual(cold.relaunchStatus, .guestChanged)
+        XCTAssertEqual(reopened.scope, "guest")
+        await cold.refresh()
+        XCTAssertEqual(cold.relaunchStatus, .guestChanged)
+        await cold.checkICloudFromSettings()
+        XCTAssertTrue(cold.enabled)
+        XCTAssertEqual(reopened.scope, syncedProfile)
+        XCTAssertEqual(try f.profileBytes("guest"), guest)
+        XCTAssertNotEqual(reopened.languagePreference, "zh")
+    }
+
+    @MainActor func testRememberedSyncDoesNotReplaceNewLocalExtraPractice() async throws {
+        let f = try ICloudFixture()
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        let path = try XCTUnwrap(f.store.availablePaths.first { $0.id == "official:atelier-a1-extended/a1" })
+        XCTAssertTrue(f.store.start(path: path, at: "original/a1-02", today: true))
+        let first = keychain.controller(in: f)
+        await first.attach(f.store)
+        await discoverAndJoin(first)
+        let syncedProfile = f.store.scope
+        let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+        let assignment = try XCTUnwrap(reopened.assignment)
+        let practice = try XCTUnwrap(reopened.laterWordPractice(in: assignment))
+        let card = try XCTUnwrap(practice.next)
+        let before = try f.profileBytes("guest")
+        let edits = reopened.editGeneration
+        let cold = keychain.controller(in: f)
+        let gate = keychain.holdRead(after: 1)
+        let attach = Task { await cold.attach(reopened) }
+        await fulfillment(of: [gate.entered], timeout: 4)
+        XCTAssertEqual(cold.relaunchStatus, .checking)
+        let writes = await f.transport.saveAttempts
+        reopened.reviewLaterWord(card.word.id, in: assignment)
+        XCTAssertNil(reopened.error)
+        XCTAssertNotEqual(reopened.editGeneration, edits)
+        XCTAssertEqual(reopened.laterWordPractice(in: assignment)?.reviewedCount, 1)
+        XCTAssertEqual(try f.profileBytes("guest"), before, "The review must not enter the guest replica")
+        gate.release()
+        await attach.value
+        XCTAssertEqual(cold.relaunchStatus, .guestChanged)
+        XCTAssertFalse(cold.enabled)
+        XCTAssertEqual(reopened.scope, "guest")
+        XCTAssertEqual(reopened.laterWordPractice(in: assignment)?.reviewedCount, 1)
+        let afterWrites = await f.transport.saveAttempts
+        XCTAssertEqual(afterWrites, writes)
+        await cold.checkICloudFromSettings()
+        XCTAssertEqual(reopened.scope, syncedProfile)
+        let resumed = StudyStore(directory: f.root, defaults: f.defaults)
+        XCTAssertEqual(resumed.laterWordPractice(in: try XCTUnwrap(resumed.assignment))?.reviewedCount, 1)
+    }
+
+    @MainActor func testRememberedSyncReopensSwitchedTodayWithExactNextChoiceAndHeldWork() async throws {
+        let date = Date()
+        let f = try ICloudFixture(now: { date })
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        let guestBefore = try f.profileBytes("guest")
+        let first = keychain.controller(in: f)
+        await first.attach(f.store)
+        await discoverAndJoin(first)
+        let scope = f.store.scope
+        await first.setEnabled(false, from: first.syncPreferenceControl)?.value
+        f.store.set("pref/rate", 0.75)
+        let a = try XCTUnwrap(f.store.plan)
+        let oldWord = try XCTUnwrap(a.words.first)
+        XCTAssertTrue(f.store.review(oldWord))
+        await discoverAndJoin(first)
+        XCTAssertNotNil(try f.store.appleRejoinHold())
+
+        let path = try XCTUnwrap(f.store.availablePaths.first { $0.id == "official:atelier-a1-extended/a1" })
+        let bPath = try XCTUnwrap(f.store.availablePaths.first { $0.id == "official:atelier-a2-b1-extended/b1" })
+        let next = try XCTUnwrap(f.store.availableLessons.first { $0.id == path.lessons.last })
+        first.startNextLesson(from: try first.nextLessonStartControl(path: path, lesson: next, for: f.store), for: f.store)
+        let context = f.store.nextLessonContext
+        let originalPath = f.store.pathID
+        let storeFile = f.root.appendingPathComponent("\(StudyStore.digest(scope)).json")
+        let protectedCopy = f.root.appendingPathComponent("saved-profile-fixture.json")
+        try FileManager.default.moveItem(at: storeFile, to: protectedCopy)
+        try FileManager.default.createDirectory(at: storeFile, withIntermediateDirectories: false)
+        let beforeFailure = f.store.replica.entries
+        XCTAssertNil(f.store.changeStudyPath(bPath.id, timing: .today, from: context, expectedPath: originalPath))
+        XCTAssertEqual(f.store.replica.entries, beforeFailure)
+        XCTAssertEqual(f.store.plan, a)
+        try FileManager.default.removeItem(at: storeFile)
+        try FileManager.default.moveItem(at: protectedCopy, to: storeFile)
+        f.store.error = nil
+
+        XCTAssertEqual(f.store.changeStudyPath(bPath.id, timing: .today, from: context, expectedPath: originalPath), .today)
+        let b = try XCTUnwrap(f.store.plan)
+        let bWord = try XCTUnwrap(b.words.first)
+        XCTAssertTrue(f.store.review(bWord))
+        await first.sync()
+        let nextChoices = try XCTUnwrap(f.store.appleNextChoices())
+        XCTAssertEqual(nextChoices.options.map(\.id.lessonID), [next.id])
+        let reopened = StudyStore(directory: f.root, defaults: f.defaults, now: { date })
+        let cold = keychain.controller(in: f)
+        await cold.attach(reopened)
+        XCTAssertTrue(cold.enabled)
+        XCTAssertEqual(reopened.scope, scope)
+        XCTAssertEqual(reopened.plan, b)
+        XCTAssertTrue(reopened.isReviewed(bWord))
+        XCTAssertEqual(try reopened.appleNextChoices()?.observed, nextChoices.observed)
+        XCTAssertTrue(try reopened.appleRejoinHold()?.matching(reopened.replica).contains("pref/rate") == true)
+        let payload = try await f.transport.record.map { try CourseRecordPayload.decode($0.payload) }
+        XCTAssertNil(payload?.entries["pref/rate"])
+        XCTAssertEqual(try f.profileBytes("guest"), guestBefore)
+        reopened.selectTodayPlan(reopened.todayChoice(for: a))
+        XCTAssertEqual(reopened.plan, a)
+        XCTAssertTrue(reopened.isReviewed(oldWord))
+        XCTAssertEqual(try reopened.appleNextChoices()?.observed, nextChoices.observed)
+    }
+
+    @MainActor func testRememberedSyncHeldSaveCannotReviveConsentAfterTurnOff() async throws {
+        let f = try ICloudFixture()
+        defer { f.cleanup() }
+        let keychain = RelaunchKeychainFixture()
+        await f.transport.setRecord(try existingConsentFixtureRecord(for: f.scope))
+        let account = keychain.controller(in: f)
+        await account.attach(f.store)
+        await account.setEnabled(true, from: account.syncPreferenceControl)?.value
+        let gate = keychain.holdInsertion()
+        let confirm = Task { await confirmExistingJoin(account) }
+        await fulfillment(of: [gate.entered], timeout: 4)
+        XCTAssertTrue(account.enabled)
+        XCTAssertEqual(account.relaunchStatus, .saving)
+        let writes = await f.transport.saveAttempts
+        let withdrawal = account.setEnabled(false, from: account.syncPreferenceControl)
+        XCTAssertFalse(account.enabled)
+        XCTAssertEqual(account.relaunchStatus, .withdrawing)
+        XCTAssertNil(account.setEnabled(false, from: account.syncPreferenceControl))
+        gate.release()
+        await confirm.value
+        await withdrawal?.value
+        XCTAssertEqual(account.relaunchStatus, .none)
+        XCTAssertNil(keychain.data)
+        let cold = keychain.controller(in: f)
+        let reopened = StudyStore(directory: f.root, defaults: f.defaults)
+        await cold.attach(reopened)
+        XCTAssertEqual(reopened.scope, "guest")
+        XCTAssertFalse(cold.enabled)
+        let afterWithdrawal = await f.transport.saveAttempts
+        XCTAssertEqual(afterWithdrawal, writes)
     }
 
     @MainActor func testLazyClientConfigurationFailureIsReportedWithoutStartingMonitor() async throws {

@@ -18,6 +18,7 @@ final class StudyStore: ObservableObject {
     @Published private var laterWordReviews: [LaterWordPractice.Key: Set<String>] = [:]
     @Published private var laterPracticeReadError: Error?
     private(set) var generation = UUID()
+    private(set) var editGeneration = UUID()
     private var writable = false
     let device: String
     private let directory: URL
@@ -27,9 +28,72 @@ final class StudyStore: ObservableObject {
     private static let quickStartKey = "quickStartOffered"
     private static let officialPathKey = "pref/officialPath"
     private static let appleCourseProfileKey = "apple-course/observed"
-    private static let appleRejoinHoldKey = "apple-sync/held-after-pause"
-    private static let transitionBaseKey = "apple-sync/reset-base"
-    private static let localResetKey = "apple-sync/local-reset"
+    nonisolated private static let appleRejoinHoldKey = "apple-sync/held-after-pause"
+    nonisolated private static let transitionBaseKey = "apple-sync/reset-base"
+    nonisolated private static let localResetKey = "apple-sync/local-reset"
+    nonisolated private static let relaunchProfileKey = "apple-sync/relaunch-profile"
+
+    var syncRelaunchDirectory: URL { directory }
+
+    func backupReplica(_ snapshot: Replica) -> Replica {
+        var copy = snapshot
+        copy.entries.removeValue(forKey: Self.relaunchProfileKey)
+        return copy
+    }
+
+    func markSyncRelaunchProfile() throws -> UUID {
+        guard scope != "guest" else { throw StoreError.accountChanged }
+        let profile = UUID()
+        try commit { try $0.set(Self.relaunchProfileKey, profile, device: device) }
+        return profile
+    }
+
+    struct RelaunchProfile: Equatable, Sendable {
+        let replica: Replica
+        let base: Data
+
+        static func == (lhs: Self, rhs: Self) -> Bool {
+            lhs.replica.entries == rhs.replica.entries && lhs.base == rhs.base
+        }
+    }
+
+    func readSyncRelaunchProfile(_ id: String, consent: SyncRelaunchConsent) -> Task<RelaunchProfile, any Error> {
+        let directory = directory
+        return SyncRelaunchConsentStore.submit { try Self.readRelaunchSnapshot(id: id, consent: consent, in: directory) }
+    }
+
+    nonisolated private static func readRelaunchSnapshot(id: String, consent: SyncRelaunchConsent,
+                                                         in directory: URL) throws -> RelaunchProfile {
+        guard id.hasPrefix("icloud-member-v1/") else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+        let journal = lifecycleJournalURL(accountScope: consent.membership.scopeID, in: directory)
+        guard try readLifecycleJournal(at: journal) == nil else { throw SyncRelaunchConsentStore.Failure.invalidGrant }
+        let digest = Self.digest(id)
+        let profileFile = directory.appendingPathComponent("\(digest).json")
+        let snapshot = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: profileFile))
+        try validate(snapshot)
+        guard try snapshot.get(Self.relaunchProfileKey, as: UUID.self) == consent.profile,
+              try StudyResetPolicy.epoch(in: snapshot) == consent.epoch,
+              try snapshot.get(Self.localResetKey, as: LocalStudyReset.self) == nil else {
+            throw SyncRelaunchConsentStore.Failure.invalidGrant
+        }
+        _ = try appleRejoinHold(in: snapshot, scope: id, epoch: consent.epoch)
+        let reset = try StudyResetStateFile(url: directory.appendingPathComponent("reset-\(digest).json")).load()
+        let applied = try StudyResetPolicy.receipt(in: snapshot)
+        guard reset.attemptedReset.map({ $0 == applied }) != false, reset.awaitingChoice.map({ $0 == applied }) != false,
+              try EarlierShareEvidenceFile(root: directory, name: Self.digest(id + "/" + consent.epoch)).load() == nil else {
+            throw SyncRelaunchConsentStore.Failure.invalidGrant
+        }
+        let base = try snapshot.get(Self.transitionBaseKey, as: Data.self) ??
+            Data(contentsOf: directory.appendingPathComponent("base-\(digest).json"))
+        return RelaunchProfile(replica: snapshot, base: base)
+    }
+
+    func activateSyncRelaunchProfile(_ id: String, verified: RelaunchProfile) throws {
+        guard scope == "guest" else { throw StoreError.accountChanged }
+        generation = UUID()
+        onProfileChange()
+        try activate(id, initialOfficialPath: nil, existingReplica: verified.replica)
+    }
 
     init(directory customDirectory: URL? = nil, defaults: UserDefaults = .standard, now: @escaping () -> Date = Date.init,
          onProfileChange: @escaping @MainActor () -> Void = {}) {
@@ -68,7 +132,7 @@ final class StudyStore: ObservableObject {
         availability == .noFrenchVoices || availability == .noAutomaticFranceVoice
     }
 
-    static func digest(_ value: String) -> String {
+    nonisolated static func digest(_ value: String) -> String {
         SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
     private var file: URL { directory.appendingPathComponent("\(Self.digest(scope)).json") }
@@ -82,7 +146,8 @@ final class StudyStore: ObservableObject {
     }
 
     @discardableResult
-    private func activate(_ newScope: String, initialOfficialPath: String?, initialEpoch: Entry? = nil) throws -> Entry? {
+    private func activate(_ newScope: String, initialOfficialPath: String?, initialEpoch: Entry? = nil,
+                          existingReplica: Replica? = nil) throws -> Entry? {
         writable = false
         plan = nil
         replica = Replica()
@@ -93,10 +158,12 @@ final class StudyStore: ObservableObject {
         catch { laterPracticeReadError = error }
         localVoiceID = defaults.string(forKey: "voice-\(Self.digest(newScope))") ?? ""
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let existing = FileManager.default.fileExists(atPath: file.path)
-        if existing {
+        let existing = existingReplica != nil || FileManager.default.fileExists(atPath: file.path)
+        if let existingReplica {
+            replica = existingReplica
+        } else if existing {
             replica = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: file))
-            try validate(replica)
+            try Self.validate(replica)
         }
         writable = true
         if !existing, let initialEpoch {
@@ -110,7 +177,7 @@ final class StudyStore: ObservableObject {
         try ensureDay(initialOfficialPath: existing ? nil : initialOfficialPath)
         return existing ? nil : initialEpoch
     }
-    private func validate(_ replica: Replica) throws {
+    nonisolated private static func validate(_ replica: Replica) throws {
         guard replica.entries.allSatisfy({ $0.key == $0.value.key && $0.value.stamp.counter >= 0 && $0.value.stamp.millis >= 0 && $0.key.utf8.count < 4096 }) else {
             throw ContentError.invalid
         }
@@ -291,6 +358,7 @@ final class StudyStore: ObservableObject {
         do {
             // Dedicated local file: these reviews do not change the replica or schedule an iCloud write.
             try JSONEncoder().encode(updated).write(to: laterPracticeFile, options: .atomic)
+            editGeneration = UUID()
             laterWordReviews = updated
         } catch {
             self.error = t("Extra practice was not saved: \(error.localizedDescription)",
@@ -332,12 +400,13 @@ final class StudyStore: ObservableObject {
                 try copy.set("\(prefix)/touched/\(plan.id)", true, device: device)
             }
         }
-        try validate(copy)
+        try Self.validate(copy)
         guard copy.entries != replica.entries else { return }
         let previousEpoch = epoch
         let nextEpoch = try StudyResetPolicy.epoch(in: copy)
         let displayedDate = plan?.date
         try JSONEncoder().encode(copy).write(to: file, options: .atomic)
+        editGeneration = UUID()
         if invalidateOnEpochChange, nextEpoch != previousEpoch {
             generation = UUID()
             onProfileChange()
@@ -377,7 +446,7 @@ final class StudyStore: ObservableObject {
     }
     func merge(_ remote: Replica, expectedGeneration: UUID) throws {
         guard generation == expectedGeneration else { throw StoreError.accountChanged }
-        try validate(remote)
+        try Self.validate(remote)
         // Keep local, started work open while receiving an offline alternative or retirement.
         let currentAssignment = assignment
         let date = plan?.date ?? studyDate
@@ -406,7 +475,7 @@ final class StudyStore: ObservableObject {
 
     func mergeAppleCourses(_ remote: Replica, expectedGeneration: UUID) throws {
         guard generation == expectedGeneration, scope != "guest" else { throw StoreError.accountChanged }
-        try validate(remote)
+        try Self.validate(remote)
         let first = !usesAppleCourseRecord
         let date = studyDate
         let epochPrefix = prefix
@@ -682,12 +751,12 @@ final class StudyStore: ObservableObject {
         guard let newest = files.filter({ $0.pathExtension == "json" }).max(by: { $0.lastPathComponent < $1.lastPathComponent })
         else { return nil }
         let archived = try JSONDecoder().decode(Replica.self, from: Data(contentsOf: newest))
-        try validate(archived)
+        try Self.validate(archived)
         return archived
     }
 
     private func archiveLocalResetWork() throws {
-        var archive = replica
+        var archive = backupReplica(replica)
         archive.entries.removeValue(forKey: Self.transitionBaseKey)
         var destination = localResetArchives
         try FileManager.default.createDirectory(at: destination, withIntermediateDirectories: true,
@@ -749,17 +818,21 @@ final class StudyStore: ObservableObject {
     }
 
     func loadLifecycleJournal(accountScope: String) throws -> Data? {
-        let url = lifecycleJournalURL(accountScope: accountScope)
-        return FileManager.default.fileExists(atPath: url.path) ? try Data(contentsOf: url) : nil
+        try Self.readLifecycleJournal(at: Self.lifecycleJournalURL(accountScope: accountScope, in: directory))
+    }
+
+    nonisolated private static func readLifecycleJournal(at url: URL) throws -> Data? {
+        do { return try Data(contentsOf: url) }
+        catch let error as CocoaError where error.code == .fileNoSuchFile || error.code == .fileReadNoSuchFile { return nil }
     }
 
     func saveLifecycleJournal(_ data: Data?, accountScope: String) throws {
-        let url = lifecycleJournalURL(accountScope: accountScope)
+        let url = Self.lifecycleJournalURL(accountScope: accountScope, in: directory)
         if let data { try data.write(to: url, options: .atomic) }
         else if FileManager.default.fileExists(atPath: url.path) { try FileManager.default.removeItem(at: url) }
     }
 
-    private func lifecycleJournalURL(accountScope: String) -> URL {
+    nonisolated private static func lifecycleJournalURL(accountScope: String, in directory: URL) -> URL {
         directory.appendingPathComponent("learner-action-\(Self.digest(accountScope)).json")
     }
 
@@ -780,6 +853,10 @@ final class StudyStore: ObservableObject {
     }
 
     private func appleRejoinHold(in snapshot: Replica) throws -> AppleRejoinHold? {
+        try Self.appleRejoinHold(in: snapshot, scope: scope, epoch: epoch)
+    }
+
+    nonisolated private static func appleRejoinHold(in snapshot: Replica, scope: String, epoch: String) throws -> AppleRejoinHold? {
         guard let hold: AppleRejoinHold = try snapshot.get(Self.appleRejoinHoldKey) else { return nil }
         guard scope != "guest", hold.scope == scope, hold.epoch == epoch,
               hold.schemaVersion == CloudProjection.appleCourseSchema, hold.stamps.count <= 20_000
