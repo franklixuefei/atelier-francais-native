@@ -748,11 +748,8 @@ struct SearchView: View {
         let words = results(term)
         ForEach(words) { result($0, term: term, generation: generation) }
         if words.isEmpty {
-            Text(store.t("No local match.", "本地未找到。"))
-            if let encoded = term.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed),
-               let url = URL(string: "https://www.frdic.com/dicts/fr/" + encoded) {
-                Link(store.t("法语助手 · external dictionary", "法语助手 · 外部词典"), destination: url)
-            }
+            Text(store.t("No match in your courses. Try a shorter word or search by meaning.",
+                         "当前课程中没有匹配结果。试试输入更短的词，或按释义搜索。"))
         }
     }
 
@@ -786,9 +783,6 @@ struct TextsView: View {
             }
             Section(store.t("Browse lesson previews", "浏览课程文本预览")) {
                 ForEach(store.availableLessons) { lesson in studyLink(lesson.title) { ReaderView(daily: false, preview: lesson) } }
-            }
-            Section {
-                Link(store.t("Advanced reading · RFI · external", "进阶阅读 · RFI · 外部网站"), destination: URL(string: "https://francaisfacile.rfi.fr/")!)
             }
         }
         #if os(macOS)
